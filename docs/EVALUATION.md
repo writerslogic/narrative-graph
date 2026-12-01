@@ -396,9 +396,8 @@ denying the broader relation. Public: 9 rewritten, 98 outside the
 vocabulary (9 of them `visits` to a place), 5 duplicates of an existing
 label; private: 12, 94 and 1 (backups `labels.before-relations.txt`,
 `labels.before-names.txt`). Eight private nameless sides got the name the
-book gives them, checked against the text; the other 51 are never named
-(most of them in *Outline*). The guide now says to leave a relation out when
-none fits.
+book gives them, checked against the text; the other 51 are never named.
+The guide now says to leave a relation out when none fits.
 
 `visits` joined the guide's verbs afterwards, so the 7 public and 3 private
 `visits` labels to a place are scored again.
