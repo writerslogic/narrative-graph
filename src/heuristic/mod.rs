@@ -5,6 +5,7 @@ mod cooccurrence;
 mod coreference;
 mod dialogue;
 mod entities;
+mod identities;
 mod events;
 mod kinds;
 mod knowledge;
@@ -143,15 +144,21 @@ pub fn analyze_document_in(
     timeline.sort_by_key(|fact| fact.candidate.span);
     evidence.mentions.sort_by_key(|m| m.span);
     evidence.mentions.dedup();
-    Ok(DocumentAnalysis {
+    let mut document = DocumentAnalysis {
         analysis: analysis_from_candidates(emitted),
         characters: evidence.characters,
         mentions: evidence.mentions,
         timeline,
         events: evidence.events,
         knowledge: evidence.knowledge,
-        dialogue: evidence.dialogue,
-    })
+        dialogue: Dialogue::from_lines(dialogue::merge_interrupted(
+            text,
+            evidence.dialogue.lines,
+            &pack::ENGLISH,
+        )),
+    };
+    identities::join_identities(&mut document);
+    Ok(document)
 }
 
 fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
