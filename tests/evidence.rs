@@ -28,10 +28,10 @@ fn ids(doc: &DocumentAnalysis) -> Vec<&str> {
 
 #[test]
 fn a_tag_span_covers_the_tag_that_names_the_speaker() {
-    let text = "“Bring the lamp,” said Elena to Marco.\n\n“Why not?” asked Marco.\n\n“It is dark.”";
+    let text = "“Bring the lamp,” said Elena to Marco.\n\n“Why?” Marco asked.\n\n“It is dark.”";
     let doc = analyze_document(text, &Options::default()).unwrap();
     let lines = speakers(&doc, text);
-    assert_eq!(lines[..2], [(Some("elena"), Some("said Elena to Marco")), (Some("marco"), Some("asked Marco"))]);
+    assert_eq!(lines[..2], [(Some("elena"), Some("said Elena to Marco")), (Some("marco"), Some("Marco asked"))]);
     // The last line's speaker comes from turn-taking, which no tag states.
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[2].1, None, "{lines:?}");
