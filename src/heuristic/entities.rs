@@ -140,6 +140,7 @@ fn opens_sentence_by_position(
 /// title rule is applied once rather than at each of the flush sites.
 fn push_entity(
     entities: &mut Vec<EntityCandidate>,
+    text: &str,
     run: &str,
     start: usize,
     end: usize,
@@ -149,8 +150,15 @@ fn push_entity(
     // "I" would otherwise become a node for whoever is narrating.
     // "I" ends no name: "Ordinarily I went" opens on an adverb and the
     // narrator, not on someone called "Ordinarily I".
+    // The run is rebuilt with single spaces, so the end comes from the text:
+    // "Mary\u{a0}Zoë I" is longer there than in the run.
     let (run, end) = match run.strip_suffix(" I") {
-        Some(name) => (name.trim_end(), start + name.trim_end().len()),
+        Some(name) => (
+            name.trim_end(),
+            text[start..end]
+                .strip_suffix('I')
+                .map_or(end, |rest| start + rest.trim_end().len()),
+        ),
         None => (run, end),
     };
     let is_pronoun = |list: &[&str]| list.iter().any(|p| run.eq_ignore_ascii_case(p));
@@ -268,7 +276,14 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                     pending_particles.push(' ');
                 } else {
                     if !current_entity.is_empty() {
-                        push_entity(&mut entities, &current_entity, start_idx, entity_end, pack);
+                        push_entity(
+                            &mut entities,
+                            text,
+                            &current_entity,
+                            start_idx,
+                            entity_end,
+                            pack,
+                        );
                         current_entity.clear();
                     }
                     pending_particles.clear();
@@ -276,7 +291,14 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                 current_word.clear();
             }
             if is_hard_break(c) && !current_entity.is_empty() {
-                push_entity(&mut entities, &current_entity, start_idx, entity_end, pack);
+                push_entity(
+                    &mut entities,
+                    text,
+                    &current_entity,
+                    start_idx,
+                    entity_end,
+                    pack,
+                );
                 current_entity.clear();
                 pending_particles.clear();
             }
@@ -305,13 +327,27 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
             current_entity.push_str(&current_word);
             entity_end = text.len();
         } else if !current_entity.is_empty() {
-            push_entity(&mut entities, &current_entity, start_idx, entity_end, pack);
+            push_entity(
+                &mut entities,
+                text,
+                &current_entity,
+                start_idx,
+                entity_end,
+                pack,
+            );
             current_entity.clear();
         }
     }
 
     if !current_entity.is_empty() {
-        push_entity(&mut entities, &current_entity, start_idx, entity_end, pack);
+        push_entity(
+            &mut entities,
+            text,
+            &current_entity,
+            start_idx,
+            entity_end,
+            pack,
+        );
     }
 
     entities

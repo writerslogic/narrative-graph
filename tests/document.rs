@@ -573,3 +573,16 @@ fn revising_a_chapter_updates_only_its_evidence_and_keeps_series_ids() {
     assert!(!series.remove_chapter(next));
     assert_eq!(series.aggregates().len(), 1);
 }
+
+#[test]
+fn a_name_spaced_with_wide_whitespace_before_i_keeps_its_own_span() {
+    let text = "Mary\u{a0}Zoë I went home. Then Mary\u{2003}Zoë I saw.";
+    let doc =
+        narrative_graph::analyze_document(text, &narrative_graph::Options::default()).unwrap();
+    for m in &doc.mentions {
+        assert!(
+            text.is_char_boundary(m.span[0]) && text.is_char_boundary(m.span[1]),
+            "{m:?}"
+        );
+    }
+}
