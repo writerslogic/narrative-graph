@@ -56,6 +56,20 @@ export interface NapiAnalysis {
   conflicts: Array<NapiConflict>
 }
 
+export interface NapiAttributeEvidence {
+  subject: string
+  attribute: string
+  value: string
+  /** The value in UTF-16 code units. */
+  valueSpan: Array<number>
+  span: Array<number>
+}
+
+export interface NapiCastMember {
+  id: string
+  aliases?: Array<string>
+}
+
 export interface NapiChapterFactOccurrence {
   book: number
   chapter: number
@@ -103,6 +117,8 @@ export interface NapiDialogueLine {
   span: Array<number>
   /** Quoted spans in UTF-16 code units. */
   spokenSpans: Array<Array<number>>
+  /** The speech tag naming the speaker, in UTF-16 code units. */
+  tagSpan?: Array<number>
 }
 
 export interface NapiDocumentAnalysis {
@@ -113,6 +129,9 @@ export interface NapiDocumentAnalysis {
   events: Array<NapiEventCandidate>
   knowledge: Array<NapiKnowledgeFact>
   dialogue: NapiDialogue
+  locks: Array<NapiLockEvidence>
+  transfers: Array<NapiTransferEvidence>
+  attributes: Array<NapiAttributeEvidence>
 }
 
 export interface NapiEventCandidate {
@@ -150,6 +169,17 @@ export interface NapiKnowledgeFact {
   content: Array<number>
 }
 
+export interface NapiLockEvidence {
+  /** `"locked"` or `"unlocked"`. */
+  state: string
+  actor?: string
+  object: string
+  /** The object phrase in UTF-16 code units. */
+  objectSpan: Array<number>
+  span: Array<number>
+  trigger: Array<number>
+}
+
 export interface NapiOptions {
   aliases?: Record<string, string>
   minConfidence?: number
@@ -157,6 +187,10 @@ export interface NapiOptions {
   ontology?: Record<string, string>
   /** `"english"` (the default) or `"chinese"`. */
   language?: string
+  /** The known characters; dialogue is attributed within them. */
+  cast?: Array<NapiCastMember>
+  /** Pairs of names, by id or alias, that are different people. */
+  separate?: Array<Array<string>>
 }
 
 export interface NapiRejection {
@@ -173,6 +207,16 @@ export interface NapiSeriesAggregate {
   confidence: number
   spans: Array<NapiChapterSpan>
   rules: Array<string>
+}
+
+export interface NapiTransferEvidence {
+  giver: string
+  receiver: string
+  object: string
+  /** The object phrase in UTF-16 code units. */
+  objectSpan: Array<number>
+  span: Array<number>
+  trigger: Array<number>
 }
 
 export interface NapiTripleCandidate {

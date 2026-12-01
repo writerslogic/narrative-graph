@@ -87,7 +87,7 @@ test('chapter views map tag spans, cast attribution and continuity evidence to U
   series.updateChapter(1, 1, 1, text)
   for (const view of [series.chapter(1, 1), analyzeDocumentNapi(text, opts)]) {
     const lines = view.dialogue.lines.map((line) => [line.speaker, line.tagSpan && text.slice(...line.tagSpan)])
-    assert.deepEqual(lines, [['edward', 'said Ned'], [null, null]])
+    assert.deepEqual(lines, [['edward', 'said Ned'], [undefined, undefined]])
     const [lock] = view.locks
     assert.deepEqual([lock.state, lock.actor, lock.object, text.slice(...lock.objectSpan)], [
       'locked',
