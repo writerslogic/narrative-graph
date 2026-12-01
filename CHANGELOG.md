@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Profiles that name one person, such as Voss and Mr. Voss or Ned and
   Edward, are joined into one character. A female title, or a given-name
   title such as Sir, keeps names apart.
+- With a cast, only a member is addressed, so a place read as a name no
+  longer cuts a two-person exchange.
+- An object pronoun never refers to the subject of its own verb ("Nora
+  handed her the plate"), an object "it" is no evidence that the name before
+  it is a thing, and "I" ends no name.
 
 ## [0.3.1] - 2026-11-24
 
