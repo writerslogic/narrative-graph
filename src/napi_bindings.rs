@@ -183,7 +183,11 @@ impl Utf16Offsets {
         let offsets = timeline
             .iter()
             .flat_map(|f| f.candidate.span)
-            .chain(events.iter().flat_map(|e| e.span.into_iter().chain(e.trigger)))
+            .chain(
+                events
+                    .iter()
+                    .flat_map(|e| e.span.into_iter().chain(e.trigger)),
+            )
             .chain(mentions.iter().flat_map(|m| m.span))
             .chain(dialogue.lines.iter().flat_map(|line| {
                 line.spoken_spans
@@ -192,7 +196,11 @@ impl Utf16Offsets {
                     .chain(line.tag_span)
                     .flatten()
             }))
-            .chain(knowledge.iter().flat_map(|k| k.span.into_iter().chain(k.content)))
+            .chain(
+                knowledge
+                    .iter()
+                    .flat_map(|k| k.span.into_iter().chain(k.content)),
+            )
             .chain(
                 locks
                     .iter()
@@ -575,10 +583,7 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
     } = document;
     NapiDocumentAnalysis {
         analysis: convert_analysis(analysis, offsets),
-        characters: characters
-            .into_iter()
-            .map(to_napi_profile)
-            .collect(),
+        characters: characters.into_iter().map(to_napi_profile).collect(),
         mentions: mentions
             .into_iter()
             .map(|m| NapiCharacterMention {

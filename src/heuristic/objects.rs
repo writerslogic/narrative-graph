@@ -31,17 +31,49 @@ const LOCK_VERBS: &[(&str, LockState)] = &[
 ];
 
 /// Copulas before a lock participle: "was locked", "had been bolted".
-const COPULAS: &[&str] = &["had been", "has been", "have been", "was", "were", "is", "are"];
+const COPULAS: &[&str] = &[
+    "had been",
+    "has been",
+    "have been",
+    "was",
+    "were",
+    "is",
+    "are",
+];
 const NEGATED_COPULAS: &[&str] = &[
-    "wasn't", "weren't", "isn't", "aren't", "wasn\u{2019}t", "weren\u{2019}t", "isn\u{2019}t",
+    "wasn't",
+    "weren't",
+    "isn't",
+    "aren't",
+    "wasn\u{2019}t",
+    "weren\u{2019}t",
+    "isn\u{2019}t",
     "aren\u{2019}t",
 ];
 /// Words that may stand between the copula and the participle without
 /// changing what it states: "was also bolted", "had been kept locked".
 const STATE_WORDS: &[&str] = &[
-    "again", "all", "already", "also", "always", "both", "carefully", "certainly", "clearly",
-    "definitely", "evidently", "firmly", "kept", "left", "now", "obviously", "safely", "securely",
-    "still", "then", "tightly",
+    "again",
+    "all",
+    "already",
+    "also",
+    "always",
+    "both",
+    "carefully",
+    "certainly",
+    "clearly",
+    "definitely",
+    "evidently",
+    "firmly",
+    "kept",
+    "left",
+    "now",
+    "obviously",
+    "safely",
+    "securely",
+    "still",
+    "then",
+    "tightly",
 ];
 
 /// Nouns a lock statement can be about.
@@ -288,13 +320,27 @@ const PREPOSITIONS: &[&str] = &[
 ];
 
 /// Adverbs a character and the verb may enclose: "Elena then locked".
-const ADVERBS: &[&str] = &["again", "also", "first", "just", "now", "once", "soon", "still", "then"];
+const ADVERBS: &[&str] = &[
+    "again", "also", "first", "just", "now", "once", "soon", "still", "then",
+];
 
 /// "-ly" words that hedge or deny what they qualify, so "Marco hardly gave"
 /// and "Elena probably locked" state nothing.
 const HEDGES: &[&str] = &[
-    "allegedly", "apparently", "barely", "hardly", "likely", "nearly", "possibly", "presumably",
-    "probably", "rarely", "scarcely", "seemingly", "supposedly", "unlikely",
+    "allegedly",
+    "apparently",
+    "barely",
+    "hardly",
+    "likely",
+    "nearly",
+    "possibly",
+    "presumably",
+    "probably",
+    "rarely",
+    "scarcely",
+    "seemingly",
+    "supposedly",
+    "unlikely",
 ];
 
 /// Pronouns that never stand as a subject.
@@ -307,7 +353,8 @@ const PHRASE_ENDS: &[&str] = &[
     "to", "from", "back", "and", "or", "but", "with", "in", "into", "on", "onto", "at", "for",
     "before", "after", "as", "then", "while", "when", "which", "that", "who", "across", "over",
     "under", "through", "without", "behind", "away", "up", "down", "out", "by", "upon", "toward",
-    "towards", "beside", "near", "against", "around", "round", "off", "inside", "outside", "within",
+    "towards", "beside", "near", "against", "around", "round", "off", "inside", "outside",
+    "within",
 ];
 
 const OBJECT_PRONOUNS: &[&str] = &["him", "her", "them", "me", "us"];
@@ -364,8 +411,8 @@ pub(super) fn extract(
         }
         let subject = mentions
             .iter()
-            .filter(|m| m.end <= start && opens_clause(text, m, pack))
-            .last();
+            .rev()
+            .find(|m| m.end <= start && opens_clause(text, m, pack));
         if let Some(actor) = subject.filter(|m| eligible(m)) {
             predicates.push((actor, verb));
         }
@@ -393,9 +440,9 @@ pub(super) fn extract(
                 .or_else(|| referent(text, at, &[], NOT_OBJECTS))
                 .filter(|(object, _)| {
                     !scope.quotes.inside(object.start)
-                        && !mentions.iter().any(|m| {
-                            m.start >= object.start && m.end <= object.end && person(m)
-                        })
+                        && !mentions
+                            .iter()
+                            .any(|m| m.start >= object.start && m.end <= object.end && person(m))
                 })
         };
         let mut transfer = |giver: &EntityCandidate,
@@ -609,7 +656,10 @@ fn lock_state_at(text: &str, at: usize) -> Option<(LockState, usize)> {
         (negated, end) = (true, not);
     }
     for _ in 0..2 {
-        match STATE_WORDS.iter().find_map(|word| word_after(text, end, word)) {
+        match STATE_WORDS
+            .iter()
+            .find_map(|word| word_after(text, end, word))
+        {
             Some(next) => end = next,
             None => break,
         }
@@ -661,7 +711,10 @@ fn referent(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<(
             return None;
         }
         if let Some(&(ps, pe)) = i.checked_sub(1).map(|j| &words[j]) {
-            if PREPOSITIONS.iter().any(|p| text[ps..pe].eq_ignore_ascii_case(p)) {
+            if PREPOSITIONS
+                .iter()
+                .any(|p| text[ps..pe].eq_ignore_ascii_case(p))
+            {
                 return None;
             }
         }
@@ -690,7 +743,9 @@ fn skip_space(text: &str, at: usize) -> usize {
 /// ignoring ASCII case.
 fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {
     let end = at + phrase.len();
-    (text.get(at..end).is_some_and(|s| s.eq_ignore_ascii_case(phrase))
+    (text
+        .get(at..end)
+        .is_some_and(|s| s.eq_ignore_ascii_case(phrase))
         && !text[end..].starts_with(char::is_alphanumeric))
     .then_some(end)
 }
@@ -814,7 +869,7 @@ fn object_at(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<
     ((heads.is_empty() || heads.contains(&head))
         && !refused.contains(&head)
         && !refused.contains(&before_of))
-        .then(|| phrase(text, start, det_end, end))
+    .then(|| phrase(text, start, det_end, end))
 }
 
 /// The lockable noun phrase ending before `at`: a determiner and up to three

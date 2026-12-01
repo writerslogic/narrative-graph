@@ -619,12 +619,18 @@ fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine, pack: &Lang
     };
     let narration = gap
         .trim_start_matches(|c: char| {
-            c.is_whitespace() || is_quote_mark(c) || matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '—' | '-')
+            c.is_whitespace()
+                || is_quote_mark(c)
+                || matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '—' | '-')
         })
         .trim_end_matches(|c: char| c.is_whitespace() || is_quote_mark(c));
     agree
         && !paragraph_break(gap)
-        && words(narration).any(|(word, _)| pack.speech_verbs.iter().any(|verb| word.eq_ignore_ascii_case(verb)))
+        && words(narration).any(|(word, _)| {
+            pack.speech_verbs
+                .iter()
+                .any(|verb| word.eq_ignore_ascii_case(verb))
+        })
 }
 
 /// Whether `gap` holds a blank line.

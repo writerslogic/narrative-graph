@@ -9,7 +9,10 @@ fn member(id: &str, aliases: &[&str]) -> CastMember {
     }
 }
 
-fn speakers<'a>(doc: &'a DocumentAnalysis, text: &'a str) -> Vec<(Option<&'a str>, Option<&'a str>)> {
+fn speakers<'a>(
+    doc: &'a DocumentAnalysis,
+    text: &'a str,
+) -> Vec<(Option<&'a str>, Option<&'a str>)> {
     doc.dialogue
         .lines
         .iter()
@@ -31,7 +34,13 @@ fn a_tag_span_covers_the_tag_that_names_the_speaker() {
     let text = "“Bring the lamp,” said Elena to Marco.\n\n“Why?” Marco asked.\n\n“It is dark.”";
     let doc = analyze_document(text, &Options::default()).unwrap();
     let lines = speakers(&doc, text);
-    assert_eq!(lines[..2], [(Some("elena"), Some("said Elena to Marco")), (Some("marco"), Some("Marco asked"))]);
+    assert_eq!(
+        lines[..2],
+        [
+            (Some("elena"), Some("said Elena to Marco")),
+            (Some("marco"), Some("Marco asked"))
+        ]
+    );
     // The last line's speaker comes from turn-taking, which no tag states.
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[2].1, None, "{lines:?}");
@@ -41,14 +50,21 @@ fn a_tag_span_covers_the_tag_that_names_the_speaker() {
 fn chinese_tags_cover_the_speaker_and_the_speech_verb() {
     let text = "林舟對沈夏說：「走吧！」沈夏道：「好。」";
     let opts = Options {
-        aliases: [("林舟".into(), "linzhou".into()), ("沈夏".into(), "shenxia".into())].into(),
+        aliases: [
+            ("林舟".into(), "linzhou".into()),
+            ("沈夏".into(), "shenxia".into()),
+        ]
+        .into(),
         language: Language::Chinese,
         ..Options::default()
     };
     let doc = analyze_document(text, &opts).unwrap();
     assert_eq!(
         speakers(&doc, text),
-        [(Some("linzhou"), Some("林舟對沈夏說")), (Some("shenxia"), Some("沈夏道"))]
+        [
+            (Some("linzhou"), Some("林舟對沈夏說")),
+            (Some("shenxia"), Some("沈夏道"))
+        ]
     );
 }
 
@@ -107,11 +123,17 @@ fn an_author_corrects_identities_with_names_the_output_shows() {
         },
     )
     .unwrap();
-    let lines: Vec<_> = split.dialogue.lines.iter().map(|l| l.speaker.as_deref()).collect();
+    let lines: Vec<_> = split
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect();
     assert_eq!(lines, [Some("ned"), Some("edward")]);
     assert!(ids(&split).contains(&"ned") && ids(&split).contains(&"edward"));
 
-    let apart = "Jo lit the lamp. Josephine watched.\n\n“Ready?” said Jo.\n\n“Yes,” said Josephine.";
+    let apart =
+        "Jo lit the lamp. Josephine watched.\n\n“Ready?” said Jo.\n\n“Yes,” said Josephine.";
     let doc = analyze_document(apart, &Options::default()).unwrap();
     assert!(ids(&doc).contains(&"jo") && ids(&doc).contains(&"josephine"));
     let merged = analyze_document(
@@ -122,7 +144,12 @@ fn an_author_corrects_identities_with_names_the_output_shows() {
         },
     )
     .unwrap();
-    let lines: Vec<_> = merged.dialogue.lines.iter().map(|l| l.speaker.as_deref()).collect();
+    let lines: Vec<_> = merged
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect();
     assert_eq!(lines, [Some("josephine"), Some("josephine")]);
     assert!(!ids(&merged).contains(&"jo"));
 }
@@ -139,19 +166,38 @@ fn locks_transfers_and_attributes_are_read_from_narration() {
     let locks: Vec<_> = doc
         .locks
         .iter()
-        .map(|l| (l.state, l.actor.as_deref(), l.object.as_str(), &text[l.object_span[0]..l.object_span[1]]))
+        .map(|l| {
+            (
+                l.state,
+                l.actor.as_deref(),
+                l.object.as_str(),
+                &text[l.object_span[0]..l.object_span[1]],
+            )
+        })
         .collect();
     assert_eq!(
         locks,
         [
-            (LockState::Locked, Some("elena"), "study door", "the study door"),
+            (
+                LockState::Locked,
+                Some("elena"),
+                "study door",
+                "the study door"
+            ),
             (LockState::Unlocked, None, "drawer", "The drawer"),
         ]
     );
     let transfers: Vec<_> = doc
         .transfers
         .iter()
-        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str(), &text[t.trigger[0]..t.trigger[1]]))
+        .map(|t| {
+            (
+                t.giver.as_str(),
+                t.receiver.as_str(),
+                t.object.as_str(),
+                &text[t.trigger[0]..t.trigger[1]],
+            )
+        })
         .collect();
     assert_eq!(
         transfers,
@@ -164,7 +210,14 @@ fn locks_transfers_and_attributes_are_read_from_narration() {
     let attributes: Vec<_> = doc
         .attributes
         .iter()
-        .map(|a| (a.subject.as_str(), a.attribute.as_str(), a.value.as_str(), &text[a.value_span[0]..a.value_span[1]]))
+        .map(|a| {
+            (
+                a.subject.as_str(),
+                a.attribute.as_str(),
+                a.value.as_str(),
+                &text[a.value_span[0]..a.value_span[1]],
+            )
+        })
         .collect();
     assert_eq!(
         attributes,
@@ -221,14 +274,26 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
     let transfers: Vec<_> = doc
         .transfers
         .iter()
-        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str(), &text[t.object_span[0]..t.object_span[1]]))
+        .map(|t| {
+            (
+                t.giver.as_str(),
+                t.receiver.as_str(),
+                t.object.as_str(),
+                &text[t.object_span[0]..t.object_span[1]],
+            )
+        })
         .collect();
     assert_eq!(
         transfers,
         [
             ("marco", "nora", "lamp", "the lamp"),
             ("dev", "elena", "keys", "two keys"),
-            ("nora", "elena", "plate of sandwiches", "a plate of sandwiches"),
+            (
+                "nora",
+                "elena",
+                "plate of sandwiches",
+                "a plate of sandwiches"
+            ),
             ("elena", "dev", "torch", "a torch"),
             ("marco", "elena", "brass key", "the brass key"),
             ("nora", "dev", "letter", "the letter"),
@@ -262,6 +327,10 @@ fn hedges_and_unresolved_pronouns_state_nothing() {
     );
     let doc = analyze_document(text, &Options::default()).unwrap();
     assert!(doc.locks.is_empty(), "{:?}", doc.locks);
-    let transfers: Vec<_> = doc.transfers.iter().map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str())).collect();
+    let transfers: Vec<_> = doc
+        .transfers
+        .iter()
+        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
+        .collect();
     assert_eq!(transfers, [("marco", "elena", "keys")]);
 }

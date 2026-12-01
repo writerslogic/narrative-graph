@@ -135,7 +135,8 @@ pub(super) fn with_cast(opts: &Options) -> Cow<'_, Options> {
     let mut owners: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
     for member in &opts.cast {
         for alias in &member.aliases {
-            let separator = |c: char| c.is_whitespace() || c == '.' && alias.chars().any(char::is_uppercase);
+            let separator =
+                |c: char| c.is_whitespace() || c == '.' && alias.chars().any(char::is_uppercase);
             let key = alias
                 .split(separator)
                 .filter(|word| !word.is_empty())
@@ -259,7 +260,10 @@ pub(super) fn constrain_redirects(
     let mut gathered: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for (id, own) in forms {
         let target = redirects.get(id).map_or(id.as_str(), String::as_str);
-        gathered.entry(target).or_default().extend(own.iter().cloned());
+        gathered
+            .entry(target)
+            .or_default()
+            .extend(own.iter().cloned());
     }
     let members: Vec<BTreeSet<String>> = opts
         .cast
@@ -519,7 +523,10 @@ mod tests {
     }
 
     fn separate(pairs: &[[&str; 2]]) -> Vec<[String; 2]> {
-        pairs.iter().map(|[a, b]| [a.to_string(), b.to_string()]).collect()
+        pairs
+            .iter()
+            .map(|[a, b]| [a.to_string(), b.to_string()])
+            .collect()
     }
 
     fn profile(id: &str, aliases: &[&str]) -> CharacterProfile {
@@ -579,10 +586,7 @@ mod tests {
             .iter()
             .filter_map(|l| l.speaker.as_deref())
             .collect();
-        assert_eq!(
-            speakers,
-            ["voss", "voss", "voss", "ned", "ned", "ned"]
-        );
+        assert_eq!(speakers, ["voss", "voss", "voss", "ned", "ned", "ned"]);
     }
 
     #[test]
@@ -697,4 +701,3 @@ mod tests {
         );
     }
 }
-

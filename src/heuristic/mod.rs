@@ -6,8 +6,8 @@ mod cooccurrence;
 mod coreference;
 mod dialogue;
 mod entities;
-mod identities;
 mod events;
+mod identities;
 mod kinds;
 mod knowledge;
 #[cfg(feature = "model")]

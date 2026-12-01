@@ -417,8 +417,9 @@ impl<'a> Document<'a> {
             .then(|| {
                 mentions.iter().rev().find(|m| {
                     m.end <= pronoun.start && {
-                        let gap: Vec<&str> =
-                            sentence.text[m.end..pronoun.start].split_whitespace().collect();
+                        let gap: Vec<&str> = sentence.text[m.end..pronoun.start]
+                            .split_whitespace()
+                            .collect();
                         (1..=2).contains(&gap.len())
                             && gap.iter().all(|w| w.chars().all(char::is_lowercase))
                     }

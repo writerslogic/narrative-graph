@@ -175,7 +175,13 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
         (text[s..e].eq_ignore_ascii_case("aged").then_some(e)?, false)
     } else {
         let (s, e) = next_word(text, at)?;
-        (["was", "is"].iter().any(|w| text[s..e].eq_ignore_ascii_case(w)).then_some(e)?, true)
+        (
+            ["was", "is"]
+                .iter()
+                .any(|w| text[s..e].eq_ignore_ascii_case(w))
+                .then_some(e)?,
+            true,
+        )
     };
     let start = skip_space(text, value_at);
     let len = text[start..]
