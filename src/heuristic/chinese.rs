@@ -593,6 +593,9 @@ fn dialogue_line(
         listener: listener.map(|m| m.name.clone()),
         span,
         spoken_spans: vec![span],
+        // Both sources of a speaker here are tags ending at `end`: "A对B说"
+        // and a mention just before a speech verb.
+        tag_span: speaker.map(|m| para.span(m.start, end)),
     })
 }
 

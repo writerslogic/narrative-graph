@@ -1,8 +1,8 @@
 miss_emma	speaks_to	mr_woodhouse	Asserted	17	11721	dialogue-turn
 mr_woodhouse	speaks_to	miss_emma	Asserted	9	11936	dialogue-turn
 miss_emma	knows_about	emma_woodhouse	Asserted	1	12560	phrase-knows-about
-mr_knightley	speaks_to	miss_emma	Asserted	116	12724	dialogue-turn,dialogue-vocative
-miss_emma	speaks_to	mr_knightley	Asserted	86	12955	dialogue-turn,dialogue-vocative
+mr_knightley	speaks_to	miss_emma	Asserted	99	12724	dialogue-turn,dialogue-vocative
+miss_emma	speaks_to	mr_knightley	Asserted	77	12955	dialogue-turn,dialogue-vocative
 miss_emma	speaks_to	mr_weston	Asserted	20	14669	dialogue-turn
 mr_knightley	speaks_to	mr_woodhouse	Asserted	16	15909	dialogue-turn
 mr_woodhouse	speaks_to	mr_knightley	Asserted	21	16629	dialogue-turn,dialogue-vocative
@@ -20,6 +20,7 @@ mr_perry	meets	mr_elton	Asserted	1	121058	phrase-meet
 harriet_smith	speaks_to	mr_elton	Asserted	1	132887	dialogue-vocative
 miss_emma	speaks_to	mr_elton	Asserted	10	145197	dialogue-turn
 mr_elton	speaks_to	miss_emma	Asserted	7	145597	dialogue-turn
+miss_emma	greets	cole	Asserted	1	146862	phrase-greet
 miss_emma	speaks_to	miss_woodhouse	Asserted	2	150621	dialogue-vocative
 cole	friend_of	mr_elton	Asserted	1	160267	kin-prefix-friend-pattern
 john_knightley	speaks_to	mr_woodhouse	Asserted	4	170488	dialogue-turn
@@ -42,6 +43,7 @@ jane	speaks_to	miss_emma	Asserted	7	315564	dialogue-turn
 mr_weston	speaks_to	mr_dixon	Asserted	4	344420	dialogue-turn
 mr_dixon	speaks_to	mr_weston	Asserted	2	344818	dialogue-turn
 mr_dixon	speaks_to	frank	Asserted	1	351551	dialogue-vocative
+mr_woodhouse	speaks_to	highbury	Asserted	3	354084	dialogue-turn
 mr_weston	speaks_to	mr_woodhouse	Asserted	11	381615	dialogue-turn
 mr_woodhouse	speaks_to	mr_weston	Asserted	13	381724	dialogue-turn
 miss_emma	speaks_to	frank_churchill	Asserted	25	425508	dialogue-turn,dialogue-vocative
@@ -66,12 +68,13 @@ jane	speaks_to	john_knightley	Asserted	13	540948	dialogue-turn
 john_knightley	speaks_to	jane	Asserted	6	541206	dialogue-turn
 mr_weston	speaks_to	frank	Asserted	10	583811	dialogue-turn,dialogue-vocative
 frank	speaks_to	mr_weston	Asserted	4	584005	dialogue-turn
-frank_churchill	speaks_to	jane	Asserted	26	592265	dialogue-vocative,dialogue-turn
+frank	speaks_to	frank_churchill	Asserted	1	591750	dialogue-turn
+frank_churchill	speaks_to	jane	Asserted	27	592262	dialogue-turn,dialogue-vocative
 frank_churchill	speaks_to	mr_weston	Asserted	11	630295	dialogue-turn
 mr_weston	speaks_to	frank_churchill	Asserted	3	630429	dialogue-turn
 mrs_bragge	acquaintance_of	mrs_suckling	Asserted	1	658995	of-genitive-acquaintance-pattern
-mrs_elton	speaks_to	miss_emma	Asserted	19	675386	dialogue-turn
-miss_emma	speaks_to	mrs_elton	Asserted	31	675991	dialogue-turn
+miss_emma	speaks_to	mrs_elton	Asserted	5	678434	dialogue-turn
+mrs_elton	speaks_to	miss_emma	Asserted	5	678811	dialogue-turn
 frank	speaks_to	miss_bates	Asserted	6	679329	dialogue-turn
 miss_bates	speaks_to	frank	Asserted	7	680003	dialogue-turn
 jane	speaks_to	frank_churchill	Asserted	9	684392	dialogue-turn

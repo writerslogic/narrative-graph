@@ -17,7 +17,7 @@ use super::pack::LanguagePack;
 use super::quotes::{is_quote_mark, QuoteMap};
 use super::register::Register;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
-use crate::types::{Dialogue, DialogueLine};
+use crate::types::{CastMember, Dialogue, DialogueLine};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod lines;
@@ -71,12 +71,16 @@ pub struct Turn {
     /// Names addressed in a turn next to one of the narrator's, by count.
     narrator_votes: BTreeMap<String, usize>,
     lines: Option<Vec<DialogueLine>>,
+    /// The caller's cast, when given: only a member is ever addressed, so a
+    /// place read as a name ("shall we sail for Lisbon, Marco?") anchors nothing.
+    cast: BTreeSet<String>,
 }
 
 impl Turn {
-    pub(super) fn new(record_lines: bool) -> Self {
+    pub(super) fn new(record_lines: bool, cast: &[CastMember]) -> Self {
         Self {
             lines: record_lines.then(Vec::new),
+            cast: cast.iter().map(|m| m.id.clone()).collect(),
             ..Self::default()
         }
     }
@@ -123,6 +127,7 @@ impl Turn {
                     && !pack.sentence_openers.contains(&m.normalized.as_str())
                     && is_vocative(sentence, m)
                     && !interrupted(sentence, m, quotes)
+                    && (self.cast.is_empty() || self.cast.contains(&m.normalized))
                 {
                     para.vocatives
                         .push((m.normalized.clone(), start + m.start, start + m.end));
@@ -228,6 +233,9 @@ impl Turn {
         };
         for line in &mut lines {
             line.speaker = line.speaker.take().filter(allowed);
+            if line.speaker.is_none() {
+                line.tag_span = None;
+            }
             line.listener = line.listener.take().filter(|name| {
                 allowed(name)
                     && (known.contains(name.as_str())
@@ -564,6 +572,80 @@ fn words(text: &str) -> impl Iterator<Item = (&str, usize)> {
         .map(move |w| (w, w.as_ptr() as usize - text.as_ptr() as usize))
 }
 
+/// Joins a quotation that narration interrupts to report it into one line, as
+/// in `"Oh no!" cried Nora, "the lamp is out!"` or `"A," said he.
+/// "B."`: consecutive lines in one paragraph whose attributions agree and whose
+/// narration carries a speech verb.
+pub(super) fn merge_interrupted(
+    text: &str,
+    mut lines: Vec<DialogueLine>,
+    pack: &LanguagePack,
+) -> Vec<DialogueLine> {
+    lines.sort_by_key(|line| line.span);
+    let mut merged: Vec<DialogueLine> = Vec::with_capacity(lines.len());
+    for line in lines {
+        match merged.last_mut() {
+            Some(previous) if resumes(text, previous, &line, pack) => {
+                previous.span[1] = previous.span[1].max(line.span[1]);
+                previous.spoken_spans.extend(line.spoken_spans);
+                if previous.speaker.is_none() {
+                    previous.speaker = line.speaker;
+                    previous.tag_span = line.tag_span;
+                } else if previous.tag_span.is_none() && previous.speaker == line.speaker {
+                    previous.tag_span = line.tag_span;
+                }
+                if previous.listener.is_none() {
+                    previous.listener = line.listener;
+                }
+            }
+            _ => merged.push(line),
+        }
+    }
+    merged
+}
+
+fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine, pack: &LanguagePack) -> bool {
+    let agree = match (&previous.speaker, &next.speaker) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    };
+    let (Some(&[_, end]), Some(&[start, _])) =
+        (previous.spoken_spans.last(), next.spoken_spans.first())
+    else {
+        return false;
+    };
+    let Some(gap) = text.get(end..start) else {
+        return false;
+    };
+    let narration = gap
+        .trim_start_matches(|c: char| {
+            c.is_whitespace()
+                || is_quote_mark(c)
+                || matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '—' | '-')
+        })
+        .trim_end_matches(|c: char| c.is_whitespace() || is_quote_mark(c));
+    agree
+        && !paragraph_break(gap)
+        && words(narration).any(|(word, _)| {
+            pack.speech_verbs
+                .iter()
+                .any(|verb| word.eq_ignore_ascii_case(verb))
+        })
+}
+
+/// Whether `gap` holds a blank line.
+fn paragraph_break(gap: &str) -> bool {
+    let mut segments = gap.split('\n').skip(1);
+    let mut between = segments.next();
+    for segment in segments {
+        if between.is_some_and(|s| s.trim().is_empty()) {
+            return true;
+        }
+        between = Some(segment);
+    }
+    false
+}
+
 /// Whether a candidate came from this module.
 pub fn is_rule(rule: &str) -> bool {
     rule == RULE || rule == TURN_RULE
@@ -694,6 +776,57 @@ fn interrupted(sentence: &str, m: &EntityCandidate, quotes: &QuoteMap) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::merge_interrupted;
+    use crate::heuristic::pack::ENGLISH;
+    use crate::types::DialogueLine;
+
+    fn line(text: &str, spoken: &[&str], speaker: Option<&str>) -> DialogueLine {
+        let spans: Vec<[usize; 2]> = spoken
+            .iter()
+            .map(|s| {
+                let at = text.find(s).expect("spoken text");
+                [at, at + s.len()]
+            })
+            .collect();
+        DialogueLine {
+            speaker: speaker.map(str::to_string),
+            listener: None,
+            span: [spans[0][0], spans.last().expect("span")[1]],
+            spoken_spans: spans,
+            tag_span: None,
+        }
+    }
+
+    #[test]
+    fn a_reported_interruption_joins_one_quotation() {
+        let text = "\"Oh no!\" cried Nora, \"the lamp is out!\" She sat. \"We found a boat,\" said he. \"It leaks.\"";
+        let lines = vec![
+            line(text, &["\"Oh no!\""], Some("nora")),
+            line(text, &["\"the lamp is out!\""], None),
+            line(text, &["\"We found a boat,\""], None),
+            line(text, &["\"It leaks.\""], Some("dev")),
+        ];
+        let merged = merge_interrupted(text, lines, &ENGLISH);
+        // The second and third lines are separated by "She sat.", which reports no speech.
+        assert_eq!(merged.len(), 2, "{merged:?}");
+        assert_eq!(merged[0].spoken_spans.len(), 2);
+        assert_eq!(merged[0].speaker.as_deref(), Some("nora"));
+        assert_eq!(merged[1].speaker.as_deref(), Some("dev"));
+        assert_eq!(merged[1].span[1], text.len());
+    }
+
+    #[test]
+    fn disagreeing_speakers_and_paragraph_breaks_keep_lines_apart() {
+        let text = "\"Yes,\" said Elena; \"no,\" said Marco.\n\n\"Well,\" said Marco.\n \n\"Go,\" she said.";
+        let lines = vec![
+            line(text, &["\"Yes,\""], Some("elena")),
+            line(text, &["\"no,\""], Some("marco")),
+            line(text, &["\"Well,\""], Some("marco")),
+            line(text, &["\"Go,\""], None),
+        ];
+        assert_eq!(merge_interrupted(text, lines, &ENGLISH).len(), 4);
+    }
+
     use super::{common_words, Turn};
 
     #[test]

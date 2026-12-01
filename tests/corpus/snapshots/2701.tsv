@@ -2,6 +2,7 @@ mr_queequeg	comforts	ishmael	Asserted	1	147140	phrase-comfort
 mr_queequeg	speaks_to	ishmael	Asserted	7	147790	dialogue-turn,phrase-told-recipient
 ishmael	speaks_to	mr_queequeg	Asserted	20	149445	dialogue-turn,dialogue-vocative
 king	father_of	mr_queequeg	Asserted	1	150388	possessive-father-pattern
+hosea_hussey	cousin_of	mr_queequeg	Asserted	1	161784	kin-prefix-cousin-pattern
 ishmael	speaks_to	mrs_hussey	Asserted	2	164678	dialogue-vocative
 captain_peleg	speaks_to	bildad	Asserted	28	186547	dialogue-vocative,dialogue-turn
 bildad	speaks_to	captain_peleg	Asserted	16	186951	dialogue-turn,dialogue-vocative
@@ -26,6 +27,7 @@ mr_stubb	speaks_to	mr_flask	Asserted	12	364065	dialogue-vocative,dialogue-turn
 daggoo	speaks_to	captain_ahab	Asserted	1	368388	dialogue-vocative
 mr_starbuck	speaks_to	captain_ahab	Asserted	4	369077	dialogue-vocative
 ahab	speaks_to	mr_starbuck	Asserted	49	369439	dialogue-vocative,dialogue-turn
+ahab	speaks_to	fedallah	Asserted	1	484768	dialogue-vocative
 ahab	speaks_to	mr_flask	Asserted	1	485842	dialogue-vocative
 mr_starbuck	speaks_to	mr_queequeg	Asserted	2	492700	dialogue-vocative,dialogue-turn
 ishmael	speaks_to	mr_stubb	Asserted	2	507910	dialogue-vocative
@@ -36,6 +38,7 @@ nantucket	widow_of	mr_radney	Asserted	1	583020	of-genitive-widow-pattern
 daggoo	speaks_to	mr_stubb	Asserted	1	639536	dialogue-vocative
 mr_stubb	speaks_to	fleece	Asserted	3	657811	dialogue-turn
 fleece	speaks_to	mr_stubb	Asserted	2	657972	dialogue-turn
+gabriel	speaks_to	ahab	Asserted	1	700620	dialogue-turn
 mr_flask	speaks_to	mr_starbuck	Asserted	5	788131	dialogue-turn
 mr_stubb	speaks_to	mr_queequeg	Asserted	3	791918	dialogue-turn
 perseus	son_of	jupiter	Asserted	1	795720	of-genitive-son-pattern

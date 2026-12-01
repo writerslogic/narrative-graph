@@ -102,12 +102,47 @@ fn is_boundary(
         }
     }
 
+    // A question or exclamation closing a quotation, then a named speaker's
+    // tag, is one sentence: `"Why?" Marco asked.` The tag belongs to the quote.
+    if closed_quote && run.contains(['?', '!']) && opens_named_tag(text, next, pack) {
+        return false;
+    }
+
     // A lowercase continuation is never a new sentence — it is dialogue
     // attribution (`"Who are you?" she asked.`) or an unlisted abbreviation.
     match next_word_start(text, next) {
         Some(c) => !c.is_lowercase(),
         None => true,
     }
+}
+
+/// Whether the text at `from` opens with a capitalized name of at most three
+/// words and then a speech verb: `Marco asked`, `Mr. Voss said`, `I cried`.
+fn opens_named_tag(text: &str, from: usize, pack: &LanguagePack) -> bool {
+    let mut words = text[from..].split_whitespace();
+    for _ in 0..3 {
+        let Some(word) = words.next() else {
+            return false;
+        };
+        let name = word.strip_suffix('.').unwrap_or(word);
+        if !name.starts_with(char::is_uppercase)
+            || !name
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}' | '-'))
+        {
+            return false;
+        }
+        let Some(next) = words.clone().next() else {
+            return false;
+        };
+        let verb = next
+            .trim_end_matches(|c: char| !c.is_alphabetic())
+            .to_lowercase();
+        if pack.speech_verbs.contains(&verb.as_str()) {
+            return true;
+        }
+    }
+    false
 }
 
 fn preceding_word(text: &str, end: usize) -> &str {

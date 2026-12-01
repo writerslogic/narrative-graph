@@ -11,4 +11,10 @@ span: [number, number],
 /**
  * Quoted byte ranges, excluding any interleaved attribution.
  */
-spoken_spans: Array<[number, number]>, };
+spoken_spans: Array<[number, number]>, 
+/**
+ * Byte range of the speech tag that names `speaker`, such as `said Elena`
+ * or `Elena said to Marco`. `None` when no tag names the speaker: the
+ * speaker was inferred from turn-taking, or is unknown.
+ */
+tag_span: [number, number] | null, };

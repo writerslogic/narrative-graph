@@ -12,9 +12,9 @@ use crate::heuristic::{
     analyze, analyze_document, extract_aggregates, extract_candidate_triples, find_conflicts,
 };
 use crate::types::{
-    AggregateTriple, Analysis, CharacterProfile, Conflict, ConflictKind, DocumentAnalysis,
-    EventKind, FactOccurrence, Gender, KnowledgeKind, Language, MentionKind, Options, Polarity,
-    Rejection, RelationshipState, TripleCandidate,
+    AggregateTriple, Analysis, CastMember, CharacterProfile, Conflict, ConflictKind,
+    DocumentAnalysis, EventKind, FactOccurrence, Gender, KnowledgeKind, Language, LockState,
+    MentionKind, Options, Polarity, Rejection, RelationshipState, TripleCandidate,
 };
 use crate::{ChapterPosition, Series};
 use std::collections::BTreeMap;
@@ -165,29 +165,56 @@ impl Utf16Offsets {
         let Self::Table(table) = self else {
             return self;
         };
-        let offsets = document
-            .timeline
+        // IMPORTANT: exhaustive, so a new span field fails to compile here
+        // until it is listed. A span missing from the table panics in `span`.
+        // The analysis holds the timeline's candidates, so its spans are here.
+        let DocumentAnalysis {
+            analysis: _,
+            characters: _,
+            mentions,
+            timeline,
+            events,
+            knowledge,
+            dialogue,
+            locks,
+            transfers,
+            attributes,
+        } = document;
+        let offsets = timeline
             .iter()
             .flat_map(|f| f.candidate.span)
             .chain(
-                document
-                    .events
+                events
                     .iter()
                     .flat_map(|e| e.span.into_iter().chain(e.trigger)),
             )
-            .chain(document.mentions.iter().flat_map(|m| m.span))
-            .chain(
-                document
-                    .dialogue
-                    .lines
+            .chain(mentions.iter().flat_map(|m| m.span))
+            .chain(dialogue.lines.iter().flat_map(|line| {
+                line.spoken_spans
                     .iter()
-                    .flat_map(|line| line.spoken_spans.iter().copied().flatten()),
-            )
+                    .copied()
+                    .chain(line.tag_span)
+                    .flatten()
+            }))
             .chain(
-                document
-                    .knowledge
+                knowledge
                     .iter()
                     .flat_map(|k| k.span.into_iter().chain(k.content)),
+            )
+            .chain(
+                locks
+                    .iter()
+                    .flat_map(|l| [l.object_span, l.span, l.trigger].into_iter().flatten()),
+            )
+            .chain(
+                transfers
+                    .iter()
+                    .flat_map(|t| [t.object_span, t.span, t.trigger].into_iter().flatten()),
+            )
+            .chain(
+                attributes
+                    .iter()
+                    .flat_map(|a| [a.value_span, a.span].into_iter().flatten()),
             );
         Self::Sparse(offsets.map(|byte| (byte, table[byte])).collect())
     }
@@ -229,6 +256,28 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
             })
             .collect(),
         ontology: napi_opts.ontology.unwrap_or_default().into_iter().collect(),
+        cast: napi_opts
+            .cast
+            .unwrap_or_default()
+            .into_iter()
+            .map(|member| CastMember {
+                id: member.id,
+                aliases: member.aliases.unwrap_or_default(),
+            })
+            .collect(),
+        separate: napi_opts
+            .separate
+            .unwrap_or_default()
+            .into_iter()
+            .map(|pair| {
+                <[String; 2]>::try_from(pair).map_err(|pair| {
+                    napi::Error::new(
+                        napi::Status::InvalidArg,
+                        format!("Each separate entry names two characters, got {pair:?}"),
+                    )
+                })
+            })
+            .collect::<napi::Result<_>>()?,
         language: match napi_opts.language.as_deref() {
             None | Some("english") => Language::English,
             Some("chinese") => Language::Chinese,
@@ -356,6 +405,16 @@ pub struct NapiOptions {
     pub ontology: Option<std::collections::HashMap<String, String>>,
     /// `"english"` (the default) or `"chinese"`.
     pub language: Option<String>,
+    /// The known characters; dialogue is attributed within them.
+    pub cast: Option<Vec<NapiCastMember>>,
+    /// Pairs of names, by id or alias, that are different people.
+    pub separate: Option<Vec<Vec<String>>>,
+}
+
+#[napi(object)]
+pub struct NapiCastMember {
+    pub id: String,
+    pub aliases: Option<Vec<String>>,
 }
 
 #[napi(object)]
@@ -374,6 +433,42 @@ pub struct NapiDocumentAnalysis {
     pub events: Vec<NapiEventCandidate>,
     pub knowledge: Vec<NapiKnowledgeFact>,
     pub dialogue: NapiDialogue,
+    pub locks: Vec<NapiLockEvidence>,
+    pub transfers: Vec<NapiTransferEvidence>,
+    pub attributes: Vec<NapiAttributeEvidence>,
+}
+
+#[napi(object)]
+pub struct NapiLockEvidence {
+    /// `"locked"` or `"unlocked"`.
+    pub state: String,
+    pub actor: Option<String>,
+    pub object: String,
+    /// The object phrase in UTF-16 code units.
+    pub object_span: Vec<u32>,
+    pub span: Vec<u32>,
+    pub trigger: Vec<u32>,
+}
+
+#[napi(object)]
+pub struct NapiTransferEvidence {
+    pub giver: String,
+    pub receiver: String,
+    pub object: String,
+    /// The object phrase in UTF-16 code units.
+    pub object_span: Vec<u32>,
+    pub span: Vec<u32>,
+    pub trigger: Vec<u32>,
+}
+
+#[napi(object)]
+pub struct NapiAttributeEvidence {
+    pub subject: String,
+    pub attribute: String,
+    pub value: String,
+    /// The value in UTF-16 code units.
+    pub value_span: Vec<u32>,
+    pub span: Vec<u32>,
 }
 
 #[napi(object)]
@@ -391,6 +486,8 @@ pub struct NapiDialogueLine {
     pub span: Vec<u32>,
     /// Quoted spans in UTF-16 code units.
     pub spoken_spans: Vec<Vec<u32>>,
+    /// The speech tag naming the speaker, in UTF-16 code units.
+    pub tag_span: Option<Vec<u32>>,
 }
 
 #[napi(object)]
@@ -471,15 +568,23 @@ fn to_napi_profile(person: CharacterProfile) -> NapiCharacterProfile {
 }
 
 fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiDocumentAnalysis {
+    // Exhaustive, so a new field fails to compile here until it is mapped.
+    let DocumentAnalysis {
+        analysis,
+        characters,
+        mentions,
+        timeline,
+        events,
+        knowledge,
+        dialogue,
+        locks,
+        transfers,
+        attributes,
+    } = document;
     NapiDocumentAnalysis {
-        analysis: convert_analysis(document.analysis, offsets),
-        characters: document
-            .characters
-            .into_iter()
-            .map(to_napi_profile)
-            .collect(),
-        mentions: document
-            .mentions
+        analysis: convert_analysis(analysis, offsets),
+        characters: characters.into_iter().map(to_napi_profile).collect(),
+        mentions: mentions
             .into_iter()
             .map(|m| NapiCharacterMention {
                 id: m.id,
@@ -492,13 +597,11 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
                 span: offsets.span(m.span),
             })
             .collect(),
-        timeline: document
-            .timeline
+        timeline: timeline
             .into_iter()
             .map(|f| to_napi_fact(f, offsets))
             .collect(),
-        events: document
-            .events
+        events: events
             .into_iter()
             .map(|e| NapiEventCandidate {
                 kind: match e.kind {
@@ -515,8 +618,7 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
                 trigger: offsets.span(e.trigger),
             })
             .collect(),
-        knowledge: document
-            .knowledge
+        knowledge: knowledge
             .into_iter()
             .map(|k| NapiKnowledgeFact {
                 kind: match k.kind {
@@ -533,9 +635,8 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
             })
             .collect(),
         dialogue: NapiDialogue {
-            unattributed: document.dialogue.unattributed as u32,
-            lines: document
-                .dialogue
+            unattributed: dialogue.unattributed as u32,
+            lines: dialogue
                 .lines
                 .into_iter()
                 .map(|line| NapiDialogueLine {
@@ -547,9 +648,46 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
                         .collect(),
                     speaker: line.speaker,
                     listener: line.listener,
+                    tag_span: line.tag_span.map(|span| offsets.span(span)),
                 })
                 .collect(),
         },
+        locks: locks
+            .into_iter()
+            .map(|l| NapiLockEvidence {
+                state: match l.state {
+                    LockState::Locked => "locked",
+                    LockState::Unlocked => "unlocked",
+                }
+                .to_string(),
+                actor: l.actor,
+                object: l.object,
+                object_span: offsets.span(l.object_span),
+                span: offsets.span(l.span),
+                trigger: offsets.span(l.trigger),
+            })
+            .collect(),
+        transfers: transfers
+            .into_iter()
+            .map(|t| NapiTransferEvidence {
+                giver: t.giver,
+                receiver: t.receiver,
+                object: t.object,
+                object_span: offsets.span(t.object_span),
+                span: offsets.span(t.span),
+                trigger: offsets.span(t.trigger),
+            })
+            .collect(),
+        attributes: attributes
+            .into_iter()
+            .map(|a| NapiAttributeEvidence {
+                subject: a.subject,
+                attribute: a.attribute,
+                value: a.value,
+                value_span: offsets.span(a.value_span),
+                span: offsets.span(a.span),
+            })
+            .collect(),
     }
 }
 

@@ -82,6 +82,7 @@ fn main() -> anyhow::Result<()> {
             Lang::English => Language::English,
             Lang::Chinese => Language::Chinese,
         },
+        ..Options::default()
     };
     #[cfg(feature = "model")]
     let candidates = match model {

@@ -5,8 +5,8 @@ use super::pack::LanguagePack;
 use super::quotes::QuoteMap;
 use super::register::{self, PronounClass, Register};
 use super::relations::{self, Scope, Stance};
-use super::{dialogue, segment};
-use crate::types::{CharacterProfile, FamilyLink, Gender};
+use super::{dialogue, identities, segment};
+use crate::types::{CharacterProfile, FamilyLink, Gender, Options};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub(super) struct Sentence<'a> {
@@ -25,22 +25,21 @@ pub(super) struct Document<'a> {
     pub sentences: Vec<Sentence<'a>>,
     pub register: Register,
     narrator: Option<String>,
+    /// The ids of the caller's cast, each a character wherever it is named.
+    cast: BTreeSet<String>,
     aliases: BTreeMap<String, BTreeSet<String>>,
     descriptions: BTreeMap<String, BTreeSet<String>>,
     roles: BTreeMap<(String, &'static str), BTreeSet<String>>,
 }
 
 impl<'a> Document<'a> {
-    pub fn read(
-        text: &'a str,
-        aliases: &BTreeMap<String, String>,
-        pack: &LanguagePack,
-        context: &Context,
-    ) -> Self {
+    pub fn read(text: &'a str, opts: &Options, pack: &LanguagePack, context: &Context) -> Self {
+        let aliases = &opts.aliases;
         let mut document = Self {
             sentences: Vec::new(),
             register: context.register().clone(),
             narrator: context.narrator().map(str::to_string),
+            cast: opts.cast.iter().map(|member| member.id.clone()).collect(),
             aliases: BTreeMap::new(),
             descriptions: BTreeMap::new(),
             roles: BTreeMap::new(),
@@ -71,7 +70,16 @@ impl<'a> Document<'a> {
             });
         }
         document.observe_names(pack);
-        let redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        let mut redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        if !opts.cast.is_empty() || !opts.separate.is_empty() {
+            let mut forms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for m in document.sentences.iter().flat_map(|s| &s.named) {
+                let own = forms.entry(m.normalized.clone()).or_default();
+                own.insert(identities::form(&m.text));
+                own.insert(identities::form(&m.normalized));
+            }
+            identities::constrain_redirects(&mut redirects, &forms, opts);
+        }
         if !redirects.is_empty() {
             for mention in document.sentences.iter_mut().flat_map(|s| &mut s.named) {
                 if let Some(id) = redirects.get(&mention.normalized) {
@@ -134,6 +142,7 @@ impl<'a> Document<'a> {
                     })
                     .is_some_and(|word| is_family_role(&word) || role_gender(&word).is_some());
                 if role_description
+                    || self.cast.contains(&m.normalized)
                     || (is_character_profile_candidate(sentence.text, m, &self.register, pack)
                         && !common_names.contains(&m.normalized))
                 {
@@ -393,11 +402,37 @@ impl<'a> Document<'a> {
         } else {
             None
         };
+        // "Nora handed her the plate", "Marco gave him the key": an object
+        // pronoun is never the subject of its own verb. "her" is an object
+        // only before a determiner; before a noun it is possessive.
+        let object = matches!(pronoun.text, "him" | "them")
+            || pronoun.text == "her"
+                && sentence.text[pronoun.end..]
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|word| {
+                        pack.determiners.contains(&word) || pack.possessive_pronouns.contains(&word)
+                    });
+        let subject = object
+            .then(|| {
+                mentions.iter().rev().find(|m| {
+                    m.end <= pronoun.start && {
+                        let gap: Vec<&str> = sentence.text[m.end..pronoun.start]
+                            .split_whitespace()
+                            .collect();
+                        (1..=2).contains(&gap.len())
+                            && gap.iter().all(|w| w.chars().all(char::is_lowercase))
+                    }
+                })
+            })
+            .flatten()
+            .map(|m| m.normalized.as_str());
         for m in mentions
             .iter()
             .filter(|m| m.end <= pronoun.start && !m.quoted)
         {
             if speaker == Some(m.normalized.as_str())
+                || subject == Some(m.normalized.as_str())
                 || (m.pronoun && !possessive)
                 || relations::opens_possessive(sentence.text, m.end, pack)
                 || !self.register.compatible(&m.normalized, class)
@@ -431,7 +466,9 @@ impl<'a> Document<'a> {
         };
         for names in recent.sentences.iter().take(distance) {
             let mut matches = names.iter().map(String::as_str).filter(|name| {
-                speaker != Some(*name) && self.register.allows(pronoun.text, name, pack)
+                speaker != Some(*name)
+                    && subject != Some(*name)
+                    && self.register.allows(pronoun.text, name, pack)
             });
             if let Some(name) = matches.next() {
                 return matches.next().is_none().then_some(name);

@@ -118,6 +118,44 @@ pub struct Options {
     /// run of characters with no word boundary, since the script has none.
     #[cfg_attr(feature = "serde", serde(default))]
     pub language: Language,
+
+    /// The characters of the text, when the caller knows them. Every alias of
+    /// a member resolves to the member's id, as an `aliases` entry would, and
+    /// a character whose names match one member's aliases takes that id: an
+    /// alias written "Mr. Voss" matches the text's "Mr Voss", a bare "Voss"
+    /// matches "Mr. Voss", and an untitled "Edward" matches "Ned". Dialogue is
+    /// then attributed within the cast: a speaker or listener who is no member
+    /// is left unknown. Characters outside the cast keep their own profiles.
+    ///
+    /// IMPORTANT: an `aliases` entry for the same surface form takes
+    /// precedence over a member's alias, and an alias that two members share
+    /// resolves to neither.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cast: Vec<CastMember>,
+
+    /// Pairs of names the caller has judged to be different people. A name
+    /// matches a character by its id or by any of its aliases, compared
+    /// without case or periods, and no character joins two names one pair
+    /// separates, directly or through a third.
+    ///
+    /// IMPORTANT: this undoes the crate's own joins. Two names that `aliases`
+    /// or `cast` map to one id stay one character.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub separate: Vec<[String; 2]>,
+}
+
+/// A character the caller knows, with the names the text uses for them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct CastMember {
+    /// The id every reference to the character takes in the output.
+    pub id: String,
+    /// Surface forms the text uses, such as "Elena Voss", "Elena" or "Miss
+    /// Voss". A wholly lowercase alias such as "the captain" is a lexicon
+    /// phrase, as in `Options::aliases`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub aliases: Vec<String>,
 }
 
 /// Whether a document states a fact or states that it does not hold.
@@ -284,6 +322,15 @@ pub struct DocumentAnalysis {
     /// Knowledge and communication statements with their source content.
     pub knowledge: Vec<KnowledgeFact>,
     pub dialogue: Dialogue,
+    /// Things stated to be locked or unlocked, in source order.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub locks: Vec<LockEvidence>,
+    /// Objects stated to pass from one character to another, in source order.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub transfers: Vec<TransferEvidence>,
+    /// Physical attributes stated of characters, in source order.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub attributes: Vec<AttributeEvidence>,
 }
 
 /// One quoted utterance and any supported attribution.
@@ -297,6 +344,11 @@ pub struct DialogueLine {
     pub span: [usize; 2],
     /// Quoted byte ranges, excluding any interleaved attribution.
     pub spoken_spans: Vec<[usize; 2]>,
+    /// Byte range of the speech tag that names `speaker`, such as `said Elena`
+    /// or `Elena said to Marco`. `None` when no tag names the speaker: the
+    /// speaker was inferred from turn-taking, or is unknown.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tag_span: Option<[usize; 2]>,
 }
 
 /// Dialogue lines in source order, including lines with incomplete attribution.
@@ -447,4 +499,70 @@ pub struct KnowledgeFact {
     pub span: [usize; 2],
     /// The proposition or topic phrase in the original text.
     pub content: [usize; 2],
+}
+
+/// Whether a statement closes a lock or opens one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub enum LockState {
+    Locked,
+    Unlocked,
+}
+
+/// A thing the text states is locked or unlocked: "Elena locked the door",
+/// "the drawer was not locked".
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct LockEvidence {
+    pub state: LockState,
+    /// The character who locked or unlocked it, or `None` where the text only
+    /// states the thing's state.
+    pub actor: Option<String>,
+    /// The object's words, lowercased and without the determiner: "door",
+    /// "top drawer". Equal strings need not name one object.
+    pub object: String,
+    /// Byte range of the object phrase, determiner included.
+    pub object_span: [usize; 2],
+    pub span: [usize; 2],
+    /// The words that state the lock.
+    pub trigger: [usize; 2],
+}
+
+/// An object the text states passes from one character to another: "Elena
+/// gave Marco the key", "Marco took the letter from Elena".
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct TransferEvidence {
+    /// The character who held the object before.
+    pub giver: String,
+    /// The character who holds it after.
+    pub receiver: String,
+    /// The object's words, lowercased and without the determiner.
+    pub object: String,
+    /// Byte range of the object phrase, determiner included.
+    pub object_span: [usize; 2],
+    pub span: [usize; 2],
+    /// The verb that states the transfer.
+    pub trigger: [usize; 2],
+}
+
+/// A physical attribute the text states of a character: "Elena's eyes were
+/// grey", "Marco had short dark hair", "Nora was thirty years old".
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct AttributeEvidence {
+    pub subject: String,
+    /// One of "eyes", "hair", "beard", "moustache", "complexion", "skin" or
+    /// "age".
+    pub attribute: String,
+    /// The value's words as written, lowercased: "grey", "short dark",
+    /// "thirty".
+    pub value: String,
+    pub value_span: [usize; 2],
+    pub span: [usize; 2],
 }

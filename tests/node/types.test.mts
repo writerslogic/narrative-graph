@@ -42,6 +42,12 @@ const confidence: number | undefined = document.timeline[0]?.calibratedConfidenc
 const unattributed: number = document.dialogue.unattributed
 const speaker: string | undefined = document.dialogue.lines[0]?.speaker
 const spokenSpans: number[][] | undefined = document.dialogue.lines[0]?.spokenSpans
+const tagSpan: number[] | undefined | null = document.dialogue.lines[0]?.tagSpan
+const lockState: string | undefined = document.locks[0]?.state
+const receiver: string | undefined = document.transfers[0]?.receiver
+const value: string | undefined = document.attributes[0]?.value
+const cast: NapiOptions = { cast: [{ id: 'nora', aliases: ['Nora'] }], separate: [['Dev', 'Nora']] }
+void [tagSpan, lockState, receiver, value, cast]
 const series = new NarrativeSeries(opts)
 const updated: boolean = series.updateChapter(1, 1, 1, 'Cass met Nora.')
 const span: number[] | undefined = series.aggregates()[0]?.spans[0]?.span

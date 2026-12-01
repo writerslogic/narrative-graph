@@ -18,6 +18,8 @@ export {
 export type {
   NapiAggregateTriple,
   NapiAnalysis,
+  NapiAttributeEvidence,
+  NapiCastMember,
   NapiChapterFactOccurrence,
   NapiChapterSpan,
   NapiCharacterMention,
@@ -30,9 +32,11 @@ export type {
   NapiFactOccurrence,
   NapiFamilyLink,
   NapiKnowledgeFact,
+  NapiLockEvidence,
   NapiOptions,
   NapiRejection,
   NapiSeriesAggregate,
+  NapiTransferEvidence,
   NapiTripleCandidate,
 } from './native.js'
 

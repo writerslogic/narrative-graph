@@ -1,4 +1,5 @@
 mod aggregate;
+mod attributes;
 mod chinese;
 mod context;
 mod cooccurrence;
@@ -6,10 +7,12 @@ mod coreference;
 mod dialogue;
 mod entities;
 mod events;
+mod identities;
 mod kinds;
 mod knowledge;
 #[cfg(feature = "model")]
 pub mod model;
+mod objects;
 pub mod pack;
 mod quotes;
 mod register;
@@ -17,9 +20,10 @@ mod relations;
 mod segment;
 
 use crate::types::{
-    AggregateTriple, Analysis, CharacterMention, CharacterProfile, Conflict, Dialogue,
-    DocumentAnalysis, EventCandidate, FactOccurrence, KnowledgeFact, Language, MentionKind,
-    Options, Polarity, RelationshipState, TripleCandidate,
+    AggregateTriple, Analysis, AttributeEvidence, CharacterMention, CharacterProfile, Conflict,
+    Dialogue, DocumentAnalysis, EventCandidate, FactOccurrence, KnowledgeFact, Language,
+    LockEvidence, MentionKind, Options, Polarity, RelationshipState, TransferEvidence,
+    TripleCandidate,
 };
 use crate::Result;
 use pack::LanguagePack;
@@ -143,15 +147,29 @@ pub fn analyze_document_in(
     timeline.sort_by_key(|fact| fact.candidate.span);
     evidence.mentions.sort_by_key(|m| m.span);
     evidence.mentions.dedup();
-    Ok(DocumentAnalysis {
+    let mut document = DocumentAnalysis {
         analysis: analysis_from_candidates(emitted),
         characters: evidence.characters,
         mentions: evidence.mentions,
         timeline,
         events: evidence.events,
         knowledge: evidence.knowledge,
-        dialogue: evidence.dialogue,
-    })
+        dialogue: if opts.language == Language::English {
+            Dialogue::from_lines(dialogue::merge_interrupted(
+                text,
+                evidence.dialogue.lines,
+                &pack::ENGLISH,
+            ))
+        } else {
+            evidence.dialogue
+        },
+        locks: evidence.locks,
+        transfers: evidence.transfers,
+        attributes: evidence.attributes,
+    };
+    identities::join_identities(&mut document, opts);
+    identities::attribute_within_cast(&mut document, &opts.cast);
+    Ok(document)
 }
 
 fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
@@ -193,6 +211,7 @@ fn collect_candidates(
     evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Emitted>> {
     let min_confidence = confidence_threshold(opts)?;
+    let opts = &*identities::with_cast(opts);
     if opts.language == Language::Chinese {
         let found = chinese::read(text, opts, evidence)
             .into_iter()
@@ -200,7 +219,7 @@ fn collect_candidates(
         return Ok(emit(found, opts, min_confidence));
     }
     let pack = &pack::ENGLISH;
-    let document = coreference::Document::read(text, &opts.aliases, pack, context);
+    let document = coreference::Document::read(text, opts, pack, context);
     let found = collect_document(text, opts, pack, &document, evidence);
     Ok(emit(found, opts, min_confidence))
 }
@@ -223,6 +242,9 @@ struct DocumentEvidence {
     events: Vec<EventCandidate>,
     knowledge: Vec<KnowledgeFact>,
     dialogue: Dialogue,
+    locks: Vec<LockEvidence>,
+    transfers: Vec<TransferEvidence>,
+    attributes: Vec<AttributeEvidence>,
 }
 
 fn collect_document(
@@ -234,7 +256,7 @@ fn collect_document(
 ) -> Vec<(relations::RelationCandidate, usize)> {
     let mut recent = coreference::Recent::default();
     let register = &document.register;
-    let mut turn = dialogue::Turn::new(evidence.is_some());
+    let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
     let mut found = Vec::new();
 
     for sentence in &document.sentences {
@@ -255,15 +277,28 @@ fn collect_document(
             pack,
         );
 
-        if entities.is_empty() {
-            continue;
-        }
-
         // Look for relations between entity pairs in the same clause
         let scope = relations::Scope {
             register,
             quotes: &sentence.quotes,
         };
+        if let Some(evidence) = evidence.as_deref_mut() {
+            // A stated lock needs no character: "The door was locked."
+            let objects = objects::extract(sentence.text, sentence.start, &entities, pack, &scope);
+            evidence.locks.extend(objects.locks);
+            evidence.transfers.extend(objects.transfers);
+            evidence.attributes.extend(attributes::extract(
+                sentence.text,
+                sentence.start,
+                &entities,
+                pack,
+                &scope,
+            ));
+        }
+        if entities.is_empty() {
+            continue;
+        }
+
         if let Some(evidence) = evidence.as_deref_mut() {
             evidence
                 .mentions
