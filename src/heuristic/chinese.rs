@@ -7,13 +7,15 @@
 //! shares no detector with the English pipeline, only its output type, and the
 //! caller's scoring, rejections and ontology apply to both alike.
 //!
-//! A mention is one of two things:
+//! A name is one of two things:
 //!
 //! - A key of `Options::aliases`, matched as a literal run of characters. The
 //!   caller has asserted the run names someone, which is the only way a bare
 //!   given name (黛玉) can be told from ordinary words without a segmenter.
 //! - A surname directly followed by a title: 王夫人, 林姑娘, 邢氏, 賈母. The
 //!   title is what makes the surname a name rather than the word it also is.
+//!
+//! In attributed speech, a complete role claim can also resolve 我, 你, 妳 or 您.
 //!
 //! Hard-wrapped text breaks lines mid-word, so line breaks inside a paragraph
 //! are dropped before anything is matched. Traditional and simplified forms
@@ -239,11 +241,13 @@ impl Paragraph {
     }
 }
 
+#[derive(Clone)]
 struct Mention {
     start: usize,
     end: usize,
     name: String,
     quoted: bool,
+    pronoun: bool,
 }
 
 /// Every relation the text states, with spans absolute in `text`.
@@ -268,7 +272,7 @@ pub(super) fn read(
     for para in paragraphs(text) {
         let (quoted, ranges) = quotations(&para.chars);
         let mentions = mentions(&para.chars, &quoted, &keys, &surnames, &titles);
-        let mut remaining_quotes = if let Some(evidence) = evidence.as_deref_mut() {
+        if let Some(evidence) = evidence.as_deref_mut() {
             for m in &mentions {
                 let [start, end] = para.span(m.start, m.end);
                 cast.entry(m.name.clone())
@@ -280,10 +284,8 @@ pub(super) fn read(
                     span: [start, end],
                 });
             }
-            ranges.as_slice()
-        } else {
-            &[]
-        };
+        }
+        let mut remaining_quotes = ranges.as_slice();
         // Mentions are sorted and sentences come in order, so one cursor
         // walks both.
         let mut next = 0;
@@ -352,9 +354,16 @@ pub(super) fn read(
                         candidate(found, a, b, 0, &para, opts)
                     }),
             );
-            dialogue.extend(quotes.iter().filter_map(|&range| {
-                dialogue_line(&para, &quoted, &inside, &addressed, from, range)
-            }));
+            for &range in quotes {
+                let Some(quote) = attribution(&para, &quoted, &inside, &addressed, from, range)
+                else {
+                    continue;
+                };
+                out.extend(quote.roles(&para, &mentions, opts, evidence.as_deref_mut()));
+                if evidence.is_some() {
+                    dialogue.push(quote.line(&para));
+                }
+            }
         }
     }
     if let Some(evidence) = evidence {
@@ -421,11 +430,7 @@ impl Sentence<'_> {
 
     /// `B是A的K`: B is A's K, read after the second mention.
     fn copula(&self, b: &Mention, between: &[char]) -> Option<Found> {
-        let (stance, rest) = if let Some(rest) = strip_any(between, DENIED_COPULAS) {
-            (Stance::Denied, rest)
-        } else {
-            (Stance::Asserted, strip_any(between, COPULAS)?)
-        };
+        let (stance, rest) = copula(between)?;
         if !rest.is_empty() {
             return None;
         }
@@ -466,6 +471,14 @@ impl Sentence<'_> {
             stance: Stance::Asserted,
             swapped: false,
         })
+    }
+}
+
+fn copula(chars: &[char]) -> Option<(Stance, &[char])> {
+    if let Some(rest) = strip_any(chars, DENIED_COPULAS) {
+        Some((Stance::Denied, rest))
+    } else {
+        Some((Stance::Asserted, strip_any(chars, COPULAS)?))
     }
 }
 
@@ -548,14 +561,22 @@ fn tagged_speaker<'m>(
         .max_by_key(|m| m.end)
 }
 
-fn dialogue_line(
+struct Quotation<'m> {
+    range: [usize; 2],
+    speaker: Option<&'m Mention>,
+    listener: Option<&'m Mention>,
+    role_speaker: Option<&'m Mention>,
+    role_listener: Option<&'m Mention>,
+}
+
+fn attribution<'m>(
     para: &Paragraph,
     quoted: &[bool],
-    mentions: &[&Mention],
-    addressed: &[(&Mention, &Mention)],
+    mentions: &[&'m Mention],
+    addressed: &[(&'m Mention, &'m Mention)],
     from: usize,
     [open, close]: [usize; 2],
-) -> Option<DialogueLine> {
+) -> Option<Quotation<'m>> {
     let chars = &para.chars;
     if !chars[open..close]
         .iter()
@@ -587,13 +608,184 @@ fn dialogue_line(
         .find(|m| m.quoted && m.start == open + 1 && m.end < close && vocative_tail(chars, m.end))
         .or_else(|| directed.map(|(_, b)| b))
         .filter(|m| speaker.map_or(true, |a| a.name != m.name));
-    let span = para.span(open, close);
-    Some(DialogueLine {
-        speaker: speaker.map(|m| m.name.clone()),
-        listener: listener.map(|m| m.name.clone()),
-        span,
-        spoken_spans: vec![span],
+    let role_speaker = speaker.filter(|m| {
+        let starts_clause = chars[from..m.start]
+            .iter()
+            .rev()
+            .find(|c| !c.is_whitespace())
+            .map_or(true, |c| {
+                matches!(c, '，' | ',' | '；' | ';' | '﹔' | '"') || CLOSERS.contains(c)
+            });
+        starts_clause
+            && match directed {
+                // 和 and 跟 may coordinate two speakers.
+                Some((a, b)) => !matches!(skip_adverbs(&chars[a.end..b.start]), ['和' | '跟']),
+                None => matches!(
+                    skip_adverbs(&chars[m.end..verb.unwrap_or(end)]),
+                    [] | [_, '然'] | [_, '然', '而']
+                ),
+            }
+    });
+    let role_listener = listener
+        .filter(|m| role_speaker.is_some() && directed.map_or(true, |(_, b)| m.name == b.name));
+    Some(Quotation {
+        range: [open, close],
+        speaker,
+        listener,
+        role_speaker,
+        role_listener,
     })
+}
+
+impl Quotation<'_> {
+    fn line(&self, para: &Paragraph) -> DialogueLine {
+        let [open, close] = self.range;
+        let span = para.span(open, close);
+        DialogueLine {
+            speaker: self.speaker.map(|m| m.name.clone()),
+            listener: self.listener.map(|m| m.name.clone()),
+            span,
+            spoken_spans: vec![span],
+        }
+    }
+
+    fn roles(
+        &self,
+        para: &Paragraph,
+        mentions: &[Mention],
+        opts: &Options,
+        mut evidence: Option<&mut DocumentEvidence>,
+    ) -> Vec<RelationCandidate> {
+        let [open, close] = self.range;
+        let chars = &para.chars;
+        if self.role_speaker.is_none()
+            || close - open < 3
+            || !(OPENERS.contains(&chars[open]) || chars[open] == '"')
+            || !(CLOSERS.contains(&chars[close - 1]) || chars[close - 1] == '"')
+        {
+            return Vec::new();
+        }
+        let body = &chars[open + 1..close - 1];
+        if body
+            .iter()
+            .any(|c| *c == '"' || OPENERS.contains(c) || CLOSERS.contains(c))
+        {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (from, to) in sentences(body) {
+            let sentence = &body[from..to];
+            if sentence.iter().any(|c| matches!(c, '？' | '?')) {
+                continue;
+            }
+            let mut start = open + 1 + from;
+            if let Some(vocative) = self
+                .listener
+                .filter(|m| m.start == start && matches!(chars.get(m.end), Some('，' | ',')))
+            {
+                start = vocative.end + 1;
+            }
+            let mut end = open + 1 + to;
+            while start < end && chars[start].is_whitespace() {
+                start += 1;
+            }
+            while start < end
+                && (chars[end - 1].is_whitespace() || TERMINATORS.contains(&chars[end - 1]))
+            {
+                end -= 1;
+            }
+            let Some((found, a, b)) = self.role(chars, mentions, start, end) else {
+                continue;
+            };
+            if contains_any(sentence, CONDITIONALS) {
+                continue;
+            }
+            let mut relation = candidate(found, &a, &b, b.start - a.end, para, opts);
+            relation.span = para.span(start, end);
+            out.push(relation);
+            if let Some(evidence) = evidence.as_deref_mut() {
+                evidence
+                    .mentions
+                    .extend(
+                        [a, b]
+                            .into_iter()
+                            .filter(|m| m.pronoun)
+                            .map(|m| CharacterMention {
+                                id: m.name,
+                                kind: MentionKind::Pronoun,
+                                span: para.span(m.start, m.end),
+                            }),
+                    );
+            }
+        }
+        out
+    }
+
+    // A whole clause either states who holds a role or names its holder.
+    fn role(
+        &self,
+        chars: &[char],
+        mentions: &[Mention],
+        start: usize,
+        end: usize,
+    ) -> Option<(Found, Mention, Mention)> {
+        let endpoint = |start| {
+            if start >= end {
+                return None;
+            }
+            if let Ok(i) = mentions.binary_search_by_key(&start, |m| m.start) {
+                let m = &mentions[i];
+                return (m.end <= end && m.quoted).then(|| m.clone());
+            }
+            let bound = match chars[start] {
+                '我' => self.role_speaker,
+                '你' | '妳' | '您' => self.role_listener,
+                _ => None,
+            }?;
+            Some(Mention {
+                start,
+                end: start + 1,
+                name: bound.name.clone(),
+                quoted: true,
+                pronoun: true,
+            })
+        };
+        let a = endpoint(start)?;
+        let after = &chars[a.end..end];
+        let (b, relation, stance, swapped) = if let Some((stance, rest)) = copula(after) {
+            let b = endpoint(end - rest.len())?;
+            let (relation, rest) = possessed_role(&chars[b.end..end], b.pronoun)?;
+            if !rest.is_empty() {
+                return None;
+            }
+            (b, relation, stance, false)
+        } else {
+            let (relation, rest) = possessed_role(after, a.pronoun)?;
+            let (stance, rest) = copula(rest)?;
+            let b = endpoint(end - rest.len())?;
+            if b.end != end {
+                return None;
+            }
+            (b, relation, stance, true)
+        };
+        if !(a.pronoun || b.pronoun) || a.name == b.name {
+            return None;
+        }
+        let found = Found {
+            relation,
+            rule: "zh-quote-role",
+            base: SPEECH,
+            stance,
+            swapped,
+        };
+        Some((found, a, b))
+    }
+}
+
+fn possessed_role(chars: &[char], pronoun: bool) -> Option<(&'static str, &[char])> {
+    let rest = strip_any(chars, GENITIVES).or(pronoun.then_some(chars))?;
+    let (len, relation) = longest_prefix(rest, KIN)?;
+    Some((relation, &rest[len..]))
 }
 
 fn candidate(
@@ -766,6 +958,7 @@ fn mentions(
             end,
             name,
             quoted: quoted[start],
+            pronoun: false,
         });
     };
     for (key, name) in keys {

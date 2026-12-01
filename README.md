@@ -110,7 +110,7 @@ The `mentions` output shows the source spans linked to each character ID. The `k
 
 `analyze_document` and `analyzeDocumentNapi` return `dialogue.lines` in source order. Each recognized quoted utterance has its own record, even when the same pair speaks repeatedly. `speaker` and `listener` are character IDs when the text supports an attribution. `dialogue.unattributed` counts lines missing either one. For a share-of-dialogue calculation, use `spoken_spans` in Rust or `spokenSpans` in Node to slice the quoted text around any interleaved narration. The ranges include quotation marks and use the same offsets as other evidence.
 
-The English reader uses speech tags, direct addresses and two-person turn-taking. The Chinese reader uses speech tags and direct addresses with names from caller aliases or recognized titles. Character coreference, events and knowledge extraction use the English reader.
+The English reader uses speech tags, direct addresses and two-person turn-taking. The Chinese reader uses speech tags and direct addresses with names from caller aliases or recognized titles. It can also resolve singular first- and second-person pronouns within explicit role claims in attributed quotations, such as `我父親是林先生`. Document-wide character coreference, events and knowledge extraction use the English reader.
 
 ### Chapters and series
 
