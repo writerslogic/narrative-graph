@@ -105,6 +105,9 @@ pub struct LanguagePack {
     /// looked at her" is about two people — so learning from one records the
     /// opposite of what the sentence says.
     pub subject_pronouns: &'static [&'static str],
+    /// Words after which the next word opens a clause, and so can be its
+    /// subject: "and", "because", "that".
+    pub clause_openers: &'static [&'static str],
     /// Prepositions that take a place and essentially never take a person.
     /// "to" and "from" are absent: both take people constantly.
     pub locative_prepositions: &'static [&'static str],
@@ -255,6 +258,11 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "resumed",
     ],
     subject_pronouns: &["he", "she", "it", "they"],
+    clause_openers: &[
+        "after", "although", "and", "as", "because", "before", "but", "if", "or", "since", "so",
+        "that", "then", "though", "unless", "until", "when", "where", "whether", "while", "whilst",
+        "yet",
+    ],
     locative_prepositions: &[
         "at", "in", "near", "into", "within", "upon", "beyond", "outside", "inside", "across",
     ],
@@ -378,6 +386,7 @@ const SENTENCE_OPENERS: &[&str] = &[
     "today", "tomorrow",
     "tonight", "was", "were", "what", "when", "where", "which", "while", "who", "whom", "whose",
     "why", "with", "yesterday", "yet", "your",
+    "about", "above", "across", "against", "along", "among", "amongst", "around", "behind", "below", "beneath", "beside", "besides", "between", "beyond", "down", "during", "inside", "into", "near", "off", "out", "outside", "over", "past", "through", "throughout", "toward", "towards", "under", "until", "up", "upon", "within", "without",
 ];
 
 /// Lowercase particles that belong to the name they sit inside.

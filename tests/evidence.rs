@@ -203,3 +203,65 @@ fn joined_names_rename_their_evidence() {
         .collect();
     assert_eq!(actors, ["ned", "ned", "ned"]);
 }
+
+#[test]
+fn novel_phrasings_of_locks_and_transfers_are_read() {
+    let text = concat!(
+        "Marco took the lamp from the table and handed it to Nora. ",
+        "Dev drew two keys from his pocket, and quickly passed them to Elena. ",
+        "Elena knew she was hungry, so Nora handed her a plate of sandwiches. ",
+        "Dev knew he was late, and Elena gave him a torch. ",
+        "Elena was given the brass key by Marco. ",
+        "Nora brought Dev the letter. Dev got a parcel from Marco. ",
+        "Elena closed the drawer and carefully locked it. ",
+        "All the doors of the bedroom had been bolted on the inside. ",
+        "The study door was also locked or bolted. The cellar had been kept locked.",
+    );
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    let transfers: Vec<_> = doc
+        .transfers
+        .iter()
+        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str(), &text[t.object_span[0]..t.object_span[1]]))
+        .collect();
+    assert_eq!(
+        transfers,
+        [
+            ("marco", "nora", "lamp", "the lamp"),
+            ("dev", "elena", "keys", "two keys"),
+            ("nora", "elena", "plate of sandwiches", "a plate of sandwiches"),
+            ("elena", "dev", "torch", "a torch"),
+            ("marco", "elena", "brass key", "the brass key"),
+            ("nora", "dev", "letter", "the letter"),
+            ("marco", "dev", "parcel", "a parcel"),
+        ]
+    );
+    let locks: Vec<_> = doc
+        .locks
+        .iter()
+        .map(|l| (l.state, l.actor.as_deref(), l.object.as_str()))
+        .collect();
+    assert_eq!(
+        locks,
+        [
+            (LockState::Locked, Some("elena"), "drawer"),
+            (LockState::Locked, None, "doors"),
+            (LockState::Locked, None, "study door"),
+            (LockState::Locked, None, "cellar"),
+        ]
+    );
+}
+
+#[test]
+fn hedges_and_unresolved_pronouns_state_nothing() {
+    let text = concat!(
+        "Marco hardly gave Nora the key. Elena probably locked the door. ",
+        "The gate was apparently locked. Dev handed it to Nora. ",
+        "Nora took the key from the lock, and passed it over. ",
+        "Elena took the keys from Marco and locked it. ",
+        "Marco gave Nora a nudge. Dev gave Elena an account of the trip.",
+    );
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert!(doc.locks.is_empty(), "{:?}", doc.locks);
+    let transfers: Vec<_> = doc.transfers.iter().map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str())).collect();
+    assert_eq!(transfers, [("marco", "elena", "keys")]);
+}

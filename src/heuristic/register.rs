@@ -189,6 +189,22 @@ impl Register {
             let (Some(only), None) = (before.next(), before.next()) else {
                 continue;
             };
+            // "Elena locked it", "Bill took the glass and drank it": a neuter
+            // pronoun that opens no clause is an object, and with no other
+            // subject between, the object of the name's own verb, so it says
+            // nothing about the name. "Paris was crowded and we hated it"
+            // still makes Paris a thing.
+            if pack
+                .neuter_pronouns
+                .iter()
+                .any(|p| pronoun.eq_ignore_ascii_case(p))
+                && !opens_clause(sentence, *start, pack)
+                && !sentence[only.end..*start]
+                    .split(|c: char| !c.is_alphabetic())
+                    .any(|w| is_subject_pronoun(w, pack))
+            {
+                continue;
+            }
             // "In London she saw them" opens on an adjunct, not a subject, so
             // the name in front of the pronoun is a place the sentence happens
             // in rather than the one it is about.
@@ -312,6 +328,24 @@ fn opens_sentence(sentence: &str, start: usize) -> bool {
     sentence[..start]
         .chars()
         .all(|c| c.is_whitespace() || "\"'\u{201C}\u{2018}([".contains(c))
+}
+
+/// Whether the word at `start` opens a clause: it starts the sentence or
+/// follows punctuation or a clause opener.
+fn opens_clause(sentence: &str, start: usize, pack: &LanguagePack) -> bool {
+    match sentence[..start].trim_end().chars().next_back() {
+        Some(c) if c.is_alphanumeric() => preceded_by(sentence, start, pack.clause_openers),
+        _ => true,
+    }
+}
+
+fn is_subject_pronoun(word: &str, pack: &LanguagePack) -> bool {
+    word == "I"
+        || pack
+            .subject_pronouns
+            .iter()
+            .chain(["we", "you"].iter())
+            .any(|p| word.eq_ignore_ascii_case(p))
 }
 
 /// Whether the word immediately before the mention is one of `words`.

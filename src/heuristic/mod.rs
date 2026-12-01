@@ -256,7 +256,7 @@ fn collect_document(
 ) -> Vec<(relations::RelationCandidate, usize)> {
     let mut recent = coreference::Recent::default();
     let register = &document.register;
-    let mut turn = dialogue::Turn::new(evidence.is_some());
+    let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
     let mut found = Vec::new();
 
     for sentence in &document.sentences {

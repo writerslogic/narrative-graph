@@ -147,8 +147,14 @@ fn push_entity(
 ) {
     // A pronoun is never a proper name, even capitalized mid-sentence. First-person
     // "I" would otherwise become a node for whoever is narrating.
+    // "I" ends no name: "Ordinarily I went" opens on an adverb and the
+    // narrator, not on someone called "Ordinarily I".
+    let (run, end) = match run.strip_suffix(" I") {
+        Some(name) => (name.trim_end(), start + name.trim_end().len()),
+        None => (run, end),
+    };
     let is_pronoun = |list: &[&str]| list.iter().any(|p| run.eq_ignore_ascii_case(p));
-    if is_pronoun(pack.pronouns) || is_pronoun(pack.deictic_pronouns) {
+    if run.is_empty() || is_pronoun(pack.pronouns) || is_pronoun(pack.deictic_pronouns) {
         return;
     }
 

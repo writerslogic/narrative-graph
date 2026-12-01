@@ -17,7 +17,7 @@ use super::pack::LanguagePack;
 use super::quotes::{is_quote_mark, QuoteMap};
 use super::register::Register;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
-use crate::types::{Dialogue, DialogueLine};
+use crate::types::{CastMember, Dialogue, DialogueLine};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod lines;
@@ -71,12 +71,16 @@ pub struct Turn {
     /// Names addressed in a turn next to one of the narrator's, by count.
     narrator_votes: BTreeMap<String, usize>,
     lines: Option<Vec<DialogueLine>>,
+    /// The caller's cast, when given: only a member is ever addressed, so a
+    /// place read as a name ("go to South America, Jake?") anchors nothing.
+    cast: BTreeSet<String>,
 }
 
 impl Turn {
-    pub(super) fn new(record_lines: bool) -> Self {
+    pub(super) fn new(record_lines: bool, cast: &[CastMember]) -> Self {
         Self {
             lines: record_lines.then(Vec::new),
+            cast: cast.iter().map(|m| m.id.clone()).collect(),
             ..Self::default()
         }
     }
@@ -123,6 +127,7 @@ impl Turn {
                     && !pack.sentence_openers.contains(&m.normalized.as_str())
                     && is_vocative(sentence, m)
                     && !interrupted(sentence, m, quotes)
+                    && (self.cast.is_empty() || self.cast.contains(&m.normalized))
                 {
                     para.vocatives
                         .push((m.normalized.clone(), start + m.start, start + m.end));
