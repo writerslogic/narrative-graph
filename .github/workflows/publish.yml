@@ -9,6 +9,12 @@ permissions:
   id-token: write
   attestations: write
 
+env:
+  # Loads the freshly built addon through the package entry point.
+  SMOKE: >-
+    const t = require('./index.js').extractCandidateTriplesNapi("Elena is Marco's sister.");
+    if (t.length !== 1 || t[0].relation !== 'sister_of') throw new Error(JSON.stringify(t));
+
 jobs:
   build:
     strategy:
@@ -23,26 +29,53 @@ jobs:
             target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          # musl builds run inside Alpine so the addon is linked and loaded
+          # against the libc it ships for.
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            alpine: true
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            alpine: true
 
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Install Rust
+      if: ${{ !matrix.alpine }}
       uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       with:
         targets: ${{ matrix.target }}
 
     - name: Install Node.js
+      if: ${{ !matrix.alpine }}
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '20'
 
-    - name: Install dependencies
-      run: npm ci --omit=optional
+    - name: Build and load
+      if: ${{ !matrix.alpine }}
+      shell: bash
+      run: |
+        npm ci --omit=optional
+        npm run build -- --target ${{ matrix.target }}
+        node -e "$SMOKE"
 
-    - name: Build
-      run: npm run build -- --target ${{ matrix.target }}
+    - name: Build and load (Alpine)
+      if: ${{ matrix.alpine }}
+      run: |
+        docker run --rm -v "$PWD:/w" -w /w -e SMOKE \
+          -e RUSTFLAGS='-C target-feature=-crt-static' \
+          rust:1-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 \
+          sh -euc 'apk add --no-cache musl-dev nodejs npm
+                   npm ci --omit=optional
+                   npm run build -- --target ${{ matrix.target }}
+                   node -e "$SMOKE"'
 
     - name: Upload artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -71,14 +104,17 @@ jobs:
       with:
         path: artifacts
 
-    # One package carries every target's binary; native.js loads the one
-    # matching the host from the package root.
-    - name: Collect binaries
+    # One package carries every platform's addon; native.js loads the local
+    # file for the running platform.
+    - name: Collect addons
       run: |
-        find artifacts -name '*.node' -exec cp {} . \;
-        for p in darwin-arm64 darwin-x64 linux-x64-gnu win32-x64-msvc; do
-          test -f "narrative-graph.$p.node" || { echo "missing narrative-graph.$p.node"; exit 1; }
-        done
+        find artifacts -name '*.node' -exec mv -t . {} +
+        expected=$(node -p "require('./package.json').napi.targets.length")
+        found=$(find . -maxdepth 1 -name '*.node' | wc -l)
+        test "$found" -eq "$expected" || { echo "expected $expected addons, found $found"; exit 1; }
+        npm pack --dry-run --json | node -e "
+          const files = JSON.parse(require('fs').readFileSync(0))[0].files.map(f => f.path);
+          if (files.filter(f => f.endsWith('.node')).length !== $expected) throw new Error(files.join(' '));"
 
     - name: Generate attestations
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

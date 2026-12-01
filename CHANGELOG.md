@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The npm package now bundles the prebuilt binaries for every supported
   platform. The separate `narrative-graph-<platform>` packages are no longer
   published or installed.
+- Prebuilt Node binaries now also cover Linux arm64, Linux musl (x64, arm64)
+  and Windows arm64.
 
 ## [0.3.1] - 2026-11-24
 
