@@ -6,7 +6,8 @@
 npm install narrative-graph
 ```
 
-The package ships a single native binding built via N-API 3 (`napi` /
+The one package bundles prebuilt binaries for macOS (arm64, x64), Linux (x64,
+arm64; glibc and musl) and Windows (x64, arm64), built via N-API 3 (`napi` /
 `napi-derive` in `Cargo.toml`), a CommonJS entry point, an ESM entry point,
 and hand-written TypeScript declarations regenerated from the Rust types via
 `ts-rs` (`bindings/*.ts`, folded into `index.d.ts`).
