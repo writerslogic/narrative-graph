@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The npm package now bundles the prebuilt binaries for every supported
+  platform. The separate `narrative-graph-<platform>` packages are no longer
+  published or installed.
+
 ## [0.3.1] - 2026-11-24
 
 ### Fixed

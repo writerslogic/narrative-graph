@@ -38,9 +38,6 @@
   "scripts": {
     "build": "napi build --platform --release --js native.js --dts native.d.ts --features node-api",
     "build:debug": "napi build --platform --js native.js --dts native.d.ts --features node-api",
-    "prepublishOnly": "napi prepublish -t npm",
-    "artifacts": "napi artifacts",
-    "version": "napi version",
     "test": "node --test tests/node/*.test.cjs",
     "test:types": "tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.mts"
   },
@@ -48,12 +45,6 @@
     "@napi-rs/cli": "^3.7.4",
     "@types/node": "^26.6.3",
     "typescript": "^6.0.3"
-  },
-  "optionalDependencies": {
-    "narrative-graph-darwin-arm64": "0.1.2",
-    "narrative-graph-darwin-x64": "0.1.2",
-    "narrative-graph-linux-x64-gnu": "0.1.2",
-    "narrative-graph-win32-x64-msvc": "0.1.2"
   },
   "peerDependencies": {
     "@huggingface/transformers": "^3.8.1 || ^4.2.0"
