@@ -189,11 +189,11 @@ impl Register {
             let (Some(only), None) = (before.next(), before.next()) else {
                 continue;
             };
-            // "Elena locked it", "Bill took the glass and drank it": a neuter
+            // "Elena locked it", "Dev took the glass and drank it": a neuter
             // pronoun that opens no clause is an object, and with no other
             // subject between, the object of the name's own verb, so it says
-            // nothing about the name. "Paris was crowded and we hated it"
-            // still makes Paris a thing.
+            // nothing about the name. "Lisbon was crowded and we hated it"
+            // still makes Lisbon a thing.
             if pack
                 .neuter_pronouns
                 .iter()

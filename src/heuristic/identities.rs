@@ -567,14 +567,14 @@ mod tests {
                 profile("voss", &["Voss"]),
                 profile("mr_voss", &["Mr. Voss"]),
                 profile("monsieur_voss", &["Monsieur Voss"]),
-                profile("anton_voss", &["Anton Voss"]),
+                profile("ivo_voss", &["Ivo Voss"]),
                 profile("ned", &["Ned"]),
                 profile("edward", &["Edward"]),
             ],
             &["voss", "voss", "mr_voss", "edward", "ned", "ned"],
         );
         join_identities(&mut doc, &Options::default());
-        assert_eq!(ids(&doc), ["voss", "anton_voss", "ned"]);
+        assert_eq!(ids(&doc), ["voss", "ivo_voss", "ned"]);
         assert_eq!(
             doc.characters[0].aliases,
             ["Monsieur Voss", "Mr. Voss", "Voss"]
@@ -665,7 +665,7 @@ mod tests {
         .map(|(id, form)| (id.to_string(), BTreeSet::from([form.to_string()])))
         .collect();
         let cast = vec![
-            member("anton_voss", &["Anton Voss", "Voss"]),
+            member("ivo_voss", &["Ivo Voss", "Voss"]),
             member("edward", &["Edward"]),
             member("ada_okafor", &["Ada Okafor", "Mrs. Okafor"]),
         ];
@@ -689,15 +689,15 @@ mod tests {
         assert_eq!(
             redirect(&[]),
             expected(&[
-                ("mr_voss", "anton_voss"),
+                ("mr_voss", "ivo_voss"),
                 ("mrs_okafor", "ada_okafor"),
                 ("ned", "edward"),
-                ("vossy", "anton_voss"),
+                ("vossy", "ivo_voss"),
             ])
         );
         assert_eq!(
             redirect(&[["Ned", "Edward"], ["Vossy", "Mr. Voss"]]),
-            expected(&[("mr_voss", "anton_voss"), ("mrs_okafor", "ada_okafor")])
+            expected(&[("mr_voss", "ivo_voss"), ("mrs_okafor", "ada_okafor")])
         );
     }
 }

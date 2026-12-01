@@ -72,7 +72,7 @@ pub struct Turn {
     narrator_votes: BTreeMap<String, usize>,
     lines: Option<Vec<DialogueLine>>,
     /// The caller's cast, when given: only a member is ever addressed, so a
-    /// place read as a name ("go to South America, Jake?") anchors nothing.
+    /// place read as a name ("shall we sail for Lisbon, Marco?") anchors nothing.
     cast: BTreeSet<String>,
 }
 

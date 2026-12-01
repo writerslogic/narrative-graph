@@ -78,7 +78,7 @@ fn a_cast_attributes_dialogue_within_its_members() {
     );
     let opts = Options {
         cast: vec![
-            member("anton_voss", &["Anton Voss", "Voss"]),
+            member("ivo_voss", &["Ivo Voss", "Voss"]),
             member("edward", &["Edward"]),
             member("okafor", &["Mr. Okafor"]),
         ],
@@ -88,7 +88,7 @@ fn a_cast_attributes_dialogue_within_its_members() {
     assert_eq!(
         speakers(&doc, text),
         [
-            (Some("anton_voss"), Some("asked Mr. Voss")),
+            (Some("ivo_voss"), Some("asked Mr. Voss")),
             (Some("edward"), Some("said Ned")),
             (Some("okafor"), Some("said Mr. Okafor")),
             // Dev is no member, so the line has no speaker in the cast.
@@ -96,7 +96,7 @@ fn a_cast_attributes_dialogue_within_its_members() {
         ]
     );
     let characters = ids(&doc);
-    for id in ["anton_voss", "edward", "okafor", "dev"] {
+    for id in ["ivo_voss", "edward", "okafor", "dev"] {
         assert!(characters.contains(&id), "{characters:?}");
     }
     assert!(!characters.contains(&"ned"), "{characters:?}");
