@@ -283,6 +283,20 @@ fn the_dialogue_vote_names_the_narrator_for_nondialogue_relations() {
 }
 
 #[test]
+fn a_narrator_named_only_in_address_keeps_that_name_as_an_alias() {
+    let text = concat!(
+        "\"Wren, come,\" said Nora.\n",
+        "\"Yes,\" I said.\n",
+        "\"Wren, wait,\" said Nora.\n",
+        "\"Fine,\" I replied.\n",
+        "\"Wren, stay,\" said Nora.\n",
+    );
+    let document = analyze_document(text, &Options::default()).unwrap();
+    let wren = document.characters.iter().find(|p| p.id == "wren").unwrap();
+    assert_eq!(wren.aliases, ["Wren"]);
+}
+
+#[test]
 fn calibrated_thresholds_use_labeled_observations_and_skip_unsupported_rules() {
     let document =
         analyze_document("Nora met Dev. Nora mentored Dev.", &Options::default()).unwrap();

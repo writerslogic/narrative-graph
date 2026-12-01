@@ -51,11 +51,30 @@ npm install narrative-graph
 narrative-graph = "0.3"
 ```
 
-### GitHub
+### First run
 
-```bash
-npm install writerslogic/narrative-graph
+```rust
+use narrative_graph::{extract_candidate_triples, Options};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let text = "Elena is Marco's sister. Marco mentors Dev, who works at the Archive.";
+    for t in extract_candidate_triples(text, &Options::default())? {
+        println!("{} --{}--> {} {:.2} {:?}", t.subject, t.relation, t.object, t.confidence, t.span);
+    }
+    Ok(())
+}
 ```
+
+```js
+const { extractCandidateTriplesNapi } = require('narrative-graph');
+
+const text = "Elena is Marco's sister. Marco mentors Dev, who works at the Archive.";
+for (const t of extractCandidateTriplesNapi(text)) {
+  console.log(`${t.subject} --${t.relation}--> ${t.object}`, t.confidence.toFixed(2), t.span);
+}
+```
+
+Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64, arm64; glibc and musl) and Windows (x64, arm64).
 
 ### Cargo features
 
