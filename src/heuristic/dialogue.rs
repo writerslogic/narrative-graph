@@ -228,6 +228,9 @@ impl Turn {
         };
         for line in &mut lines {
             line.speaker = line.speaker.take().filter(allowed);
+            if line.speaker.is_none() {
+                line.tag_span = None;
+            }
             line.listener = line.listener.take().filter(|name| {
                 allowed(name)
                     && (known.contains(name.as_str())
@@ -582,6 +585,9 @@ pub(super) fn merge_interrupted(
                 previous.spoken_spans.extend(line.spoken_spans);
                 if previous.speaker.is_none() {
                     previous.speaker = line.speaker;
+                    previous.tag_span = line.tag_span;
+                } else if previous.tag_span.is_none() && previous.speaker == line.speaker {
+                    previous.tag_span = line.tag_span;
                 }
                 if previous.listener.is_none() {
                     previous.listener = line.listener;
@@ -776,6 +782,7 @@ mod tests {
             listener: None,
             span: [spans[0][0], spans.last().expect("span")[1]],
             spoken_spans: spans,
+            tag_span: None,
         }
     }
 

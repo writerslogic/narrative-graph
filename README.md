@@ -104,11 +104,17 @@ Every candidate carries a confidence score from the extraction rule's pattern st
 
 `analyze_document` returns a `timeline` with each statement's span and polarity. Engagement, marriage, widowhood, divorce, friendship, enmity and alliance have state labels. The order follows the text, including when a story recounts earlier events. Explicit phrases such as "no longer Dev's friend" mark the end of a state. The `events` output covers explicit duels, proposals, journeys and deaths with a named or resolved actor, plus a target and location where the sentence supplies them.
 
+Continuity evidence comes in three lists, each from closed patterns in narration. `locks` records a thing locked or unlocked, with who did it when the text says ("Elena locked the study door", "the drawer was not locked"). `transfers` records an object passing from a giver to a receiver ("Marco gave Nora the key", "Dev took the lamp from Marco"). `attributes` records eye, hair and beard colour, complexion, skin and age ("Elena had grey eyes", "Nora was thirty years old"). Each entry carries the object or value text and its span, so equal strings can be compared without being taken for one object.
+
 The `mentions` output shows the source spans linked to each character ID. The `knowledge` output preserves the proposition or topic and the recipient of a statement such as "Nora told her about Dev's departure." Grounded topics also produce `learned_about`, `knows_about`, or `told_about` relations. Direct acquaintance uses `knows`.
 
 ### Conversation view
 
 `analyze_document` and `analyzeDocumentNapi` return `dialogue.lines` in source order. Each recognized quoted utterance has its own record, even when the same pair speaks repeatedly. `speaker` and `listener` are character IDs when the text supports an attribution. `dialogue.unattributed` counts lines missing either one. For a share-of-dialogue calculation, use `spoken_spans` in Rust or `spokenSpans` in Node to slice the quoted text around any interleaved narration. The ranges include quotation marks and use the same offsets as other evidence.
+
+A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpan` in Node), such as `said Elena to Marco`. A line whose speaker comes from turn-taking has none.
+
+Pass `cast` when the characters are known: each member's id and the names the text uses for them. Every alias resolves to the member, names that match a member by title or diminutive join it ("Mr. Voss" joins an alias "Voss", "Ned" joins "Edward"), and speakers and listeners outside the cast are left unknown. Pass `separate` with pairs of names, taken from the ids and aliases the output shows, to keep two people apart that the reader joined. `aliases` and `cast` merge names; `separate` splits them.
 
 The English reader uses speech tags, direct addresses and two-person turn-taking. The Chinese reader uses speech tags and direct addresses with names from caller aliases or recognized titles. Character coreference, events and knowledge extraction use the English reader.
 

@@ -15,10 +15,11 @@ pub use heuristic::{
 };
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
 pub use types::{
-    AggregateTriple, Analysis, CharacterMention, CharacterProfile, Conflict, ConflictKind,
-    Dialogue, DialogueLine, DocumentAnalysis, EventCandidate, EventKind, FactOccurrence,
-    FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language, MentionKind, Options, Polarity,
-    Rejection, RelationshipState, TripleCandidate,
+    AggregateTriple, Analysis, AttributeEvidence, CastMember, CharacterMention, CharacterProfile,
+    Conflict, ConflictKind, Dialogue, DialogueLine, DocumentAnalysis, EventCandidate, EventKind,
+    FactOccurrence, FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language, LockEvidence,
+    LockState, MentionKind, Options, Polarity, Rejection, RelationshipState, TransferEvidence,
+    TripleCandidate,
 };
 
 #[cfg(feature = "node-api")]

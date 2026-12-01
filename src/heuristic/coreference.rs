@@ -5,8 +5,8 @@ use super::pack::LanguagePack;
 use super::quotes::QuoteMap;
 use super::register::{self, PronounClass, Register};
 use super::relations::{self, Scope, Stance};
-use super::{dialogue, segment};
-use crate::types::{CharacterProfile, FamilyLink, Gender};
+use super::{dialogue, identities, segment};
+use crate::types::{CharacterProfile, FamilyLink, Gender, Options};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub(super) struct Sentence<'a> {
@@ -25,22 +25,21 @@ pub(super) struct Document<'a> {
     pub sentences: Vec<Sentence<'a>>,
     pub register: Register,
     narrator: Option<String>,
+    /// The ids of the caller's cast, each a character wherever it is named.
+    cast: BTreeSet<String>,
     aliases: BTreeMap<String, BTreeSet<String>>,
     descriptions: BTreeMap<String, BTreeSet<String>>,
     roles: BTreeMap<(String, &'static str), BTreeSet<String>>,
 }
 
 impl<'a> Document<'a> {
-    pub fn read(
-        text: &'a str,
-        aliases: &BTreeMap<String, String>,
-        pack: &LanguagePack,
-        context: &Context,
-    ) -> Self {
+    pub fn read(text: &'a str, opts: &Options, pack: &LanguagePack, context: &Context) -> Self {
+        let aliases = &opts.aliases;
         let mut document = Self {
             sentences: Vec::new(),
             register: context.register().clone(),
             narrator: context.narrator().map(str::to_string),
+            cast: opts.cast.iter().map(|member| member.id.clone()).collect(),
             aliases: BTreeMap::new(),
             descriptions: BTreeMap::new(),
             roles: BTreeMap::new(),
@@ -71,7 +70,16 @@ impl<'a> Document<'a> {
             });
         }
         document.observe_names(pack);
-        let redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        let mut redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        if !opts.cast.is_empty() || !opts.separate.is_empty() {
+            let mut forms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for m in document.sentences.iter().flat_map(|s| &s.named) {
+                let own = forms.entry(m.normalized.clone()).or_default();
+                own.insert(identities::form(&m.text));
+                own.insert(identities::form(&m.normalized));
+            }
+            identities::constrain_redirects(&mut redirects, &forms, opts);
+        }
         if !redirects.is_empty() {
             for mention in document.sentences.iter_mut().flat_map(|s| &mut s.named) {
                 if let Some(id) = redirects.get(&mention.normalized) {
@@ -134,6 +142,7 @@ impl<'a> Document<'a> {
                     })
                     .is_some_and(|word| is_family_role(&word) || role_gender(&word).is_some());
                 if role_description
+                    || self.cast.contains(&m.normalized)
                     || (is_character_profile_candidate(sentence.text, m, &self.register, pack)
                         && !common_names.contains(&m.normalized))
                 {

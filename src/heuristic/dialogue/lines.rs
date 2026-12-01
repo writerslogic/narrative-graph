@@ -3,12 +3,14 @@ use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::pack::LanguagePack;
 use crate::heuristic::quotes::{is_quote_mark, QuoteMap};
 use crate::types::DialogueLine;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default)]
 pub(super) struct Line {
     spoken: Vec<[usize; 2]>,
-    speakers: BTreeSet<String>,
+    /// Each name a speech tag attributes the line to, with the first such
+    /// tag's byte range.
+    speakers: BTreeMap<String, [usize; 2]>,
     listeners: BTreeSet<String>,
 }
 
@@ -22,7 +24,7 @@ impl Line {
         let speaker = if self.speakers.is_empty() {
             turn_speaker
         } else {
-            unique(self.speakers.iter().map(String::as_str))
+            unique(self.speakers.keys().map(String::as_str))
         };
         let local = self
             .listeners
@@ -52,6 +54,7 @@ impl Line {
                 self.spoken.last().expect("quoted span")[1],
             ],
             spoken_spans: self.spoken.clone(),
+            tag_span: speaker.and_then(|name| self.speakers.get(name)).copied(),
         }
     }
 
@@ -61,7 +64,9 @@ impl Line {
         } else {
             self.spoken.extend(line.spoken);
         }
-        self.speakers.extend(line.speakers);
+        for (name, tag) in line.speakers {
+            self.speakers.entry(name).or_insert(tag);
+        }
         self.listeners.extend(line.listeners);
     }
 }
@@ -120,7 +125,8 @@ pub(super) fn observe(
         if let Some((fragment, resumed)) = attaches_to(sentence, ranges, tag) {
             fragments[fragment]
                 .speakers
-                .insert(mention.normalized.clone());
+                .entry(mention.normalized.clone())
+                .or_insert([offset + tag[0], offset + tag[1]]);
             if let Some(name) = recipient {
                 fragments[fragment]
                     .listeners

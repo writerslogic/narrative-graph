@@ -77,6 +77,41 @@ test('chapter views retain each dialogue span and relationship changes', () => {
   assert.equal(second.slice(...history[1].fact.candidate.span), 'Dev married Nora')
 })
 
+test('chapter views map tag spans, cast attribution and continuity evidence to UTF-16', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const opts = { cast: [{ id: 'nora', aliases: ['Nora'] }, { id: 'edward', aliases: ['Edward'] }] }
+  const text =
+    '🦊. “Hurry,” said Ned. Nora locked the study door. Ned gave Nora the brass key. ' +
+    'Nora had grey eyes. “Coffee?” said Dev.'
+  const series = new NarrativeSeries(opts)
+  series.updateChapter(1, 1, 1, text)
+  for (const view of [series.chapter(1, 1), analyzeDocumentNapi(text, opts)]) {
+    const lines = view.dialogue.lines.map((line) => [line.speaker, line.tagSpan && text.slice(...line.tagSpan)])
+    assert.deepEqual(lines, [['edward', 'said Ned'], [null, null]])
+    const [lock] = view.locks
+    assert.deepEqual([lock.state, lock.actor, lock.object, text.slice(...lock.objectSpan)], [
+      'locked',
+      'nora',
+      'study door',
+      'the study door',
+    ])
+    const [transfer] = view.transfers
+    assert.deepEqual([transfer.giver, transfer.receiver, transfer.object, text.slice(...transfer.trigger)], [
+      'edward',
+      'nora',
+      'brass key',
+      'gave',
+    ])
+    const [attribute] = view.attributes
+    assert.deepEqual([attribute.subject, attribute.attribute, text.slice(...attribute.valueSpan)], [
+      'nora',
+      'eyes',
+      'grey',
+    ])
+  }
+  assert.throws(() => analyzeDocumentNapi(text, { separate: [['Dev']] }), /two characters/)
+})
+
 test('series instances keep separate chapter state across entry points', async () => {
   const { NarrativeSeries: ESMSeries } = await import('narrative-graph')
   const first = new NarrativeSeries()

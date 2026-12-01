@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Options.cast` lists known characters with their aliases. Aliases resolve
+  to the member's id, names matching a member by title or diminutive join
+  it, and dialogue speakers and listeners outside the cast are left unknown.
+- `Options.separate` keeps two names apart that the reader would join, so an
+  author can correct identity resolution with names the output shows.
+- `DialogueLine.tag_span` (`tagSpan` in Node) is the speech tag that names
+  the speaker.
+- `DocumentAnalysis.locks`, `transfers` and `attributes` report things
+  locked or unlocked, objects passing between characters, and eye, hair and
+  beard colour, complexion, skin and age, each with source spans.
+
+### Changed
+
+- Quotations that narration interrupts to report them are one dialogue line.
+- Profiles that name one person, such as Voss and Mr. Voss or Ned and
+  Edward, are joined into one character. A female title, or a given-name
+  title such as Sir, keeps names apart.
+
 ## [0.3.1] - 2026-11-24
 
 ### Fixed
