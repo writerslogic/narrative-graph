@@ -1,39 +1,24 @@
 use std::collections::BTreeMap;
 
-/// A candidate relational fact extracted from text.
-/// Every candidate carries confidence, provenance span, and the rule that produced it.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct TripleCandidate {
-    /// The subject entity (normalized to lowercase with underscores for multi-word entities).
+    /// Entity ID normalized to lowercase, with underscores between words.
     pub subject: String,
-    /// The relation type (normalized from verb phrases to a controlled vocabulary).
+    /// Controlled relation name after ontology mapping.
     pub relation: String,
-    /// The object entity (normalized to lowercase with underscores for multi-word entities).
+    /// Same normalization as the subject.
     pub object: String,
-    /// Confidence score from 0.0 to 1.0, derived from rule strength and entity proximity.
+    /// Score in [0, 1] from rule strength and entity proximity.
     pub confidence: f32,
-    /// Byte range [start, end) in the input text where this candidate was extracted.
+    /// Half-open UTF-8 byte range in the input.
     pub span: [usize; 2],
-    /// The name of the extraction rule that produced this candidate.
-    /// Examples: "possessive-sister-pattern", "verb-mentor-pattern".
     pub rule: String,
 }
 
-/// A candidate the caller has judged wrong, named by the triple it emitted.
-///
-/// IMPORTANT: the three fields are the *normalized* values as they appeared on
-/// the `TripleCandidate`, which for `relation` means after any `ontology`
-/// mapping. What the caller saw is what the caller rejects; nothing here is
-/// re-derived from the source text.
-///
-/// Keying on the triple rather than the span is deliberate. A span does not
-/// survive an edit to the manuscript, so a span-keyed rejection would come back
-/// on the next save; a triple survives every edit that does not restate the
-/// fact. The cost is that the rejection is document-wide: a caller who meant
-/// "not in this passage" suppresses the claim everywhere, which is the blunter
-/// and more inspectable of the two errors.
+/// Suppresses this normalized triple throughout the document, including after edits.
+/// Use the relation name after ontology mapping.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -43,12 +28,6 @@ pub struct Rejection {
     pub object: String,
 }
 
-/// The language a text is written in, which selects the reader.
-///
-/// English is read by capitalization and word-bounded verb rules. Chinese has
-/// neither capitals nor spaces, so it has a reader of its own, which finds
-/// names from the caller's `aliases` and from a surname followed by a title
-/// (王夫人, 林姑娘). See `heuristic/chinese.rs` for what it reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -61,107 +40,55 @@ pub enum Language {
     Chinese,
 }
 
-/// Configuration for entity and relation extraction.
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Options {
-    /// Optional mapping from surface forms to canonical entity names.
-    /// Example: { "Marcus": "marcus_hale", "Mr Marcus Hale": "marcus_hale" }
-    /// All mentions matching a key in this map resolve to the value.
-    ///
-    /// IMPORTANT: the key's own shape selects how it matches. A key carrying an
-    /// uppercase character is matched against the mention's surface form
-    /// exactly, which is the capitalized run with `.` dropped as a separator:
-    /// "Mr Marcus Hale", never "Mr. Marcus Hale". A wholly lowercase key is a
-    /// lexicon entry instead: the phrase is searched for in the text as a
-    /// literal, word-bounded, case-insensitive match and becomes a mention of
-    /// the canonical name there, which is how "the detective" reaches a
-    /// referent no capitalized-run detector can see. A lexicon match that
-    /// overlaps a mention already detected is dropped, so a key can add a
-    /// mention but never replace one. A pronoun can take a lexicon mention as
-    /// its referent, and a pronoun the mention covers is replaced by it.
+    /// Maps surface forms to canonical IDs. English keys containing uppercase letters match
+    /// capitalized mentions exactly after period removal. Lowercase keys match case-insensitive
+    /// whole phrases and add mentions only where they do not overlap an existing mention.
+    /// These mentions participate in pronoun resolution.
     #[cfg_attr(feature = "serde", serde(default))]
     pub aliases: BTreeMap<String, String>,
 
-    /// Minimum confidence threshold for returned candidates.
-    /// Candidates below this score are filtered out.
-    /// Default: 0.0 (all candidates returned).
+    /// Inclusive confidence floor. Defaults to 0.
     #[cfg_attr(feature = "serde", serde(default))]
     pub min_confidence: Option<f32>,
 
-    /// Candidates the caller has already judged wrong. A candidate whose
-    /// (subject, relation, object) matches one of these is not emitted.
-    ///
-    /// IMPORTANT: the crate persists nothing. This set is caller-owned state
-    /// handed in per call, so where it is stored between runs, and for how
-    /// long, stays the caller's decision.
-    ///
-    /// A rejection suppresses and does nothing else: it does not lower the
-    /// confidence of a sibling candidate, and it does not weaken the rule that
-    /// produced it. Feeding rejections back into scoring would make the output
-    /// depend on a history the caller cannot see in the result, and the span
-    /// and rule name are on every candidate precisely so a caller can audit
-    /// why it fired.
+    /// Per-call, caller-owned exclusions. Matching triples are omitted without changing other scores.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rejections: Vec<Rejection>,
 
-    /// Optional mapping from recognized relation patterns to a caller-supplied controlled vocabulary.
-    /// Example: { "loves": "romantic_interest", "is_married_to": "spouse" }
-    /// If a relation type is not in this map, the heuristic default is used.
+    /// Replaces recognized relation names. Unmapped relations retain their default names.
     #[cfg_attr(feature = "serde", serde(default))]
     pub ontology: BTreeMap<String, String>,
 
-    /// The language of the text. Default: English.
-    ///
-    /// IMPORTANT: for Chinese, every key of `aliases` is matched as a literal
-    /// run of characters with no word boundary, since the script has none.
+    /// Defaults to English. Chinese aliases match literal character sequences without word boundaries.
     #[cfg_attr(feature = "serde", serde(default))]
     pub language: Language,
 
-    /// The characters of the text, when the caller knows them. Every alias of
-    /// a member resolves to the member's id, as an `aliases` entry would, and
-    /// a character whose names match one member's aliases takes that id: an
-    /// alias written "Mr. Voss" matches the text's "Mr Voss", a bare "Voss"
-    /// matches "Mr. Voss", and an untitled "Edward" matches "Ned". Dialogue is
-    /// then attributed within the cast: a speaker or listener who is no member
-    /// is left unknown. Characters outside the cast keep their own profiles.
-    ///
-    /// IMPORTANT: an `aliases` entry for the same surface form takes
-    /// precedence over a member's alias, and an alias that two members share
-    /// resolves to neither.
+    /// Restricts dialogue attribution to cast members. Character profiles outside the cast are retained.
+    /// Alias matching supports titles and name variants. Explicit aliases take precedence, and a
+    /// shared cast alias alone cannot select a character.
     #[cfg_attr(feature = "serde", serde(default))]
     pub cast: Vec<CastMember>,
 
-    /// Pairs of names the caller has judged to be different people. A name
-    /// matches a character by its id or by any of its aliases, compared
-    /// without case or periods, and no character joins two names one pair
-    /// separates, directly or through a third.
-    ///
-    /// IMPORTANT: this undoes the crate's own joins. Two names that `aliases`
-    /// or `cast` map to one id stay one character.
+    /// Prevents direct and transitive identity merges between paired names, ignoring case and periods.
+    /// Explicit alias and cast assignments take precedence.
     #[cfg_attr(feature = "serde", serde(default))]
     pub separate: Vec<[String; 2]>,
 }
 
-/// A character the caller knows, with the names the text uses for them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct CastMember {
-    /// The id every reference to the character takes in the output.
     pub id: String,
-    /// Surface forms the text uses, such as "Elena Voss", "Elena" or "Miss
-    /// Voss". A wholly lowercase alias such as "the captain" is a lexicon
-    /// phrase, as in `Options::aliases`.
+    /// Names for this cast member. Lowercase English aliases follow the phrase rules in `Options::aliases`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub aliases: Vec<String>,
 }
 
-/// Whether the proposition's predicate is positive or negated.
-///
-/// For propositions, factuality and modality qualify this polarity. For
-/// aggregate relations, only stated positive and negative facts qualify.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -171,12 +98,7 @@ pub enum Polarity {
     Denied,
 }
 
-/// One fact as a whole document states it, with every piece of evidence for it.
-///
-/// `TripleCandidate` is per-sentence and `extract_candidate_triples` keeps the
-/// highest-confidence one per triple, discarding the spans of the rest. An
-/// aggregate keeps them: a passage stating one fact three ways yields one
-/// aggregate carrying three spans.
+/// Retains all supporting spans for a triple and polarity. Assertions and denials form separate aggregates.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -184,69 +106,44 @@ pub struct AggregateTriple {
     pub subject: String,
     pub relation: String,
     pub object: String,
-    /// Whether the document states this fact or denies it. A denial and the
-    /// assertion of the same triple are two aggregates, not one, because they
-    /// are two claims — and a document carrying both is the contradiction
-    /// `find_conflicts` reports.
     pub polarity: Polarity,
-    /// The highest confidence of any supporting candidate.
-    ///
-    /// IMPORTANT: repetition does not raise it, and `spans.len()` is the only
-    /// thing that reports corroboration. In fiction a restatement is not
-    /// independent evidence — an unreliable narrator restates a falsehood as
-    /// readily as a reliable one states a fact — so summing would let a
-    /// thrice-repeated lie outrank a once-stated fact, and averaging would
-    /// punish a strong statement for being echoed by a weaker phrasing. The
-    /// score answers "how good is the best evidence", not "how much is there".
+    /// Maximum supporting confidence. Repetition is recorded in `spans`.
     pub confidence: f32,
     /// Every span the fact was found at, in document order. Never empty.
     pub spans: Vec<[usize; 2]>,
-    /// The rules that produced those spans, first occurrence first, without
-    /// repeats. Two spans from one rule name it once.
+    /// Distinct supporting rules in order of first occurrence.
     pub rules: Vec<String>,
 }
 
-/// Why two aggregates cannot both be true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub enum ConflictKind {
-    /// The document asserts a fact and denies the same fact.
     Denial,
-    /// The relation admits one subject per object, and two subjects are
-    /// asserted over the same object.
+    /// Multiple subjects for a relation that admits one subject per object.
     Cardinality,
 }
 
-/// Two claims a single passage cannot both support, with the evidence for each.
-///
-/// IMPORTANT: a conflict is not a ranking. Neither side is the true one, and
-/// the crate has no way to decide which is: both carry their spans so the
-/// decision stays with whoever can read the manuscript.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Conflict {
     pub kind: ConflictKind,
-    /// The claim appearing first in the document.
+    /// Both claims are in source order, independent of which is true.
     pub left: AggregateTriple,
-    /// The claim appearing second.
     pub right: AggregateTriple,
 }
 
-/// A reference span into the input text with its corresponding surface text.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct SpannedTriple {
     pub candidate: TripleCandidate,
-    /// The actual text from input[span[0]..span[1]].
+    /// Exact slice of the input covered by the candidate.
     pub text: String,
 }
 
-/// Everything one pass over a passage yields: what `extract_candidate_triples`,
-/// `extract_aggregates` and `find_conflicts` return separately.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -266,7 +163,6 @@ pub enum Gender {
     Masculine,
 }
 
-/// A family role held by this character with respect to another character.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -275,7 +171,6 @@ pub struct FamilyLink {
     pub relative: String,
 }
 
-/// Names, descriptions and family evidence used to resolve a character's mentions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -296,7 +191,6 @@ pub enum MentionKind {
     Description,
 }
 
-/// A source span linked to a character ID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -306,7 +200,7 @@ pub struct CharacterMention {
     pub span: [usize; 2],
 }
 
-/// Relation, character, and proposition evidence for one document.
+/// Document evidence in source order. Timeline entries include repeated observations.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -314,31 +208,22 @@ pub struct DocumentAnalysis {
     pub analysis: Analysis,
     pub characters: Vec<CharacterProfile>,
     pub mentions: Vec<CharacterMention>,
-    /// Individual relation observations, in source order, including restatements.
     pub timeline: Vec<FactOccurrence>,
-    /// Event occurrences, in source order.
     pub events: Vec<EventCandidate>,
-    /// Knowledge and communication statements with their source content.
     pub knowledge: Vec<KnowledgeFact>,
     pub dialogue: Dialogue,
-    /// Things stated to be locked or unlocked, in source order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub locks: Vec<LockEvidence>,
-    /// Objects stated to pass from one character to another, in source order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub transfers: Vec<TransferEvidence>,
-    /// Physical attributes stated of characters, in source order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub attributes: Vec<AttributeEvidence>,
-    /// Predicate–argument occurrences in source order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub propositions: Vec<Proposition>,
-    /// Explicit links between propositions, anchored by source cues.
     #[cfg_attr(feature = "serde", serde(default))]
     pub proposition_links: Vec<PropositionLink>,
 }
 
-/// One quoted utterance and any supported attribution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -349,9 +234,7 @@ pub struct DialogueLine {
     pub span: [usize; 2],
     /// Quoted byte ranges, excluding any interleaved attribution.
     pub spoken_spans: Vec<[usize; 2]>,
-    /// Byte range of the speech tag that names `speaker`, such as `said Elena`
-    /// or `Elena said to Marco`. `None` when no tag names the speaker: the
-    /// speaker was inferred from turn-taking, or is unknown.
+    /// Byte range of an explicit speaker tag. Absent for inferred or unknown speakers.
     #[cfg_attr(feature = "serde", serde(default))]
     pub tag_span: Option<[usize; 2]>,
 }
@@ -364,6 +247,8 @@ pub struct Dialogue {
     pub lines: Vec<DialogueLine>,
     /// Number of lines with an unknown speaker or listener.
     pub unattributed: usize,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub responses: Vec<DialogueResponse>,
 }
 
 impl Dialogue {
@@ -376,11 +261,39 @@ impl Dialogue {
         Self {
             lines,
             unattributed,
+            responses: Vec::new(),
         }
     }
 }
 
-/// A time-varying relationship described by a fact in the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum DialogueResponseKind {
+    Answer,
+    Rejection,
+    Correction,
+}
+
+/// A relation between a responding turn and a proposition in the preceding turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct DialogueResponse {
+    pub kind: DialogueResponseKind,
+    /// The responding dialogue line's bounding source span.
+    pub utterance: [usize; 2],
+    /// The predicate anchor of the proposition being answered or challenged.
+    pub antecedent: [usize; 2],
+    pub cue: [usize; 2],
+    /// The explicit phrase filling a question's missing argument, when present.
+    pub argument: Option<PropositionArgument>,
+    /// The predicate anchor of an explicit correction in the responding turn.
+    pub replacement: Option<[usize; 2]>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -410,7 +323,6 @@ impl RelationshipState {
     }
 }
 
-/// One statement about a relationship at a particular position in the text.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -482,7 +394,6 @@ pub struct EventCandidate {
     pub trigger: [usize; 2],
 }
 
-/// The semantic class supported by the predicate or construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -501,7 +412,6 @@ pub enum PropositionKind {
     Resolution,
 }
 
-/// The syntactic construction that produced a proposition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -518,7 +428,6 @@ pub enum PropositionRule {
     SpeechTag,
 }
 
-/// The source's stance toward a proposition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -533,7 +442,6 @@ pub enum Factuality {
     Directive,
 }
 
-/// Modal force expressed by the source construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -548,7 +456,6 @@ pub enum Modality {
     Intended,
 }
 
-/// How a source phrase participates in a proposition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -571,7 +478,6 @@ pub enum SemanticRole {
     Subject,
 }
 
-/// A source phrase in one semantic role, with an identity where resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -583,7 +489,28 @@ pub struct PropositionArgument {
     pub entity: Option<String>,
 }
 
-/// A source-grounded predicate, its arguments, and its assertion context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum PropositionQualifierKind {
+    Habitual,
+    PastPerfect,
+    Retrospective,
+    Prospective,
+    UnresolvedPerspective,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct PropositionQualifier {
+    pub kind: PropositionQualifierKind,
+    /// Half-open UTF-8 byte range of the source expression.
+    pub cue: [usize; 2],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -595,6 +522,8 @@ pub struct Proposition {
     /// Half-open UTF-8 byte range of the predicate anchor in this document.
     pub predicate: [usize; 2],
     pub arguments: Vec<PropositionArgument>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub qualifiers: Vec<PropositionQualifier>,
     pub polarity: Polarity,
     pub factuality: Factuality,
     pub modality: Modality,
@@ -606,7 +535,6 @@ pub struct Proposition {
     pub utterance: Option<[usize; 2]>,
 }
 
-/// The relationship expressed by a proposition link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -622,7 +550,6 @@ pub enum PropositionLinkKind {
     Purpose,
 }
 
-/// A directed relation between proposition anchors in the same document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -648,7 +575,6 @@ pub enum KnowledgeKind {
     Told,
 }
 
-/// A statement made about what a character knows, learns or tells someone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -662,7 +588,6 @@ pub struct KnowledgeFact {
     pub content: [usize; 2],
 }
 
-/// Whether a statement closes a lock or opens one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -672,47 +597,35 @@ pub enum LockState {
     Unlocked,
 }
 
-/// A thing the text states is locked or unlocked: "Elena locked the door",
-/// "the drawer was not locked".
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct LockEvidence {
     pub state: LockState,
-    /// The character who locked or unlocked it, or `None` where the text only
-    /// states the thing's state.
+    /// Absent when the source states only the object’s condition.
     pub actor: Option<String>,
-    /// The object's words, lowercased and without the determiner: "door",
-    /// "top drawer". Equal strings need not name one object.
+    /// Lowercased object phrase without its determiner. Equal phrases can name different objects.
     pub object: String,
     /// Byte range of the object phrase, determiner included.
     pub object_span: [usize; 2],
     pub span: [usize; 2],
-    /// The words that state the lock.
     pub trigger: [usize; 2],
 }
 
-/// An object the text states passes from one character to another: "Elena
-/// gave Marco the key", "Marco took the letter from Elena".
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct TransferEvidence {
-    /// The character who held the object before.
     pub giver: String,
-    /// The character who holds it after.
     pub receiver: String,
     /// The object's words, lowercased and without the determiner.
     pub object: String,
     /// Byte range of the object phrase, determiner included.
     pub object_span: [usize; 2],
     pub span: [usize; 2],
-    /// The verb that states the transfer.
     pub trigger: [usize; 2],
 }
 
-/// A physical attribute the text states of a character: "Elena's eyes were
-/// grey", "Marco had short dark hair", "Nora was thirty years old".
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -721,8 +634,7 @@ pub struct AttributeEvidence {
     /// One of "eyes", "hair", "beard", "moustache", "complexion", "skin" or
     /// "age".
     pub attribute: String,
-    /// The value's words as written, lowercased: "grey", "short dark",
-    /// "thirty".
+    /// Lowercased source wording.
     pub value: String,
     pub value_span: [usize; 2],
     pub span: [usize; 2],

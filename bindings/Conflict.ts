@@ -2,19 +2,8 @@
 import type { AggregateTriple } from "./AggregateTriple";
 import type { ConflictKind } from "./ConflictKind";
 
-/**
- * Two claims a single passage cannot both support, with the evidence for each.
- *
- * IMPORTANT: a conflict is not a ranking. Neither side is the true one, and
- * the crate has no way to decide which is: both carry their spans so the
- * decision stays with whoever can read the manuscript.
- */
 export type Conflict = { kind: ConflictKind, 
 /**
- * The claim appearing first in the document.
+ * Both claims are in source order, independent of which is true.
  */
-left: AggregateTriple, 
-/**
- * The claim appearing second.
- */
-right: AggregateTriple, };
+left: AggregateTriple, right: AggregateTriple, };

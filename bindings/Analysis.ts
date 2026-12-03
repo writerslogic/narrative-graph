@@ -3,8 +3,4 @@ import type { AggregateTriple } from "./AggregateTriple";
 import type { Conflict } from "./Conflict";
 import type { TripleCandidate } from "./TripleCandidate";
 
-/**
- * Everything one pass over a passage yields: what `extract_candidate_triples`,
- * `extract_aggregates` and `find_conflicts` return separately.
- */
 export type Analysis = { candidates: Array<TripleCandidate>, aggregates: Array<AggregateTriple>, conflicts: Array<Conflict>, };

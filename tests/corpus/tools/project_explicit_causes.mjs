@@ -9,7 +9,6 @@ export function byteCoordinates(text) {
   return result;
 }
 
-// This transport retains only Graph's explicit, actual cross-scene assertions.
 // Lens still resolves the premise against the supplied source and chronology.
 export function projectExplicitCauses(scenes, document) {
   const windows = scenes.map(s => ({ ...s, offsets: byteCoordinates(s.text) }));

@@ -7,7 +7,7 @@ use SemanticRole::{
 
 use super::syntax::{adverb, determiner, object_pronoun, time_expression, verb_morphology};
 
-fn location_marker(token: Token<'_>) -> bool {
+pub(super) fn location_marker(token: Token<'_>) -> bool {
     token.in_set(&[
         "in", "at", "on", "near", "inside", "outside", "under", "over", "beside", "behind",
         "across", "along", "against", "above", "between", "beyond", "around", "through",

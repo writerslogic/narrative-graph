@@ -1,22 +1,8 @@
-//! What a document says about its own names, gathered before anything is
-//! resolved.
-//!
-//! Cross-sentence pronoun resolution needs to know things a single sentence
-//! cannot tell it: whether a capitalized word is a name at all, whether the
-//! name is a person, and whether that person is male or female. None of it is
-//! guessed here. Every entry is evidence the text supplied outright — a title
-//! attached to the name, a determiner in front of it, or the name appearing
-//! where a sentence did not force its capital.
-//!
-//! IMPORTANT: this is a lexical record, not a resolution. It says "the text
-//! calls this one Mrs.", never "this pronoun means her".
-
 use super::entities::EntityCandidate;
 use super::pack::LanguagePack;
 use crate::types::Gender;
 use std::collections::BTreeMap;
 
-/// What the pipeline can tell about a pronoun from its surface form alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PronounClass {
     Masculine,
@@ -25,40 +11,23 @@ pub enum PronounClass {
     Plural,
 }
 
-/// What a name's own evidence says. Absent evidence is `false` everywhere,
-/// which is why every rule below reads as "known to conflict" rather than
-/// "not known to agree".
 #[derive(Debug, Default, Clone)]
 struct Entry {
-    /// Seen capitalized where a sentence boundary did not force it, or seen
-    /// carrying a title. Without this, every sentence-opening word the opener
-    /// list does not cover — "Behind", "Penned", "Imagine" — is a referent a
-    /// pronoun can be linked to.
+    // A title or capitalization away from a sentence boundary establishes a name.
     established: bool,
     masculine: u32,
     feminine: u32,
     masculine_title: bool,
     feminine_title: bool,
-    /// Evidence that the name is a thing: a determiner in front of it, a name
-    /// of a time, use only ever as a location, or a neuter pronoun taking it.
     neuter: u32,
     locative: bool,
     elsewhere: bool,
 }
 
-/// A title is unambiguous and a bootstrapped pronoun sighting is a good guess,
-/// so they must not weigh the same. One title outweighs three sightings.
 const TITLE: u32 = 4;
 const SIGHTING: u32 = 1;
 
 impl Entry {
-    /// IMPORTANT: evidence is counted, never latched. A single sighting decides
-    /// nothing, because the sighting rule that feeds this is a heuristic: one
-    /// sentence reading "Newland Archer looked at her" would otherwise record
-    /// him as female for the whole document. A reading wins only by
-    /// outweighing its opposite two to one, and a tie settles nothing — which
-    /// costs recall and never accuracy, since an unsettled name is one no
-    /// pronoun may take.
     fn wins(for_it: u32, against: u32) -> bool {
         for_it > 0 && for_it >= against.saturating_mul(2)
     }
@@ -68,8 +37,6 @@ impl Entry {
     }
 
     fn thing(&self) -> u32 {
-        // A name the text only ever uses after "at" or "in" is a place, and
-        // the whole document agreeing on that is strong evidence.
         self.neuter
             + if self.locative && !self.elsewhere {
                 TITLE
@@ -82,8 +49,6 @@ impl Entry {
         match class {
             PronounClass::Masculine => self.gender() == Some(Gender::Masculine),
             PronounClass::Feminine => self.gender() == Some(Gender::Feminine),
-            // "it" needs positive evidence of a thing, not just absence of evidence
-            // of a person.
             PronounClass::Neuter => Self::wins(self.thing(), self.personal()),
             PronounClass::Plural => false,
         }
@@ -104,14 +69,12 @@ impl Entry {
     }
 }
 
-/// Every name the document uses, with what it says about each.
 #[derive(Debug, Default, Clone)]
 pub struct Register {
     entries: BTreeMap<String, Entry>,
 }
 
 impl Register {
-    /// Record what one sentence says about the names in it.
     pub fn observe(
         &mut self,
         sentence: &str,
@@ -156,20 +119,7 @@ impl Register {
         self.learn_from_unambiguous_pronouns(sentence, mentions, pronouns, pack);
     }
 
-    /// Take what a pronoun says about the one name in front of it.
-    ///
-    /// A bare given name carries no title, so nothing above can tell whether
-    /// "Jane" is a woman or "Flaubert" is a man — and in narrative prose most
-    /// names are bare most of the time. The text answers it anyway, one
-    /// sentence at a time: "Elena said she would go" is the document stating
-    /// Elena's gender as plainly as "Mrs." would.
-    ///
-    /// IMPORTANT: only where exactly one name precedes the pronoun in the
-    /// sentence. With two, "Mr. Darcy told Elizabeth that he would call" would
-    /// record Elizabeth as masculine — the nearest-mention rule is a good guess
-    /// for a resolution and a bad one for a fact, and a poisoned register is
-    /// worse than an empty one. Evidence that lands both ways settles nothing
-    /// and blocks nothing, so a genuine ambiguity costs recall, never accuracy.
+    // Learning requires a unique preceding name because a mistaken referent affects the entire document.
     fn learn_from_unambiguous_pronouns(
         &mut self,
         sentence: &str,
@@ -189,11 +139,7 @@ impl Register {
             let (Some(only), None) = (before.next(), before.next()) else {
                 continue;
             };
-            // "Elena locked it", "Dev took the glass and drank it": a neuter
-            // pronoun that opens no clause is an object, and with no other
-            // subject between, the object of the name's own verb, so it says
-            // nothing about the name. "Lisbon was crowded and we hated it"
-            // still makes Lisbon a thing.
+            // A neuter object of the name's own verb supplies no evidence about that name.
             if pack
                 .neuter_pronouns
                 .iter()
@@ -205,9 +151,7 @@ impl Register {
             {
                 continue;
             }
-            // "In London she saw them" opens on an adjunct, not a subject, so
-            // the name in front of the pronoun is a place the sentence happens
-            // in rather than the one it is about.
+            // A clause-initial locative names the setting of the following subject.
             if preceded_by(sentence, only.start, pack.locative_prepositions) {
                 continue;
             }
@@ -225,14 +169,12 @@ impl Register {
         }
     }
 
-    /// Whether the document's own evidence says `name` is a person.
     pub fn is_person(&self, name: &str) -> bool {
         self.entries
             .get(name)
             .is_some_and(|e| Entry::wins(e.personal(), e.thing()))
     }
 
-    /// Whether the document's own evidence says `name` is a place or thing.
     pub fn is_thing(&self, name: &str) -> bool {
         self.entries
             .get(name)
@@ -280,7 +222,6 @@ impl Register {
         }
     }
 
-    /// Positive agreement between a pronoun and a previously established name.
     pub fn allows(&self, pronoun: &str, referent: &str, pack: &LanguagePack) -> bool {
         let Some(class) = classify(pronoun, pack) else {
             return false;
@@ -309,9 +250,6 @@ pub(super) fn classify(pronoun: &str, pack: &LanguagePack) -> Option<PronounClas
     }
 }
 
-/// `Some(true)` for a masculine title leading the mention, `Some(false)` for a
-/// feminine one, `None` where the leading titles say nothing about gender
-/// ("Dr.", "Captain", "Professor") or where there are none.
 fn title_gender(surface: &str, pack: &LanguagePack) -> Option<bool> {
     for word in surface.split(' ') {
         let word = word.to_lowercase();
@@ -324,23 +262,18 @@ fn title_gender(surface: &str, pack: &LanguagePack) -> Option<bool> {
         if !pack.honorifics.contains(&word.as_str())
             && !pack.honorific_qualifiers.contains(&word.as_str())
         {
-            // Past the titles and into the name itself.
             return None;
         }
     }
     None
 }
 
-/// Whether nothing but opening punctuation stands before the mention, so its
-/// capital is explained by the sentence starting rather than by the word.
 fn opens_sentence(sentence: &str, start: usize) -> bool {
     sentence[..start]
         .chars()
         .all(|c| c.is_whitespace() || "\"'\u{201C}\u{2018}([".contains(c))
 }
 
-/// Whether the word at `start` opens a clause: it starts the sentence or
-/// follows punctuation or a clause opener.
 fn opens_clause(sentence: &str, start: usize, pack: &LanguagePack) -> bool {
     match sentence[..start].trim_end().chars().next_back() {
         Some(c) if c.is_alphanumeric() => preceded_by(sentence, start, pack.clause_openers),
@@ -357,7 +290,6 @@ fn is_subject_pronoun(word: &str, pack: &LanguagePack) -> bool {
             .any(|p| word.eq_ignore_ascii_case(p))
 }
 
-/// Whether the word immediately before the mention is one of `words`.
 fn preceded_by(sentence: &str, start: usize, words: &[&str]) -> bool {
     sentence[..start]
         .split_whitespace()

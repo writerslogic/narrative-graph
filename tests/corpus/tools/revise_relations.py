@@ -14,8 +14,6 @@ import logging
 import re
 from pathlib import Path
 
-# invented -> (guide relation, denied). Speech acts aimed at a listener are
-# `speaks_to`; `distrusts` is a denied `trusts`.
 MAP = {
     "accompanies": ("companion_of", False),
     "admires_taste_of": ("admires", False),
@@ -38,7 +36,6 @@ MAP = {
     "works_in": ("works_at", False),
 }
 
-# `visits` a person is `meets`; a visit to a place has no guide relation.
 VISITED_PEOPLE = {"Mrs. Bates", "Mr. Woodhouse", "Werner"}
 
 RELATION = re.compile(r"[a-z_]+")

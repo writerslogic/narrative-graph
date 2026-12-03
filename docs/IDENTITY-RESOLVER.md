@@ -2,9 +2,13 @@
 
 The ordinary English document APIs run the learned resolver in Rust, Node and the CLI. The resolver considers competing identity assignments, reconciles source-backed aliases and recurring descriptions, and passes the revised identities to event and proposition extraction. The bounded Tracker is the production decoder.
 
-The controlled continuation comparison holds the fitted 28-feature scorer, candidate generation, identity logic and decoder fixed. The grouping repair accepts punctuation that supports resumption and a compact attached report after a source pause. A completed question, independent narration, or a separately tagged follow-up can keep the fragments apart. Each line retains the original source spans. Some short reports followed by an untagged quotation remain ambiguous.
+The English document reader reconstructs interrupted speech from source fragments. A reporting clause can connect two fragments, while a second reporting subject can support separate turns. Each line retains the UTF-8 byte spans of the spoken fragments. A reporting clause can establish speech even when its speaker remains unresolved. The document retains the passage and can extract its events, arguments and explicitly stated causal links with their source spans. Those propositions retain reported factuality. A downstream reader can use the claim and its evidence while the speaker is unknown.
 
-## Release resolver
+To inspect a decision, run `narrative-graph document manuscript.txt --speaker-candidates`. The command emits the document and a trace. Match a trace row to a dialogue line by `span`. Its `reporting_subject` locates the subject of a recognized reporting clause even if the subject is anonymous. Each entry in `candidates` contains a character ID and its local feature vector. The corresponding entry in `source_mentions` gives the half-open UTF-8 byte range of the supporting mention when available. A null character ID represents abstention. A pronoun span identifies the reporting pronoun, and the candidate ID gives its proposed referent.
+
+When combining Graph with another local extractor, join source spans against the same manuscript revision. Look up a mention’s proposed ID in `characters` before using it as a speaker. The document can retain a possible name in `mentions` without enough evidence to build a character profile. In that case a reader can retain the passage, mention and reported claim with an unresolved identity.
+
+## Earlier release resolver
 
 An attached pronoun report can establish a quotation boundary even when speaker identity is unresolved. Distinct named reports preserve separate turns inside a sentence. Within an exchange, source-anchored voices can stay in consideration beyond the nearest turns. A nearby grammatical subject contributes evidence for an untagged turn, and explicit recipient phrases and vocatives carry more weight than inferred listeners. A name that forms the subject of interrupted speech contributes mention evidence.
 

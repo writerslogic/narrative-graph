@@ -234,12 +234,11 @@ def main():
             books[book] = corpus_bytes(root, f"{book}.txt")
         if book not in casts:
             casts[book] = cast(books[book].decode("utf-8", "replace"))
-        # The label offsets are bytes; the books are full of three-byte quotes.
+        # Label offsets index the original UTF-8 bytes.
         start = item["start"]
         before = books[book][max(0, start - args.window * 2) : start].decode("utf-8", "ignore")
         before = " ".join(before[-args.window :].split()[1:])
-        # The guide comes first and is the same for every item, so a provider
-        # that caches prompt prefixes bills it once.
+        # Keep the shared guide in the prompt prefix for provider caching.
         prompts.append(
             "You label relations between people in a novel, following this guide exactly.\n\n"
             f"=== GUIDE ===\n{guide}\n=== END GUIDE ===\n\n"

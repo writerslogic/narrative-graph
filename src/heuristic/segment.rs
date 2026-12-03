@@ -1,17 +1,5 @@
-//! Sentence segmentation for narrative prose.
-//!
-//! Hand-rolled and dependency-free. A naive split on `.`/`!`/`?` misparses
-//! exactly the inputs this crate exists to handle — honorifics, initials,
-//! ellipses, and quoted dialogue with attribution — so each of those is
-//! handled explicitly here and covered by the tests at the bottom of this file.
-
 use super::pack::LanguagePack;
 
-/// Split prose into sentences, returning each as a borrowed slice of the input
-/// paired with its byte offset in `text`.
-///
-/// Borrowing rather than allocating keeps this allocation-free per sentence;
-/// the returned offsets let candidate spans map back to the original text.
 pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, usize)> {
     let bytes = text.as_bytes();
     let mut sentences = Vec::new();
@@ -31,8 +19,6 @@ pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, 
         }
         let run = &text[run_start..j];
 
-        // A terminator may be followed by closing quotes or brackets that
-        // belong to the same sentence: `"Get out!" she said.`
         let mut closed_quote = false;
         loop {
             let rest = &text[j..];
@@ -92,9 +78,6 @@ fn is_boundary(
         return true;
     }
 
-    // A single period after a known abbreviation or a lone initial ("J. R. R.
-    // Tolkien") continues the sentence. Quoted dialogue is exempt: the period
-    // belongs to the quote, not to an abbreviation.
     if run == "." && !closed_quote {
         let preceding = preceding_word(text, run_start);
         if is_abbreviation(preceding, pack) {
@@ -102,22 +85,17 @@ fn is_boundary(
         }
     }
 
-    // A question or exclamation closing a quotation, then a named speaker's
-    // tag, is one sentence: `"Why?" Marco asked.` The tag belongs to the quote.
+    // Keep a trailing reporting tag with the question or exclamation inside its quote.
     if closed_quote && run.contains(['?', '!']) && opens_named_tag(text, next, pack) {
         return false;
     }
 
-    // A lowercase continuation is never a new sentence — it is dialogue
-    // attribution (`"Who are you?" she asked.`) or an unlisted abbreviation.
     match next_word_start(text, next) {
         Some(c) => !c.is_lowercase(),
         None => true,
     }
 }
 
-/// Whether the text at `from` opens with a capitalized name of at most three
-/// words and then a speech verb: `Marco asked`, `Mr. Voss said`, `I cried`.
 fn opens_named_tag(text: &str, from: usize, pack: &LanguagePack) -> bool {
     let mut words = text[from..].split_whitespace();
     for _ in 0..3 {
@@ -158,7 +136,6 @@ fn is_abbreviation(word: &str, pack: &LanguagePack) -> bool {
     if word.is_empty() {
         return false;
     }
-    // A lone capital is an initial: "J. R. R. Tolkien", "T. S. Eliot".
     let mut chars = word.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
         if c.is_uppercase() {
@@ -265,7 +242,6 @@ mod fuzz {
             "1",
             "\u{1F600}",
         ];
-        // Deterministic pseudo-random walk over the alphabet.
         let mut state: u64 = 0x2545F4914F6CDD1D;
         for _ in 0..20000 {
             let mut s = String::new();

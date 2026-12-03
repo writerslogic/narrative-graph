@@ -1,6 +1,5 @@
 [advisories]
 version = 2
-# "all" means check all crates (workspace + transitive) for unmaintained advisories.
 unmaintained = "all"
 yanked = "warn"
 

@@ -1,4 +1,3 @@
-# Dependency Review: fail a PR that introduces a known-vulnerable dependency or incompatible license.
 name: Dependency Review
 
 on:

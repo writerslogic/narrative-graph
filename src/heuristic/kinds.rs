@@ -1,12 +1,3 @@
-//! What kind of thing a mention names, judged from its own words and from what
-//! the document has said about it.
-//!
-//! IMPORTANT: this only ever rules a mention *out*. `Unknown` is the common
-//! case in narrative prose, where a bare given name carries no evidence, and a
-//! rule that needs a person accepts it; a rule that needs a venue does not. The
-//! asymmetry is deliberate: "Nora met Marco" must fire on two bare names, and
-//! "Nora owns Marco" must not.
-
 use super::entities::EntityCandidate;
 use super::pack::{LanguagePack, Slot};
 use super::register::Register;
@@ -16,8 +7,6 @@ pub enum Kind {
     Person,
     Place,
     Org,
-    /// Capitalized but neither: a language, a faith, a form of address, or a
-    /// common noun phrase introduced by a determiner.
     Thing,
     Unknown,
 }
@@ -71,8 +60,6 @@ pub fn classify(
     if register.is_thing(&entity.normalized) {
         return Kind::Thing;
     }
-    // "the Archive": a determiner in front of a capitalized run marks a common
-    // noun phrase, which is a thing and never someone's name.
     let before = text[..entity.start].split_whitespace().next_back();
     if before.is_some_and(|w| pack.determiners.contains(&w.to_ascii_lowercase().as_str())) {
         return Kind::Thing;

@@ -7,9 +7,7 @@ pub enum NarrativeGraphError {
     InvalidSyntax(usize),
     /// The optional dependency decoder currently supports English.
     UnsupportedSyntaxLanguage,
-    /// A passage cannot be located in the supplied document.
     InvalidPassage(usize),
-    /// An evidence anchor is invalid for the supplied document or its proposition list.
     InvalidEvidenceSpan([usize; 2]),
 }
 

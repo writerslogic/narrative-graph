@@ -131,6 +131,8 @@ enum MergeMode {
     Frozen,
     V4e,
     Continuation,
+    Reconstructed,
+    Guarded,
 }
 
 impl From<MergeMode> for QuoteMerging {
@@ -139,6 +141,8 @@ impl From<MergeMode> for QuoteMerging {
             MergeMode::Frozen => Self::Frozen,
             MergeMode::V4e => Self::V4e,
             MergeMode::Continuation => Self::Continuation,
+            MergeMode::Reconstructed => Self::Reconstructed,
+            MergeMode::Guarded => Self::Guarded,
         }
     }
 }
@@ -255,7 +259,6 @@ fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
 
 fn output_result(result: io::Result<()>) -> anyhow::Result<()> {
     match result {
-        // A closed pipe (`| head`) is the reader finishing, not a failure.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         other => other.context("failed to write output"),
     }

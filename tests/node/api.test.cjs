@@ -167,6 +167,37 @@ test('document and cached chapter map nested proposition evidence to UTF-16', as
   }
 })
 
+test('document and cached chapter expose qualifier and reply evidence in UTF-16', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '🦊. Éva used to open the gate.\n\n“Where do you work?”\n\n“At the Archive.”'
+  const series = new NarrativeSeries()
+  series.updateChapter(1, 1, 1, text)
+  for (const view of [analyzeDocumentNapi(text), series.chapter(1, 1)]) {
+    const event = view.propositions.find(({ predicate }) => text.slice(...predicate) === 'open')
+    assert.ok(event)
+    assert.deepEqual(event.qualifiers.map(({ kind, cue }) => [kind, text.slice(...cue)]), [
+      ['habitual', 'used to'],
+    ])
+    const [answer] = view.dialogue.responses
+    assert.equal(answer.kind, 'answer')
+    assert.equal(text.slice(...answer.antecedent), 'work')
+    assert.equal(text.slice(...answer.cue), 'At')
+    assert.match(text.slice(...answer.utterance), /At the Archive/)
+    assert.equal(answer.argument.role, 'location')
+    assert.equal(text.slice(...answer.argument.span), 'At the Archive')
+    assert.equal(answer.replacement, undefined)
+  }
+  const correction = '🦊. “You opened the hatch,” Ada said.\n\n“No, I closed the hatch,” Ben replied.'
+  series.updateChapter(1, 1, 2, correction)
+  for (const view of [analyzeDocumentNapi(correction), series.chapter(1, 1)]) {
+    const [reply] = view.dialogue.responses
+    assert.equal(reply.kind, 'correction')
+    assert.deepEqual([reply.antecedent, reply.cue, reply.replacement].map(span => correction.slice(...span)), [
+      'opened', 'No', 'closed',
+    ])
+  }
+})
+
 test('document and cached chapter preserve exact temporal endpoints and cues', async () => {
   const { analyzeDocumentNapi } = await import('../../index.mjs')
   const text = '🦊. Alice went to London; then Robert went to Paris.\n\nIn 1904, Alice opened the gate.\n\nOn 1901-03-04, Robert inspected the gate.'
@@ -258,8 +289,6 @@ test('drops a leading title from the identity but keys aliases on the surface fo
   assert.equal(styled.subject, 'catherine_de_bourgh')
   assert.equal(styled.object, 'lewis_de_bourgh')
 
-  // The alias key is the surface form, titles and all, with `.` dropped as a
-  // separator. This is the form README and docs/INTEGRATION.md document.
   const [aliased] = extractCandidateTriplesNapi("Mr. Marcus Hale is Elena's brother.", {
     aliases: { 'Mr Marcus Hale': 'marcus_hale' },
   })
@@ -329,7 +358,6 @@ test('records a denial and flags it against the assertion of the same fact', () 
   assert.equal(conflicts[0].left.polarity, 'asserted')
   assert.equal(conflicts[0].right.polarity, 'denied')
 
-  // A stance that changes over a story is a character arc, not a conflict.
   assert.equal(findConflictsNapi("Elena is Marco's enemy. Later, Elena is Marco's ally.").length, 0)
 })
 
@@ -340,7 +368,6 @@ test('links a pronoun to a referent the previous sentence named', () => {
   assert.equal(linked[0].subject, 'mrs_bennet')
   assert.equal(linked[0].object, 'archive')
 
-  // "He" contradicts what the document says about her, so nothing is claimed.
   const mismatched = extractCandidateTriplesNapi(
     'Mrs. Bennet joined the Archive. He works at it.',
   )

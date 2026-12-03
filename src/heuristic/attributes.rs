@@ -1,10 +1,3 @@
-//! Physical attributes stated of a character: eye, hair and beard colour,
-//! complexion, skin and age.
-//!
-//! IMPORTANT: a value comes from a closed vocabulary for its attribute, so
-//! "her eyes were fixed on him" and "his hair was a mess" state nothing, and
-//! only narration counts: what a character says of another is not evidence.
-
 use super::coreference::genitive_head;
 use super::entities::EntityCandidate;
 use super::kinds::classify;
@@ -35,10 +28,8 @@ const COMPLEXION: &[&str] = &[
     "brown", "dark", "fair", "florid", "freckled", "light", "olive", "pale", "rosy", "ruddy",
     "sallow", "swarthy", "tanned",
 ];
-/// Words that only qualify a value: "very pale", "steel-grey".
 const MODIFIERS: &[&str] = &["bright", "deep", "rather", "steel", "very"];
 
-/// Each attribute's nouns and the vocabulary its values come from.
 const PARTS: &[(&str, &str, &[&[&str]])] = &[
     ("eyes", "eyes", &[EYES]),
     ("eye", "eyes", &[EYES]),
@@ -136,7 +127,6 @@ pub(super) fn extract(
     found
 }
 
-/// After a possessor: "eyes were grey" or "grey eyes".
 fn possessed(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (start, end) = next_word(text, at)?;
     if let Some((attribute, vocabulary)) = part(&text[start..end]) {
@@ -149,7 +139,6 @@ fn possessed(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)>
     Some((attribute, value, part_end))
 }
 
-/// After a subject: "had grey eyes", "has a pale complexion".
 fn had(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (s, e) = next_word(text, at)?;
     if !["had", "has"]
@@ -168,7 +157,6 @@ fn had(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     Some((attribute, value, part_end))
 }
 
-/// After a subject: "was thirty years old", ", aged forty".
 fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (value_at, years) = if text[at..].starts_with(',') {
         let (s, e) = next_word(text, at + 1)?;
@@ -207,8 +195,6 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     Some(("age", value, end))
 }
 
-/// Value words, then the attribute noun they describe: "short dark hair",
-/// "long, wavy hair".
 fn value_then_part(text: &str, at: usize) -> Option<([usize; 2], usize, &'static str)> {
     let mut words = Vec::new();
     let mut cursor = at;
@@ -228,7 +214,6 @@ fn value_then_part(text: &str, at: usize) -> Option<([usize; 2], usize, &'static
     None
 }
 
-/// Value words after a copula, joined by "and": "grey", "long and dark".
 fn value_after(text: &str, at: usize, vocabulary: Vocabulary) -> Option<[usize; 2]> {
     let mut words: Vec<(usize, usize)> = Vec::new();
     let mut cursor = at;
@@ -268,7 +253,6 @@ fn in_vocabulary(word: &str, vocabulary: Vocabulary) -> bool {
     })
 }
 
-/// Whether some word is a value rather than only a modifier.
 fn core(text: &str, words: &[(usize, usize)], vocabulary: Vocabulary) -> bool {
     words.iter().any(|&(s, e)| {
         text[s..e]
@@ -282,7 +266,6 @@ fn skip_space(text: &str, at: usize) -> usize {
     text.len() - text[at..].trim_start().len()
 }
 
-/// The alphabetic word after `at`, past at least one whitespace character.
 fn next_word(text: &str, at: usize) -> Option<(usize, usize)> {
     let start = skip_space(text, at);
     if start == at {

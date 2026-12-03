@@ -1,22 +1,7 @@
-//! Which bytes of a sentence are spoken.
-//!
-//! IMPORTANT: a relation read across a quotation mark pairs a name inside
-//! someone's speech with a name outside it. `"Papa's stuck at work," Nora says`
-//! is a line of dialogue followed by an attribution, and neither the speech nor
-//! the speaker states that Papa works at Nora. Every stage that pairs or
-//! resolves mentions asks this map first.
-//!
-//! A straight double quote toggles; curly and guillemet marks open and close
-//! explicitly. Apostrophes and single quotes are not read: they are
-//! possessives and contractions far more often than quotation marks. The state
-//! is carried from one sentence to the next, because a quotation spans
-//! sentences ("I know. You don't." she says) and the segmenter splits inside it.
-
 #[derive(Debug, Default, Clone)]
 pub struct QuoteMap {
     /// Byte ranges `[open, close)` of spoken text, quote marks included.
     ranges: Vec<(usize, usize)>,
-    /// Whether a quotation is still open at the end of the sentence.
     pub open_at_end: bool,
 }
 
@@ -32,7 +17,6 @@ impl QuoteMap {
         &self.ranges
     }
 
-    /// Scan one sentence, starting inside a quotation when `open` says so.
     pub fn scan(text: &str, open: bool) -> Self {
         let mut ranges = Vec::new();
         let mut open_from = open.then_some(0usize);
@@ -62,7 +46,6 @@ impl QuoteMap {
         }
     }
 
-    /// The spoken range `[open, close)` holding `pos`, quote marks included.
     pub fn range_at(&self, pos: usize) -> Option<(usize, usize)> {
         self.ranges
             .iter()
@@ -74,10 +57,7 @@ impl QuoteMap {
         self.ranges.iter().any(|&(a, b)| a <= pos && pos < b)
     }
 
-    /// Whether `[start, end)` lies wholly in speech or wholly outside it, with
-    /// no quotation mark inside it. A span that starts in one and ends in the
-    /// other, or that holds a mark, runs from speech into narration or across
-    /// two utterances.
+    // Reject spans crossing any quotation mark, even when both endpoints are on the same side.
     pub fn contains_span(&self, text: &str, start: usize, end: usize) -> bool {
         if end <= start {
             return true;

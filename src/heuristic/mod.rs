@@ -40,17 +40,12 @@ pub use entities::extract_entities;
 pub use relations::normalize_relation;
 pub use resolver::{Resolution, ResolutionTrace};
 
-/// Extract candidate (subject, relation, object) triples from prose.
-/// Runs the heuristic pipeline: entity detection, relation labeling, co-occurrence scoring, and confidence calculation.
-/// IMPORTANT: asserted candidates only. A denied relation is a different claim
-/// and this output has nowhere to say so, which is why it is dropped here and
-/// kept by `extract_aggregates`, whose type carries the polarity.
+/// Extract asserted relation triples. Use [`extract_aggregates`] to include denials.
 pub fn extract_candidate_triples(text: &str, opts: &Options) -> Result<Vec<TripleCandidate>> {
     extract_candidate_triples_in(text, opts, &Context::default())
 }
 
-/// `extract_candidate_triples` with what a [`Context`] has learned about the
-/// names in the rest of the manuscript.
+/// Extract asserted relation triples with document-wide name evidence from [`Context`].
 pub fn extract_candidate_triples_in(
     text: &str,
     opts: &Options,
@@ -65,23 +60,12 @@ pub fn extract_candidate_triples_in(
     Ok(candidates)
 }
 
-/// Extract one entry per fact the document states, carrying every span that
-/// states it and ordered by where the first of them appears.
-///
-/// The same pipeline and the same rules as `extract_candidate_triples`; only
-/// the collapse at the end differs. Use this to ask what a manuscript claims
-/// overall, and that one to ask what each sentence claims.
+/// Group claims by triple and polarity, retaining their source spans in first-occurrence order.
 pub fn extract_aggregates(text: &str, opts: &Options) -> Result<Vec<AggregateTriple>> {
     extract_aggregates_in(text, opts, &Context::default())
 }
 
-/// `extract_aggregates` with what a [`Context`] has learned about the names in
-/// the rest of the manuscript, and who the first person is.
-///
-/// Call it once per paragraph with one shared context to get the effect of
-/// reading the whole book: a name's gender, and whether it is a person or a
-/// place, are settled by every paragraph that mentions it, not by the one
-/// being extracted.
+/// Extract aggregates with the name evidence and narrator supplied by [`Context`].
 pub fn extract_aggregates_in(
     text: &str,
     opts: &Options,
@@ -91,17 +75,7 @@ pub fn extract_aggregates_in(
     Ok(aggregate::aggregate(candidates).0)
 }
 
-/// Find the claims in a passage that cannot both be true.
-///
-/// A fact asserted and the same fact denied, or a relation that admits one
-/// subject per object asserted of two subjects. Both sides of every conflict
-/// carry their spans, because the crate has no way to decide which one the
-/// manuscript meant and no business guessing.
-///
-/// IMPORTANT: a relation that simply changes over the story is not a conflict.
-/// `enemy_of` early and `ally_of` late is a character arc, and
-/// `extract_aggregates` already puts the two in the order the story states
-/// them.
+/// Find opposite claims about a fact and competing subjects for a single-filler relation.
 pub fn find_conflicts(text: &str, opts: &Options) -> Result<Vec<Conflict>> {
     find_conflicts_in(text, opts, &Context::default())
 }
@@ -113,8 +87,7 @@ pub fn find_conflicts_in(text: &str, opts: &Options, context: &Context) -> Resul
     Ok(aggregate::find_conflicts(&aggregates, &single_filler))
 }
 
-/// Candidates, aggregates and conflicts from one run of the pipeline: the same
-/// three results the separate functions return, for a third of the work.
+/// Extract candidates, aggregates and conflicts in one pass.
 pub fn analyze(text: &str, opts: &Options) -> Result<Analysis> {
     analyze_in(text, opts, &Context::default())
 }
@@ -309,6 +282,9 @@ fn analyze_document_inner(
         .proposition_links
         .sort_by_key(|link| (link.cue, link.from, link.to, link.kind));
     document.proposition_links.dedup();
+    if opts.language == Language::English {
+        events::qualify_turns_and_propositions(text, &mut document);
+    }
     Ok(document)
 }
 
@@ -328,7 +304,6 @@ fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
     }
 }
 
-/// One rule firing, before any collapse.
 pub(crate) struct Emitted {
     candidate: TripleCandidate,
     polarity: Polarity,
@@ -337,13 +312,6 @@ pub(crate) struct Emitted {
     ends_state: bool,
 }
 
-/// Every candidate the rules fire on, in document order and with repeats
-/// intact. IMPORTANT: this is the one place the evidence still exists in full.
-/// `dedup_candidates` keeps one candidate per triple and drops the spans of the
-/// rest, so anything that needs them has to read this list, not that output.
-///
-/// English reads its vocabulary from `pack`; `Options::language` selects
-/// Chinese, which has a reader of its own (`chinese.rs`).
 fn collect_candidates(
     text: &str,
     opts: &Options,
@@ -482,7 +450,7 @@ fn collect_document(
         .flat_map(|e| &e.dialogue.lines)
         .flat_map(|line| &line.spoken_spans)
         .copied()
-        .filter(|&[a, b]| text[a..b].starts_with('‘') && text[a..b].ends_with('’'))
+        .filter(|&[a, b]| text[a..b].starts_with(['‘', '\'']) && text[a..b].ends_with(['’', '\'']))
         .collect();
     let mut propositions = events::Reader::new(&recovered);
     for (i, sentence) in document.sentences.iter().enumerate() {
@@ -496,7 +464,6 @@ fn collect_document(
         if sentence.paragraph_start {
             propositions.break_paragraph();
         }
-        // Look for relations between entity pairs in the same clause
         let scope = relations::Scope {
             register,
             quotes: &sentence.quotes,
@@ -510,7 +477,6 @@ fn collect_document(
                 &mut evidence.propositions,
                 &mut evidence.proposition_links,
             );
-            // A stated lock needs no character: "The door was locked."
             let objects = objects::extract(sentence.text, sentence.start, entities, pack, &scope);
             evidence.locks.extend(objects.locks);
             evidence.transfers.extend(objects.transfers);
@@ -636,10 +602,7 @@ fn close_dialogue(
     turn.into_dialogue(&common, register, pack, &opts.aliases)
 }
 
-/// Score, filter and convert what the readers found.
-///
-/// Each span is relative to its offset: the sentence's start, or 0 for a
-/// paragraph-level candidate whose span is already absolute.
+// Sentence-relative spans carry their source offset. Paragraph candidates already have absolute spans.
 fn emit(
     found: impl IntoIterator<Item = (relations::RelationCandidate, usize)>,
     opts: &Options,
@@ -661,8 +624,7 @@ fn emit(
         );
         if confidence >= min_confidence && !rejected.contains(&key) {
             let span = [offset + rel.span[0], offset + rel.span[1]];
-            // A rejection names a triple, not a stance: a caller rejecting
-            // a wrong claim means the claim, whichever way the text put it.
+            // A caller's rejection applies to both polarities of the triple.
             let polarity = match rel.stance {
                 relations::Stance::Asserted => Polarity::Asserted,
                 relations::Stance::Denied => Polarity::Denied,
@@ -712,7 +674,6 @@ fn dedup_candidates(candidates: &mut Vec<TripleCandidate>) {
             span,
             rule,
         };
-        // Strict `>`: the first candidate wins a tie.
         match best.entry((subject, relation, object)) {
             Entry::Vacant(entry) => {
                 entry.insert(evidence);

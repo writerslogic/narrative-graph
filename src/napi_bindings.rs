@@ -1,8 +1,4 @@
-//! Node bindings.
-//!
-//! IMPORTANT: every span crossing this boundary is in UTF-16 code units, the
-//! unit `String.prototype.slice` takes. The Rust API reports UTF-8 byte
-//! offsets; the two agree only on ASCII text.
+//! Node ranges use UTF-16 code units for JavaScript string slicing. Rust ranges use UTF-8 bytes.
 
 use napi::bindgen_prelude::{AsyncTask, External};
 use napi::{Env, Task};
@@ -13,10 +9,10 @@ use crate::heuristic::{
 };
 use crate::types::{
     AggregateTriple, Analysis, CastMember, CharacterProfile, Conflict, ConflictKind,
-    DocumentAnalysis, EventKind, FactOccurrence, Factuality, Gender, KnowledgeKind, Language,
-    LockState, MentionKind, Modality, Options, Polarity, Proposition, PropositionArgument,
-    PropositionKind, PropositionLinkKind, PropositionRule, Rejection, RelationshipState,
-    SemanticRole, TripleCandidate,
+    DialogueResponseKind, DocumentAnalysis, EventKind, FactOccurrence, Factuality, Gender,
+    KnowledgeKind, Language, LockState, MentionKind, Modality, Options, Polarity, Proposition,
+    PropositionArgument, PropositionKind, PropositionLinkKind, PropositionQualifierKind,
+    PropositionRule, Rejection, RelationshipState, SemanticRole, TripleCandidate,
 };
 use crate::{analyze_document_with_syntax, ChapterPosition, Series, SyntaxInference, SyntaxToken};
 use std::collections::BTreeMap;
@@ -35,9 +31,7 @@ pub fn extract_candidate_triples_napi(
         .collect())
 }
 
-/// One fact as the whole passage states it, with every supporting span.
-/// Ordered by first span, so two facts about the same pair can be read in the
-/// order the story states them.
+/// Includes all supporting spans. Facts are ordered by their first occurrence.
 #[napi]
 pub fn extract_aggregates_napi(
     text: String,
@@ -52,8 +46,7 @@ pub fn extract_aggregates_napi(
         .collect())
 }
 
-/// Claims the passage makes that cannot both be true: a fact and its denial,
-/// or two subjects where the relation admits one. Both sides carry their spans.
+/// Returns both claims and their spans for denials and single-subject cardinality conflicts.
 #[napi]
 pub fn find_conflicts_napi(
     text: String,
@@ -68,7 +61,6 @@ pub fn find_conflicts_napi(
         .collect())
 }
 
-/// Candidates, aggregates and conflicts from one pass over the text.
 #[napi]
 pub fn analyze_napi(text: String, opts: Option<NapiOptions>) -> napi::Result<NapiAnalysis> {
     let options = to_options(opts)?;
@@ -99,7 +91,6 @@ pub struct NapiSyntaxToken {
     pub dependency: String,
 }
 
-/// Extract propositions with optional caller-predicted grammatical evidence.
 #[napi]
 pub fn analyze_document_with_syntax_napi(
     text: String,
@@ -167,9 +158,7 @@ fn syntax_from_utf16(text: &str, syntax: Vec<NapiSyntaxToken>) -> napi::Result<V
         .collect()
 }
 
-/// `analyzeNapi` on the libuv worker pool, so a long manuscript does not block
-/// the calling JavaScript thread. Options are validated before the task is
-/// queued.
+/// Runs on the libuv worker pool. Options are validated before queuing.
 #[napi(ts_return_type = "Promise<NapiAnalysis>")]
 pub fn analyze_async_napi(
     text: String,
@@ -202,11 +191,9 @@ fn failure(e: impl std::fmt::Display) -> napi::Error {
     napi::Error::new(napi::Status::GenericFailure, e.to_string())
 }
 
-/// Maps UTF-8 byte offsets of one text to UTF-16 code unit offsets.
 enum Utf16Offsets {
-    /// ASCII text: both units coincide.
     Identity,
-    /// Indexed by byte offset; entries off a char boundary are unused.
+    /// Only character-boundary offsets have usable entries.
     Table(Vec<u32>),
     Sparse(BTreeMap<usize, u32>),
 }
@@ -235,7 +222,6 @@ impl Utf16Offsets {
     fn span(&self, span: [usize; 2]) -> Vec<u32> {
         span.iter()
             .map(|&offset| match self {
-                // `new` bounded the text, and every span lies inside it.
                 Self::Identity => offset as u32,
                 Self::Table(table) => table[offset],
                 Self::Sparse(table) => table[&offset],
@@ -247,9 +233,7 @@ impl Utf16Offsets {
         let Self::Table(table) = self else {
             return self;
         };
-        // IMPORTANT: exhaustive, so a new span field fails to compile here
-        // until it is listed. A span missing from the table panics in `span`.
-        // The analysis holds the timeline's candidates, so its spans are here.
+        // Keep this match exhaustive. Missing an offset would panic during sparse lookup.
         let DocumentAnalysis {
             analysis: _,
             characters: _,
@@ -281,6 +265,13 @@ impl Utf16Offsets {
                     .chain(line.tag_span)
                     .flatten()
             }))
+            .chain(dialogue.responses.iter().flat_map(|response| {
+                [response.utterance, response.antecedent, response.cue]
+                    .into_iter()
+                    .chain(response.replacement)
+                    .chain(response.argument.as_ref().map(|a| a.span))
+                    .flatten()
+            }))
             .chain(
                 knowledge
                     .iter()
@@ -306,6 +297,7 @@ impl Utf16Offsets {
                     .into_iter()
                     .chain(p.utterance)
                     .chain(p.arguments.iter().map(|a| a.span))
+                    .chain(p.qualifiers.iter().map(|q| q.cue))
                     .flatten()
             }))
             .chain(
@@ -317,8 +309,7 @@ impl Utf16Offsets {
     }
 }
 
-/// Validated on the caller's `f64`: narrowing first can round an out-of-range
-/// value such as `1.00000001` into range.
+/// Check the original float before rounding to f32 can bring an invalid value into range.
 fn threshold_from_js(value: f64) -> napi::Result<f32> {
     if !(0.0..=1.0).contains(&value) {
         return Err(napi::Error::new(
@@ -329,9 +320,6 @@ fn threshold_from_js(value: f64) -> napi::Result<f32> {
     Ok(value as f32)
 }
 
-/// The one place the Node option shape is mapped onto `Options`. The struct
-/// literal is exhaustive, so a new `Options` field fails to compile here until
-/// it is mapped.
 fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
     let Some(napi_opts) = opts else {
         return Ok(Options::default());
@@ -550,6 +538,7 @@ pub struct NapiProposition {
     #[napi(ts_type = "[number, number]")]
     pub predicate: Vec<u32>,
     pub arguments: Vec<NapiPropositionArgument>,
+    pub qualifiers: Vec<NapiPropositionQualifier>,
     #[napi(ts_type = "import('./bindings/Polarity.js').Polarity")]
     pub polarity: String,
     #[napi(ts_type = "import('./bindings/Factuality.js').Factuality")]
@@ -561,6 +550,15 @@ pub struct NapiProposition {
     /// Associated utterance in UTF-16 code units.
     #[napi(ts_type = "[number, number]")]
     pub utterance: Option<Vec<u32>>,
+}
+
+#[napi(object)]
+pub struct NapiPropositionQualifier {
+    #[napi(ts_type = "import('./bindings/PropositionQualifierKind.js').PropositionQualifierKind")]
+    pub kind: String,
+    /// Qualifying expression in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub cue: Vec<u32>,
 }
 
 #[napi(object)]
@@ -624,8 +622,24 @@ pub struct NapiAttributeEvidence {
 #[napi(object)]
 pub struct NapiDialogue {
     pub lines: Vec<NapiDialogueLine>,
+    pub responses: Vec<NapiDialogueResponse>,
     /// Lines with an unknown speaker or listener.
     pub unattributed: u32,
+}
+
+#[napi(object)]
+pub struct NapiDialogueResponse {
+    #[napi(ts_type = "import('./bindings/DialogueResponseKind.js').DialogueResponseKind")]
+    pub kind: String,
+    #[napi(ts_type = "[number, number]")]
+    pub utterance: Vec<u32>,
+    #[napi(ts_type = "[number, number]")]
+    pub antecedent: Vec<u32>,
+    #[napi(ts_type = "[number, number]")]
+    pub cue: Vec<u32>,
+    pub argument: Option<NapiPropositionArgument>,
+    #[napi(ts_type = "[number, number]")]
+    pub replacement: Option<Vec<u32>>,
 }
 
 #[napi(object)]
@@ -718,7 +732,6 @@ fn to_napi_profile(person: CharacterProfile) -> NapiCharacterProfile {
 }
 
 fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiDocumentAnalysis {
-    // Exhaustive, so a new field fails to compile here until it is mapped.
     let DocumentAnalysis {
         analysis,
         characters,
@@ -787,6 +800,23 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
             })
             .collect(),
         dialogue: NapiDialogue {
+            responses: dialogue
+                .responses
+                .into_iter()
+                .map(|r| NapiDialogueResponse {
+                    kind: match r.kind {
+                        DialogueResponseKind::Answer => "answer",
+                        DialogueResponseKind::Rejection => "rejection",
+                        DialogueResponseKind::Correction => "correction",
+                    }
+                    .into(),
+                    utterance: offsets.span(r.utterance),
+                    antecedent: offsets.span(r.antecedent),
+                    cue: offsets.span(r.cue),
+                    argument: r.argument.map(|a| to_napi_argument(a, offsets)),
+                    replacement: r.replacement.map(|span| offsets.span(span)),
+                })
+                .collect(),
             unattributed: dialogue.unattributed as u32,
             lines: dialogue
                 .lines
@@ -865,6 +895,33 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
     }
 }
 
+fn to_napi_argument(
+    PropositionArgument { role, span, entity }: PropositionArgument,
+    offsets: &Utf16Offsets,
+) -> NapiPropositionArgument {
+    NapiPropositionArgument {
+        role: match role {
+            SemanticRole::Agent => "agent",
+            SemanticRole::Patient => "patient",
+            SemanticRole::Theme => "theme",
+            SemanticRole::Experiencer => "experiencer",
+            SemanticRole::Speaker => "speaker",
+            SemanticRole::Recipient => "recipient",
+            SemanticRole::Instrument => "instrument",
+            SemanticRole::Source => "source",
+            SemanticRole::Destination => "destination",
+            SemanticRole::Location => "location",
+            SemanticRole::Time => "time",
+            SemanticRole::Content => "content",
+            SemanticRole::State => "state",
+            SemanticRole::Subject => "subject",
+        }
+        .into(),
+        span: offsets.span(span),
+        entity,
+    }
+}
+
 fn to_napi_proposition(proposition: Proposition, offsets: &Utf16Offsets) -> NapiProposition {
     let Proposition {
         kind,
@@ -872,6 +929,7 @@ fn to_napi_proposition(proposition: Proposition, offsets: &Utf16Offsets) -> Napi
         span,
         predicate,
         arguments,
+        qualifiers,
         polarity: predicate_polarity,
         factuality,
         modality,
@@ -908,29 +966,21 @@ fn to_napi_proposition(proposition: Proposition, offsets: &Utf16Offsets) -> Napi
         predicate: offsets.span(predicate),
         arguments: arguments
             .into_iter()
-            .map(
-                |PropositionArgument { role, span, entity }| NapiPropositionArgument {
-                    role: match role {
-                        SemanticRole::Agent => "agent",
-                        SemanticRole::Patient => "patient",
-                        SemanticRole::Theme => "theme",
-                        SemanticRole::Experiencer => "experiencer",
-                        SemanticRole::Speaker => "speaker",
-                        SemanticRole::Recipient => "recipient",
-                        SemanticRole::Instrument => "instrument",
-                        SemanticRole::Source => "source",
-                        SemanticRole::Destination => "destination",
-                        SemanticRole::Location => "location",
-                        SemanticRole::Time => "time",
-                        SemanticRole::Content => "content",
-                        SemanticRole::State => "state",
-                        SemanticRole::Subject => "subject",
-                    }
-                    .into(),
-                    span: offsets.span(span),
-                    entity,
-                },
-            )
+            .map(|a| to_napi_argument(a, offsets))
+            .collect(),
+        qualifiers: qualifiers
+            .into_iter()
+            .map(|q| NapiPropositionQualifier {
+                kind: match q.kind {
+                    PropositionQualifierKind::Habitual => "habitual",
+                    PropositionQualifierKind::PastPerfect => "past_perfect",
+                    PropositionQualifierKind::Retrospective => "retrospective",
+                    PropositionQualifierKind::Prospective => "prospective",
+                    PropositionQualifierKind::UnresolvedPerspective => "unresolved_perspective",
+                }
+                .into(),
+                cue: offsets.span(q.cue),
+            })
             .collect(),
         polarity: polarity(predicate_polarity),
         factuality: match factuality {

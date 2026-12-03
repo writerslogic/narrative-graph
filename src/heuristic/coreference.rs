@@ -1,3 +1,7 @@
+mod epithets;
+mod narration;
+mod reporters;
+
 use super::context::Context;
 use super::entities::{self, EntityCandidate, Pronoun};
 use super::kinds::{self, Kind};
@@ -21,15 +25,21 @@ pub(super) struct Sentence<'a> {
     descriptions: Vec<EntityCandidate>,
 }
 
+pub(super) struct ReportedSpeaker {
+    pub profile: CharacterProfile,
+    pub mentions: Vec<(usize, EntityCandidate)>,
+}
+
 pub(super) struct Document<'a> {
     pub sentences: Vec<Sentence<'a>>,
+    pub(super) single_quotes: Vec<[usize; 2]>,
     pub register: Register,
     narrator: Option<String>,
-    /// The ids of the caller's cast, each a character wherever it is named.
     cast: BTreeSet<String>,
     aliases: BTreeMap<String, BTreeSet<String>>,
     descriptions: BTreeMap<String, BTreeSet<String>>,
     roles: BTreeMap<(String, &'static str), BTreeSet<String>>,
+    distinct_titles: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl<'a> Document<'a> {
@@ -43,12 +53,18 @@ impl<'a> Document<'a> {
         let aliases = &opts.aliases;
         let mut document = Self {
             sentences: Vec::new(),
+            single_quotes: if revise_identities {
+                super::resolver::single_quote_spans(text).collect()
+            } else {
+                Vec::new()
+            },
             register: context.register().clone(),
             narrator: context.narrator().map(str::to_string),
             cast: opts.cast.iter().map(|member| member.id.clone()).collect(),
             aliases: BTreeMap::new(),
             descriptions: BTreeMap::new(),
             roles: BTreeMap::new(),
+            distinct_titles: BTreeMap::new(),
         };
         let mut previous_end = 0;
         let mut open = false;
@@ -76,7 +92,13 @@ impl<'a> Document<'a> {
             });
         }
         document.observe_names(pack);
-        let mut redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        let mut redirects = name_aliases(
+            &document.sentences,
+            &document.register,
+            aliases,
+            pack,
+            revise_identities.then_some(&mut document.distinct_titles),
+        );
         if revise_identities {
             super::resolver::asserted_aliases(&document.sentences, &mut redirects, opts);
         }
@@ -99,7 +121,7 @@ impl<'a> Document<'a> {
             document.observe_names(pack);
         }
         if document.narrator.is_none() {
-            let introduced = narrator_introductions(&document.sentences);
+            let introduced = narrator_introductions(&document.sentences, &document.single_quotes);
             document.narrator = unique(introduced.iter().copied())
                 .map(str::to_string)
                 .or_else(|| dialogue::infer_narrator(&document.sentences, pack))
@@ -112,7 +134,11 @@ impl<'a> Document<'a> {
                             .iter()
                             .flat_map(|s| &s.named)
                             .any(|m| m.normalized == "narrator")
-                        && dialogue::has_unnamed_narrator(&document.sentences, pack))
+                        && narration::sustained_first_person(
+                            &document.sentences,
+                            &document.single_quotes,
+                            pack,
+                        ))
                     .then(|| "narrator".to_string())
                 });
         }
@@ -208,11 +234,11 @@ impl<'a> Document<'a> {
             }
             let mut names = sentence.named.clone();
             if let Some(narrator) = &self.narrator {
-                names.extend(entities::first_person_mentions(
-                    sentence.text,
+                names.extend(narration::mentions(
+                    &self.single_quotes,
+                    sentence,
                     pack,
                     narrator,
-                    &sentence.quotes,
                 ));
                 names.sort_by_key(|m| m.start);
             }
@@ -363,6 +389,12 @@ impl<'a> Document<'a> {
         profiles.into_values().collect()
     }
 
+    pub(super) fn title_distinguishes(&self, title: &str, full: &str) -> bool {
+        self.distinct_titles
+            .get(title)
+            .is_some_and(|ids| ids.contains(full))
+    }
+
     pub(super) fn narrator(&self) -> Option<&str> {
         self.narrator.as_deref()
     }
@@ -384,6 +416,63 @@ impl<'a> Document<'a> {
         self.descriptions.values().any(|owners| owners.len() > 1)
     }
 
+    pub(super) fn described_reporters(
+        &self,
+        mentions: &[Vec<EntityCandidate>],
+        pack: &LanguagePack,
+    ) -> Vec<ReportedSpeaker> {
+        let mut descriptions: BTreeMap<String, Option<ReportedSpeaker>> = BTreeMap::new();
+        let mut paragraph = 0;
+        for (i, (sentence, mentions)) in self.sentences.iter().zip(mentions).enumerate() {
+            if sentence.paragraph_start {
+                paragraph = i;
+            }
+            for (start, end, key, noun) in person_descriptions(sentence.text, pack, true) {
+                if sentence.quotes.inside(start) || self.descriptions.contains_key(&key) {
+                    continue;
+                }
+                let group = descriptions.entry(key.clone()).or_insert_with(|| {
+                    Some(ReportedSpeaker {
+                        profile: CharacterProfile {
+                            id: key,
+                            aliases: Vec::new(),
+                            gender: role_gender(noun),
+                            family: Vec::new(),
+                        },
+                        mentions: Vec::new(),
+                    })
+                });
+                let Some(speaker) = group else { continue };
+                let surface = &sentence.text[start..end];
+                let definite = surface
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|word| word.eq_ignore_ascii_case("the"));
+                if speaker
+                    .mentions
+                    .first()
+                    .is_some_and(|(first, _)| *first < paragraph || !definite)
+                    || overlaps(mentions, start, end)
+                    || !dialogue::names_quoted_speaker(
+                        sentence.text,
+                        [start, end],
+                        &sentence.quotes,
+                        pack,
+                    )
+                {
+                    *group = None;
+                    continue;
+                }
+                let mention = description_mention(sentence, start, end, &speaker.profile.id);
+                if !speaker.profile.aliases.contains(&mention.text) {
+                    speaker.profile.aliases.push(mention.text.clone());
+                }
+                speaker.mentions.push((i, mention));
+            }
+        }
+        descriptions.into_values().flatten().collect()
+    }
+
     pub fn mentions(
         &self,
         sentence: &Sentence<'_>,
@@ -394,7 +483,7 @@ impl<'a> Document<'a> {
         let mut mentions = sentence.named.clone();
         if let Some(narrator) = &self.narrator {
             mentions.extend(
-                entities::first_person_mentions(sentence.text, pack, narrator, &sentence.quotes)
+                narration::mentions(&self.single_quotes, sentence, pack, narrator)
                     .into_iter()
                     .filter(|m| !overlaps(&sentence.named, m.start, m.end)),
             );
@@ -446,9 +535,7 @@ impl<'a> Document<'a> {
         } else {
             None
         };
-        // "Nora handed her the plate", "Marco gave him the key": an object
-        // pronoun is never the subject of its own verb. "her" is an object
-        // only before a determiner; before a noun it is possessive.
+        // Before a determiner, “her” is an object pronoun. Before a noun, it can mark possession.
         let object = matches!(pronoun.text, "him" | "them")
             || pronoun.text == "her"
                 && sentence.text[pronoun.end..]
@@ -658,7 +745,10 @@ impl Sentence<'_> {
     }
 }
 
-fn narrator_introductions<'a>(sentences: &'a [Sentence<'_>]) -> BTreeSet<&'a str> {
+fn narrator_introductions<'a>(
+    sentences: &'a [Sentence<'_>],
+    singles: &[[usize; 2]],
+) -> BTreeSet<&'a str> {
     sentences
         .iter()
         .flat_map(|sentence| {
@@ -666,6 +756,7 @@ fn narrator_introductions<'a>(sentences: &'a [Sentence<'_>]) -> BTreeSet<&'a str
                 let prefix = sentence.text[..m.start].trim();
                 let tail = sentence.text[m.end..].trim();
                 (!m.quoted
+                    && !narration::inside_single_quote(singles, sentence.start + m.start)
                     && [".", "!"].contains(&tail)
                     && ["my name is", "call me"]
                         .iter()
@@ -1007,6 +1098,7 @@ fn name_aliases(
     register: &Register,
     aliases: &BTreeMap<String, String>,
     pack: &LanguagePack,
+    mut distinct_titles: Option<&mut BTreeMap<String, BTreeSet<String>>>,
 ) -> BTreeMap<String, String> {
     let mut forms = BTreeMap::<&str, NameForm>::new();
     for (index, sentence) in sentences.iter().enumerate() {
@@ -1074,11 +1166,15 @@ fn name_aliases(
         }
     }
     let mut full_by_last: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut first_count = BTreeMap::<&str, usize>::new();
     for (&name, form) in forms
         .iter()
         .filter(|(_, form)| form.full && (!form.compound || form.titled))
     {
         full_by_last.entry(&form.last).or_default().push(name);
+        if distinct_titles.is_some() {
+            *first_count.entry(&form.first).or_default() += 1;
+        }
     }
     let mut titled_by_last = BTreeMap::new();
     for form in forms.values().filter(|form| form.titled && !form.full) {
@@ -1097,12 +1193,33 @@ fn name_aliases(
         let Some(candidates) = full_by_last.get(form.last.as_str()) else {
             continue;
         };
-        if let Some(target) = unique(
-            candidates
-                .iter()
-                .copied()
-                .filter(|id| form.gender == forms[id].gender && form.could_be(&forms[id])),
-        ) {
+        let mut compatible = Vec::new();
+        for &id in candidates {
+            let full = &forms[id];
+            if form.gender != full.gender {
+                continue;
+            }
+            // A full name elsewhere does not merge distinct given-name and titled mentions in the same sentence.
+            let distinct_given = first_count.get(full.first.as_str()) == Some(&1)
+                && forms.get(full.first.as_str()).is_some_and(|given| {
+                    !given.full
+                        && !given.titled
+                        && !given.explicit
+                        && given.could_be(full)
+                        && !given.could_be(form)
+                });
+            if distinct_given || !form.could_be(full) {
+                if let Some(distinct) = distinct_titles.as_deref_mut() {
+                    distinct
+                        .entry(name.to_string())
+                        .or_default()
+                        .insert(id.to_string());
+                }
+            } else {
+                compatible.push(id);
+            }
+        }
+        if let [target] = compatible.as_slice() {
             redirects.insert(name.to_string(), target.to_string());
         }
     }

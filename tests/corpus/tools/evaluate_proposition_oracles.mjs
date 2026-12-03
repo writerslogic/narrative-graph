@@ -24,7 +24,6 @@ function extract(text) {
   return { propositions, proposition_links };
 }
 
-// Reserve exact matches first and use an overlap only if it has one unclaimed match on each side.
 function align(gold, actual) {
   const paired = new Map(), used = new Set();
   for (const g of gold) {

@@ -41,7 +41,6 @@ fn a_tag_span_covers_the_tag_that_names_the_speaker() {
             (Some("marco"), Some("Marco asked"))
         ]
     );
-    // The last line's speaker comes from turn-taking, which no tag states.
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[2].1, None, "{lines:?}");
 }
@@ -91,7 +90,6 @@ fn a_cast_attributes_dialogue_within_its_members() {
             (Some("ivo_voss"), Some("asked Mr. Voss")),
             (Some("edward"), Some("said Ned")),
             (Some("okafor"), Some("said Mr. Okafor")),
-            // Dev is no member, so the line has no speaker in the cast.
             (None, None),
         ]
     );

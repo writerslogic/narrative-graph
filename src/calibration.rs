@@ -1,4 +1,3 @@
-/// Rule families share calibration evidence for similar extraction patterns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CalibrationGroup {
     DialogueTurn,
@@ -48,7 +47,6 @@ impl RuleCalibration {
     }
 }
 
-/// Calibration evidence for the rule's family in the public sample.
 pub fn rule_calibration(rule: &str) -> Option<RuleCalibration> {
     let (correct, observations) = match CalibrationGroup::for_rule(rule)? {
         CalibrationGroup::DialogueTurn => (9, 23),

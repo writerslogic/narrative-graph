@@ -8,8 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Default)]
 pub(super) struct Line {
     spoken: Vec<[usize; 2]>,
-    /// Each name a speech tag attributes the line to, with the first such
-    /// tag's byte range.
+    // Keep the first reporting tag's source span for each attributed name.
     speakers: BTreeMap<String, [usize; 2]>,
     listeners: BTreeSet<String>,
     reported: bool,
@@ -180,10 +179,8 @@ pub(super) fn observe(
             continue;
         }
         line.spoken.push([offset + start, offset + end]);
-        if let Some(previous) = lines
-            .last_mut()
-            .filter(|previous| continuous || resumes[i] && !different_tags(previous, &line))
-        {
+        let continues_report = resumes[i] && !line.reported && line.speakers.is_empty();
+        if let Some(previous) = lines.last_mut().filter(|_| continuous || continues_report) {
             previous.append(line, continuous);
         } else if spoken
             .chars()
@@ -192,12 +189,6 @@ pub(super) fn observe(
             lines.push(line);
         }
     }
-}
-
-fn different_tags(previous: &Line, next: &Line) -> bool {
-    previous.speakers.len() == 1
-        && next.speakers.len() == 1
-        && previous.speakers.keys().next() != next.speakers.keys().next()
 }
 
 fn is_address(sentence: &str, mention: &EntityCandidate, quotes: &QuoteMap) -> bool {

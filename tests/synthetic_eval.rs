@@ -1,11 +1,4 @@
-//! Precision and recall over a hand-written synthetic fiction set.
-//!
-//! Every paragraph below was written for this file; none is quoted from a real
-//! manuscript. A case lists the claims its paragraph states (`gold`), and the
-//! score counts an extracted (subject, relation, object, polarity) as correct
-//! only when it is listed. A case with no gold is a negative: dialogue
-//! fragments, pronouns, common nouns, modal and conditional phrasing, and
-//! possessives that name a third party, where any output is a false positive.
+//! All passages were written for this test. An empty gold set makes every extracted claim a false positive.
 //!
 //! Run `cargo test --test synthetic_eval -- --nocapture` for the numbers and
 //! the per-case misses.
@@ -28,10 +21,7 @@ const fn case(text: &'static str, gold: &'static [Claim]) -> Case {
     Case { text, gold }
 }
 
-/// Paragraphs read with no shared context, as a caller extracting one paragraph
-/// at a time sees them.
 const CASES: &[Case] = &[
-    // Kinship: possessive, prefix, appositive, genitive.
     case(
         "Elena is Marco's sister.",
         &[("elena", "sister_of", "marco", A)],
@@ -89,7 +79,6 @@ const CASES: &[Case] = &[
         "Marco's mother-in-law Teresa runs the house.",
         &[("teresa", "mother_in_law_of", "marco", A)],
     ),
-    // Romance and marriage.
     case(
         "Nora married Dev in June.",
         &[("nora", "spouse_of", "dev", A)],
@@ -122,7 +111,6 @@ const CASES: &[Case] = &[
         "Marco kissed Elena before the train left.",
         &[("marco", "kissed", "elena", A)],
     ),
-    // Friendship, acquaintance, enmity.
     case(
         "Dev befriended Elena at college.",
         &[("dev", "friend_of", "elena", A)],
@@ -148,7 +136,6 @@ const CASES: &[Case] = &[
         &[("marco", "argues_with", "dev", A)],
     ),
     case("Dev betrayed Marco.", &[("dev", "betrayed", "marco", A)]),
-    // Work and study.
     case(
         "Dev works at the Archive.",
         &[("dev", "works_at", "archive", A)],
@@ -177,7 +164,6 @@ const CASES: &[Case] = &[
         "Elena studied at Durham.",
         &[("elena", "attends", "durham", A)],
     ),
-    // Ownership, membership, leadership.
     case(
         "Nora owns the Hollow Alder Diner.",
         &[("nora", "owns", "hollow_alder_diner", A)],
@@ -198,7 +184,6 @@ const CASES: &[Case] = &[
         "Nora founded Brightline Press.",
         &[("nora", "founded", "brightline_press", A)],
     ),
-    // Residence and place.
     case("Nora lives in Tulsa.", &[("nora", "lives_in", "tulsa", A)]),
     case(
         "Marco moved to Chicago.",
@@ -225,7 +210,6 @@ const CASES: &[Case] = &[
         "The Hollow Alder Diner is in Bakersfield.",
         &[("hollow_alder_diner", "located_in", "bakersfield", A)],
     ),
-    // Relative clauses and chains.
     case(
         "Marco mentors Dev, who works at the Archive.",
         &[
@@ -240,12 +224,10 @@ const CASES: &[Case] = &[
             ("dev", "spouse_of", "nora", A),
         ],
     ),
-    // Spoken claims stated whole inside one quotation are kept.
     case(
         "\"Elena is Marco's sister,\" Dev said.",
         &[("elena", "sister_of", "marco", A)],
     ),
-    // Negatives: dialogue fragments crossing an attribution.
     case("\"Papa's stuck at work,\" Nora says.", &[]),
     case(
         "\"Thanks, Cass,\" Wren says.",
@@ -255,7 +237,6 @@ const CASES: &[Case] = &[
     case("\"Marco,\" Elena said, \"married Nora.\"", &[]),
     case("Cass said, \"He married Dev.\"", &[]),
     case("\"Wren lives,\" Marco says, \"with Soren.\"", &[]),
-    // Negatives: a third party's possessive, a common noun, a pronoun alone.
     case("Elena visited Marco's sister.", &[]),
     case("Nora met Marco's brother at the station.", &[]),
     case("Dev lived in Marco's house.", &[]),
@@ -269,7 +250,6 @@ const CASES: &[Case] = &[
         "Elena visited Dev's sister Ines.",
         &[("ines", "sister_of", "dev", A)],
     ),
-    // Negatives: modal, conditional, desire, question.
     case("Dev wanted to marry Elena.", &[]),
     case("If Nora married Dev, she would move to Chicago.", &[]),
     case("Nora would marry Dev.", &[]),
@@ -277,7 +257,6 @@ const CASES: &[Case] = &[
     case("Wren asked Cass if she loved Dev.", &[]),
     case("Elena hoped to live with Marco.", &[]),
     case("Marco refused to hire Dev.", &[]),
-    // Negatives: verbs with other content between the mentions.
     case("Nora met her friend Marco.", &[]),
     case(
         "Nora said Marco married Elena.",
@@ -332,8 +311,6 @@ const HELD_OUT: &[Case] = &[
     case("Dev and Bram are old friends who share a boat in Seattle.", &[("dev", "friend_of", "bram", A)]),
 ];
 
-/// A first-person narrator named `wren`, with paragraphs that give the names
-/// their gender before extraction, as a caller sharing one context would.
 struct Book {
     learn: &'static [&'static str],
     cases: &'static [Case],

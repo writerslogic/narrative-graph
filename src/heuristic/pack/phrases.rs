@@ -1,19 +1,7 @@
-//! The phrase-rule table: verbs and verb-plus-preposition phrases that name a
-//! relation between two mentions, read as the *whole* text between them.
-//!
-//! IMPORTANT: a phrase rule is exact, not a substring search. After a closed
-//! set of leading fillers (auxiliaries, adverbs) and trailing determiners are
-//! peeled off, what remains between the mentions must equal one listed phrase.
-//! "Nora met Marco" matches `meets`; "Nora met her friend Marco" does not,
-//! because "her friend" is content the table does not account for. That is what
-//! keeps a verb from being read across a clause that happens to contain it.
-
 use super::super::cooccurrence::base;
 use super::{PhraseRule, Slot};
 
-/// Words that may stand in front of the verb phrase without changing what it
-/// states. Negators are here so that "never married" reaches the rule and
-/// `assertion_stance` can read it as a denial.
+// Keep negators as fillers so the stance stage can still record a denial.
 pub(super) const PHRASE_FILLERS: &[&str] = &[
     "had",
     "has",
@@ -66,8 +54,6 @@ pub(super) const PHRASE_FILLERS: &[&str] = &[
     "ago",
 ];
 
-/// Words that may follow the verb phrase before the object: articles and
-/// possessive determiners. "to" and "with" belong to the phrases themselves.
 pub(super) const PHRASE_TRAILERS: &[&str] =
     &["the", "a", "an", "his", "her", "their", "its", "our"];
 
@@ -112,7 +98,6 @@ const fn passive(
 use Slot::{Any, Person, Place, Venue};
 
 pub(super) static PHRASE_RULES: &[PhraseRule] = &[
-    // Marriage and romance.
     rule(
         &[
             "married",
@@ -227,7 +212,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Person,
     ),
-    // Friendship, acquaintance, conflict.
     rule(
         &[
             "befriended",
@@ -310,8 +294,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Person,
     ),
-    // Contact: an event between two people, narrated, and nothing lasting.
-    // "calls" is absent: "Fenn calls Pryor" in a courtroom summons a witness.
     rule(
         &[
             "telephones",
@@ -432,7 +414,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Person,
     ),
-    // Family and teaching.
     rule(
         &["raised", "raises", "raise"],
         "raised",
@@ -481,7 +462,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Person,
     ),
-    // Work.
     rule(
         &[
             "works for",
@@ -536,7 +516,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Any,
     ),
-    // Study.
     rule(
         &[
             "studied at",
@@ -560,7 +539,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Person,
         Venue,
     ),
-    // Residence and place.
     rule(
         &[
             "lives in",
@@ -650,7 +628,6 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         Venue,
         Place,
     ),
-    // Membership and ownership: the object must be a venue by its own name.
     rule(
         &[
             "joined",

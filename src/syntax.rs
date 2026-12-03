@@ -1,6 +1,3 @@
-//! Optional, source-aligned dependency analysis for the English proposition extractor.
-
-/// Grammatical class of a source token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -16,7 +13,6 @@ pub enum SyntaxKind {
     Other,
 }
 
-/// Grammatical attachment of a source token to its governor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -62,7 +58,6 @@ pub struct SyntaxToken {
     pub dependency: Dependency,
 }
 
-/// How the extractor uses a predicted dependency forest.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SyntaxInference {
     /// Score each predicate from its directly attached dependents.

@@ -133,6 +133,23 @@ fn first_person_in_an_embedded_reporting_clause_uses_the_outer_speaker() {
 }
 
 #[test]
+fn an_embedded_first_person_report_tracks_its_grounded_outer_report() {
+    let text = "Nora quietly said, “I turned to her. ‘Hurry,’ I said.”";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(doc.dialogue.lines.len(), 2);
+    for line in &doc.dialogue.lines {
+        assert_eq!(line.speaker.as_deref(), Some("nora"));
+    }
+    assert_eq!(
+        doc.dialogue.lines[1].tag_span.map(|[a, b]| &text[a..b]),
+        Some("I said")
+    );
+    let text = "“I turned to her. ‘Hurry,’ I said.”";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert!(doc.dialogue.lines.iter().all(|line| line.speaker.is_none()));
+}
+
+#[test]
 fn reporting_geometry_keeps_compact_resumption_without_swallowing_independent_turns() {
     let compact = "“Be quiet,” said Nora. “Stay close.”";
     let resumed = analyze_document(compact, &Options::default()).unwrap();
@@ -489,4 +506,466 @@ fn a_report_with_a_recipient_keeps_its_nested_first_person_separate() {
         .iter()
         .any(|m| m.id == "nora" && m.span == [outer, outer + 1]));
     assert!(!graph.mentions.iter().any(|m| m.span == [inner, inner + 1]));
+}
+
+#[test]
+fn a_reporting_role_can_resume_by_definite_reference_in_the_same_paragraph() {
+    let text =
+        "“Come inside,” a nurse said. The door closed. “You can sit here,” the nurse replied.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(doc.dialogue.lines.len(), 2);
+    for line in &doc.dialogue.lines {
+        assert_eq!(line.speaker.as_deref(), Some("the nurse"));
+    }
+    let profile = doc.characters.iter().find(|p| p.id == "the nurse").unwrap();
+    assert_eq!(profile.aliases, ["a nurse", "the nurse"]);
+
+    for separate in [
+        "“Come inside,” a nurse said. The door closed. “You can sit here,” a nurse replied.",
+        "“Come inside,” a nurse said.\n\n“Wait here,” the nurse replied.",
+    ] {
+        let doc = analyze_document(separate, &Options::default()).unwrap();
+        assert!(!doc.characters.iter().any(|p| p.id == "the nurse"));
+    }
+}
+
+#[test]
+fn surname_titles_remain_distinct_from_a_given_name_they_meet() {
+    let text = "Mr. Finn Holt received a parcel. Mr. Holt greeted Finn. “Go,” said Mr. Holt. “Gladly,” said Finn.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    let find = |id| doc.characters.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(find("mr_holt").aliases, ["Mr. Holt"]);
+    assert_eq!(find("finn_holt").aliases, ["Finn", "Mr. Finn Holt"]);
+    assert_eq!(doc.dialogue.lines[0].speaker.as_deref(), Some("mr_holt"));
+    assert_eq!(doc.dialogue.lines[1].speaker.as_deref(), Some("finn_holt"));
+}
+
+#[test]
+fn a_reply_can_retrieve_a_distinctive_address_without_resolving_it_as_the_listener() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    for (opening, address, expected) in [
+        (
+            "Célia Moreno signed the ledger.",
+            "Wait here, Célia.",
+            Some(("célia_moreno", "Célia")),
+        ),
+        (
+            "Mother stood by the window. Mother closed the gate.",
+            "Wait here, mother.",
+            Some(("mother", "mother")),
+        ),
+        ("Célia Moreno met Célia Adler.", "Wait here, Célia.", None),
+        (
+            "Mother stood by the window. Mother closed the gate.",
+            "She is a mother.",
+            None,
+        ),
+        (
+            "Célia Moreno signed the ledger.",
+            "Then he said, ‘Wait here, Célia.’",
+            None,
+        ),
+    ] {
+        let text = format!(
+            "{opening} {}\n\n“{address}”\n\n“Until when?”",
+            "The road ran over the far hill. ".repeat(190)
+        );
+        let (_, trace) = analyze_document_with_hypotheses(
+            &text,
+            &Options::default(),
+            Resolution::Tracker,
+            QuoteMerging::Reconstructed,
+        )
+        .unwrap();
+        let reply_start = text.rfind('“').unwrap();
+        let reply = trace
+            .quotes
+            .iter()
+            .find(|r| r.span[0] == reply_start)
+            .unwrap();
+        let options: Vec<_> = reply
+            .candidates
+            .iter()
+            .zip(&reply.source_mentions)
+            .filter_map(|((id, _), source)| {
+                let [a, b] = (*source)?;
+                let id = id.as_deref()?;
+                matches!(id, "célia_moreno" | "célia_adler" | "mother").then_some((id, &text[a..b]))
+            })
+            .collect();
+        assert_eq!(
+            options,
+            expected.into_iter().collect::<Vec<_>>(),
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn an_address_drops_out_after_its_last_supported_dialogue_turn() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    for (repeated, last) in [(false, 2), (true, 10)] {
+        let address = if repeated {
+            "“Wait here, Célia.”\n\n“Stay there, Célia.”"
+        } else {
+            "“Wait here, Célia.”"
+        };
+        let text = format!(
+            "Célia Moreno signed the ledger. {}\n\n{address}{}",
+            "The road ran over the far hill. ".repeat(190),
+            "\n\n“Until when?”".repeat(12)
+        );
+        let (_, trace) = analyze_document_with_hypotheses(
+            &text,
+            &Options::default(),
+            Resolution::Tracker,
+            QuoteMerging::Reconstructed,
+        )
+        .unwrap();
+        for i in [last - 1, last, last + 1] {
+            assert_eq!(
+                trace.quotes[i]
+                    .candidates
+                    .iter()
+                    .any(|(id, _)| id.as_deref() == Some("célia_moreno")),
+                i <= last
+            );
+        }
+    }
+}
+
+#[test]
+fn a_named_address_proposes_a_grounded_participant_for_four_nearby_turns() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    let text = format!(
+        "“Élodie, you heard me,” said Nora.\n\n“{}”{}",
+        "We waited here. ".repeat(90),
+        "\n\n“What happened?”".repeat(5)
+    );
+    let (doc, trace) = analyze_document_with_hypotheses(
+        &text,
+        &Options::default(),
+        Resolution::Tracker,
+        QuoteMerging::Reconstructed,
+    )
+    .unwrap();
+    assert!(doc.characters.iter().any(|p| p.aliases == ["Élodie"]));
+    assert_eq!(doc.dialogue.lines[0].listener.as_deref(), Some("élodie"));
+    for i in [3, 4, 5] {
+        let row = &trace.quotes[i];
+        let source = row
+            .candidates
+            .iter()
+            .zip(&row.source_mentions)
+            .find(|((id, _), _)| id.as_deref() == Some("élodie"))
+            .and_then(|(_, span)| *span)
+            .map(|[a, b]| &text[a..b]);
+        assert_eq!(source, (i <= 4).then_some("Élodie"));
+    }
+}
+
+#[test]
+fn a_reporting_subject_survives_an_adverb_and_a_pronominal_tag_keeps_its_local_actor() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    for (text, expected) in [
+        ("Uma quietly said, “It is late.”", Some("Uma")),
+        ("Tamsin stood up. “I know,” she said.", Some("Tamsin")),
+        ("Rain fell. “I know,” she said.", None),
+        ("‘Red River’ was her novel. The label read ‘fragile’.\n\n‘I can't carry James’ bags,’ she said.", None)
+    ] {
+        let (_, trace) = analyze_document_with_hypotheses(text, &Options::default(),
+            Resolution::Tracker, QuoteMerging::Reconstructed).unwrap();
+        let [line] = trace.quotes.as_slice() else { panic!("expected one spoken quotation") };
+        let sources: Vec<_> = line.candidates.iter().zip(&line.source_mentions)
+            .filter(|((id,_),_)| id.is_some())
+            .map(|(_,span)| { let [a,b] = span.unwrap(); &text[a..b] })
+            .collect();
+        assert_eq!(sources, expected.into_iter().collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn recurring_reporting_subjects_keep_their_distinguishing_words() {
+    let text = "“Come inside,” said the Woman in Grey Silk.\n\n“Stay here,” said the Man in Grey Silk.\n\n“I insist,” said the Woman in Grey Silk.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    let ids: Vec<_> = doc
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect();
+    assert_eq!(ids[0], Some("woman_in_grey_silk"));
+    assert_eq!(ids[2], ids[0]);
+    assert_ne!(ids[1], ids[0]);
+    let p = doc
+        .characters
+        .iter()
+        .find(|c| c.id == "woman_in_grey_silk")
+        .unwrap();
+    assert!(p.aliases.iter().any(|a| a == "Woman in Grey Silk"));
+    let qualified = "The woman in black said, “Stop.”\n\n“Why?” said the woman in black.\n\nWe saw the woman in black lace.";
+    let doc = analyze_document(qualified, &Options::default()).unwrap();
+    let longer = qualified.rfind("the woman").unwrap();
+    assert!(doc.characters.iter().any(|p| p.id == "woman_in_black"));
+    assert!(!doc
+        .mentions
+        .iter()
+        .any(|m| m.id == "woman_in_black" && m.span[0] == longer));
+    let ordinary = "“Stop,” said the man in surprise. “Why?” said the man in surprise.";
+    let doc = analyze_document(ordinary, &Options::default()).unwrap();
+    assert!(!doc.characters.iter().any(|c| c.id.contains("surprise")));
+}
+
+#[test]
+fn a_reporting_clause_can_ground_a_surname_that_also_names_a_place() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    let text = "Mr. Paris met Ada. They traveled to Paris. “Wait here,” said Paris.";
+    let (doc, trace) = analyze_document_with_hypotheses(
+        text,
+        &Options::default(),
+        Resolution::Tracker,
+        QuoteMerging::Reconstructed,
+    )
+    .unwrap();
+    assert_eq!(doc.dialogue.lines[0].speaker.as_deref(), Some("mr_paris"));
+    let report = text.rfind("Paris").unwrap();
+    let at = trace.quotes[0]
+        .candidates
+        .iter()
+        .position(|(id, _)| id.as_deref() == Some("mr_paris"))
+        .unwrap();
+    assert_eq!(
+        trace.quotes[0].source_mentions[at],
+        Some([report, report + 5])
+    );
+    let city = text.find("to Paris").unwrap() + 3;
+    assert!(!doc
+        .mentions
+        .iter()
+        .any(|m| m.id == "mr_paris" && m.span == [city, city + 5]));
+}
+
+#[test]
+fn a_possessive_reporting_subject_links_the_whole_kin_phrase() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    for (owner, id, phrase, report) in [
+        ("Ada", "ada", "Ada’s sister", "Ada’s sister said"),
+        ("Ada", "ada", "Ada's sister", "Ada's sister said"),
+        (
+            "Ada Pike",
+            "ada_pike",
+            "Ada Pike’s sister",
+            "Ada Pike’s sister said",
+        ),
+        ("Ada", "ada", "Ada’s sister", "said Ada’s sister"),
+    ] {
+        let text =
+            format!("{owner} stood by the door. “Wait,” {report}. “Very well,” {owner} said.");
+        let (doc, trace) = analyze_document_with_hypotheses(
+            &text,
+            &Options::default(),
+            Resolution::Tracker,
+            QuoteMerging::Reconstructed,
+        )
+        .unwrap();
+        let relative = doc
+            .characters
+            .iter()
+            .find(|p| p.id == format!("{id}'s sister"))
+            .unwrap();
+        assert_eq!(relative.aliases, [phrase]);
+        assert_eq!(relative.family.len(), 1);
+        assert_eq!(relative.family[0].relative, id);
+        assert_eq!(relative.family[0].role, "sister");
+        let row = &trace.quotes[0];
+        let source = row
+            .candidates
+            .iter()
+            .zip(&row.source_mentions)
+            .find_map(|((id, _), span)| (id.as_deref() == Some(&relative.id)).then_some(*span))
+            .flatten()
+            .unwrap();
+        assert_eq!(&text[source[0]..source[1]], phrase);
+        assert_eq!(
+            doc.dialogue.lines[0].speaker.as_deref(),
+            Some(relative.id.as_str())
+        );
+        assert_eq!(doc.dialogue.lines[1].speaker.as_deref(), Some(id));
+    }
+}
+
+#[test]
+fn an_unnamed_relative_requires_narrative_evidence_from_the_possessor() {
+    let narration = "I crossed the kitchen. I put down the mug. “Come home,” I said.";
+    let doc = analyze_document(
+        &format!("{narration}\n\n“Not yet,” my wife said."),
+        &Options::default(),
+    )
+    .unwrap();
+    let wife = doc.characters.iter().find(|p| p.id == "my wife").unwrap();
+    assert_eq!(wife.family[0].relative, "narrator");
+    for speech in [
+        "“My wife nodded.”",
+        "‘My wife nodded.’",
+        "'My wife nodded.'",
+    ] {
+        let doc = analyze_document(
+            &format!("{narration}\n\nNora said, {speech}"),
+            &Options::default(),
+        )
+        .unwrap();
+        assert!(!doc.characters.iter().any(|p| p.id == "my wife"));
+    }
+}
+
+#[test]
+fn reporting_roles_require_an_identifiable_human_source() {
+    let text = "“Mine,” said the duty inspector. “Yes,” the duty inspector quietly replied.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(doc.dialogue.lines.len(), 2);
+    assert!(doc
+        .dialogue
+        .lines
+        .iter()
+        .all(|q| q.speaker.as_deref() == Some("the duty inspector")));
+    let text = "“One,” said cook. “Two,” replied cook.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(doc.dialogue.lines.len(), 2);
+    assert!(doc
+        .dialogue
+        .lines
+        .iter()
+        .all(|q| q.speaker.as_deref() == Some("cook")));
+    for (text, unsupported) in [
+        (
+            "“One,” said an inspector. “Two,” said an inspector.",
+            "the inspector",
+        ),
+        ("“Once,” said cook.", "cook"),
+        ("“Stop,” said a solemn voice.", "the solemn voice"),
+        (
+            "They wrote a song about it called “Day and Night”.",
+            "the song about it",
+        ),
+    ] {
+        let doc = analyze_document(text, &Options::default()).unwrap();
+        assert!(!doc.characters.iter().any(|p| p.id == unsupported));
+    }
+}
+
+#[test]
+fn weak_distant_roles_require_repeated_local_evidence() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    for (reports, distance, keep) in [(2, 60, false), (3, 60, false), (4, 60, true), (1, 1, true)] {
+        let text = format!(
+            "{}{}\n\n“Anyone here?”",
+            "“Halt,” said the duty inspector.\n\n".repeat(reports),
+            "The cupboard stood open. ".repeat(distance)
+        );
+        let (_, trace) = analyze_document_with_hypotheses(
+            &text,
+            &Options::default(),
+            Resolution::Tracker,
+            QuoteMerging::Reconstructed,
+        )
+        .unwrap();
+        assert_eq!(trace.quotes.len(), reports + 1);
+        assert_eq!(
+            trace
+                .quotes
+                .last()
+                .unwrap()
+                .candidates
+                .iter()
+                .any(|(id, _)| id.as_deref() == Some("the duty inspector")),
+            keep
+        );
+    }
+}
+#[test]
+fn a_particle_in_a_reporting_verb_is_not_a_bare_speaker() {
+    let text = "Someone called out, “Come in.” Someone cried out, “Wait.”";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert!(!doc.characters.iter().any(|p| p.id == "out"));
+    assert_eq!(doc.dialogue.lines.len(), 2);
+    assert!(doc.dialogue.lines.iter().all(|line| line.speaker.is_none()));
+}
+
+#[test]
+fn recurring_descriptions_can_ground_a_longer_reporting_subject() {
+    let text = "The young sailor nodded.\n\n“Steady,” said the weary young sailor.\n\nThe young sailor set down the rope.\n\n“Hold,” the old sailor said.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(
+        doc.dialogue.lines[0].speaker.as_deref(),
+        Some("the young sailor")
+    );
+    assert_ne!(doc.dialogue.lines[1].speaker, doc.dialogue.lines[0].speaker);
+    let sailor = doc
+        .characters
+        .iter()
+        .find(|p| p.id == "the young sailor")
+        .unwrap();
+    assert!(sailor.aliases.iter().any(|s| s == "weary young sailor"));
+    let other = text.replace("The young sailor set down", "Another young sailor set down");
+    let doc = analyze_document(&other, &Options::default()).unwrap();
+    assert_ne!(
+        doc.dialogue.lines[0].speaker.as_deref(),
+        Some("the young sailor")
+    );
+}
+
+#[test]
+fn narrative_first_person_supplies_a_source_even_without_an_i_said_tag() {
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    let text = "Beside me lay a brass key. At noon I found the lock. On my way out I heard the latch.\n\n“Who is there?”";
+    let (doc, trace) = analyze_document_with_hypotheses(
+        text,
+        &Options::default(),
+        Resolution::Tracker,
+        QuoteMerging::Reconstructed,
+    )
+    .unwrap();
+    assert!(doc.characters.iter().any(|p| p.id == "narrator"));
+    let row = &trace.quotes[0];
+    let source = row
+        .candidates
+        .iter()
+        .zip(&row.source_mentions)
+        .find(|((id, _), _)| id.as_deref() == Some("narrator"))
+        .unwrap()
+        .1
+        .unwrap();
+    assert!(matches!(&text[source[0]..source[1]], "I" | "me" | "my"));
+    assert!(doc
+        .mentions
+        .iter()
+        .any(|m| m.id == "narrator" && m.span == source));
+}
+
+#[test]
+fn a_quoted_or_framed_first_person_account_stays_within_its_frame() {
+    for text in [
+        "Nora opened a letter. ‘I crossed the river. I checked my watch. Behind me I heard a splash.’ Then she folded the paper.",
+        "Nora opened a letter. \"I crossed the river. I checked my watch. Behind me I heard a splash.\" Then she folded the paper.",
+        "Mara read the note:\n\nI crossed the river. I checked my watch. Behind me I heard a splash.\n\nMara folded the paper.",
+    ] {
+        let doc = analyze_document(text,&Options::default()).unwrap();
+        assert!(!doc.characters.iter().any(|p| p.id=="narrator"));
+    }
+    let narration =
+        "Beside me lay a brass key. At noon I found the lock. To my left I heard a latch.";
+    for words in [
+        "‘I lost my ring,’",
+        "'I lost my ring,'",
+        "“I lost my ring,”",
+        "‘Listen here. My name is Wren. I lost my ring,’",
+    ] {
+        let text = format!("{narration}\n\n{words} said Nora.");
+        let doc = analyze_document(&text, &Options::default()).unwrap();
+        assert!(doc.characters.iter().any(|p| p.id == "narrator"));
+        assert!(!doc
+            .mentions
+            .iter()
+            .any(|m| m.span[0] > narration.len() && m.id == "narrator"));
+    }
 }

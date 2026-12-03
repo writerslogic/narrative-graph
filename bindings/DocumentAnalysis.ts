@@ -13,38 +13,6 @@ import type { PropositionLink } from "./PropositionLink";
 import type { TransferEvidence } from "./TransferEvidence";
 
 /**
- * Relation, character, and proposition evidence for one document.
+ * Document evidence in source order. Timeline entries include repeated observations.
  */
-export type DocumentAnalysis = { analysis: Analysis, characters: Array<CharacterProfile>, mentions: Array<CharacterMention>, 
-/**
- * Individual relation observations, in source order, including restatements.
- */
-timeline: Array<FactOccurrence>, 
-/**
- * Event occurrences, in source order.
- */
-events: Array<EventCandidate>, 
-/**
- * Knowledge and communication statements with their source content.
- */
-knowledge: Array<KnowledgeFact>, dialogue: Dialogue, 
-/**
- * Things stated to be locked or unlocked, in source order.
- */
-locks: Array<LockEvidence>, 
-/**
- * Objects stated to pass from one character to another, in source order.
- */
-transfers: Array<TransferEvidence>, 
-/**
- * Physical attributes stated of characters, in source order.
- */
-attributes: Array<AttributeEvidence>,
-/**
- * Predicate–argument occurrences in source order.
- */
-propositions: Array<Proposition>,
-/**
- * Explicit links between propositions, anchored by source cues.
- */
-proposition_links: Array<PropositionLink>, };
+export type DocumentAnalysis = { analysis: Analysis, characters: Array<CharacterProfile>, mentions: Array<CharacterMention>, timeline: Array<FactOccurrence>, events: Array<EventCandidate>, knowledge: Array<KnowledgeFact>, dialogue: Dialogue, locks: Array<LockEvidence>, transfers: Array<TransferEvidence>, attributes: Array<AttributeEvidence>, propositions: Array<Proposition>, proposition_links: Array<PropositionLink>, };

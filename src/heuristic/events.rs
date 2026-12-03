@@ -22,8 +22,16 @@ const MAX_DEPTH: usize = 6;
 mod arguments;
 mod chronology;
 mod dependency;
+mod qualifiers;
+mod responses;
 mod state;
 mod syntax;
+
+pub(super) fn qualify_turns_and_propositions(text: &str, document: &mut crate::DocumentAnalysis) {
+    qualifiers::qualify(text, document);
+    document.dialogue.responses =
+        responses::extract(text, &document.dialogue, &document.propositions);
+}
 
 pub(super) fn is_communication_verb(word: &str) -> bool {
     category(Token {
@@ -98,6 +106,15 @@ impl<'a> Reader<'a> {
         for end in 0..=self.tokens.len() {
             let boundary = self.tokens.get(end).map(|t| t.word);
             let recovered_mark = self.tokens.get(end).is_some_and(|t| match t.word {
+                "'" => {
+                    self.recovered
+                        .binary_search_by_key(&t.span[0], |span| span[0])
+                        .is_ok()
+                        || self
+                            .recovered
+                            .binary_search_by_key(&t.span[1], |span| span[1])
+                            .is_ok()
+                }
                 "‘" => self
                     .recovered
                     .binary_search_by_key(&t.span[0], |span| span[0])
@@ -591,7 +608,6 @@ impl Parser<'_> {
         let left = trim(left);
         let right = trim(right);
         predicate(left, false)?;
-        // A temporal phrase or a noun after a preposition cannot be a linked clause.
         let then = right.first().is_some_and(|t| t.is("then"));
         let right = &right[usize::from(then)..];
         let shared = signal.first().is_some_and(|t| t.is("and") || t.is("then"));
@@ -905,6 +921,7 @@ impl Parser<'_> {
             span: bounds(tokens)?,
             predicate: predicate.span,
             arguments,
+            qualifiers: Vec::new(),
             polarity: if form.negated {
                 Polarity::Denied
             } else {
@@ -988,8 +1005,7 @@ pub(super) fn attribute(
         let end = source
             .find(|c: char| !c.is_alphabetic())
             .unwrap_or(source.len());
-        // Name-first tags are read with the clause. The attested tag itself
-        // supplies the subject for verb-first tags such as “said Nora”.
+        // For verb-first tags, the reporting clause supplies the subject.
         if !super::pack::ENGLISH
             .speech_verbs
             .iter()
@@ -1016,6 +1032,7 @@ pub(super) fn attribute(
                 entity: None,
             }))
             .collect(),
+            qualifiers: Vec::new(),
             polarity: Polarity::Asserted,
             factuality: Asserted,
             modality: Actual,

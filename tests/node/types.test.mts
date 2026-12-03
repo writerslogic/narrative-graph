@@ -4,6 +4,8 @@ import binding, {
   extractCandidateTriplesNapi,
   NarrativeSeries,
   type NapiOptions,
+  type NapiDialogueResponse,
+  type NapiPropositionQualifier,
   type NapiProposition,
   type NapiPropositionArgument,
   type NapiPropositionLink,
@@ -14,11 +16,9 @@ import binding, {
 const defaultExport: typeof analyzeDocumentNapi = binding.analyzeDocumentNapi
 void defaultExport
 
-// Minimal call must type-check with no options.
 const bare: NapiTripleCandidate[] = extractCandidateTriplesNapi('Elena is Marco\'s sister.')
 void bare
 
-// Full options object must be assignable to NapiOptions.
 const opts: NapiOptions = {
   aliases: { Marco: 'marco_reyes' },
   minConfidence: 0.5,
@@ -28,11 +28,9 @@ const opts: NapiOptions = {
 const withOpts: NapiTripleCandidate[] = extractCandidateTriplesNapi('Marco mentors Dev.', opts)
 void withOpts
 
-// Options is optional and may be omitted, undefined, or null.
 extractCandidateTriplesNapi('text', undefined)
 extractCandidateTriplesNapi('text', null)
 
-// Each field of NapiTripleCandidate has its declared shape.
 const [candidate] = bare
 if (candidate) {
   const subject: string = candidate.subject
@@ -68,6 +66,11 @@ const predicate: [number, number] | undefined = proposition?.predicate
 const argument: NapiPropositionArgument | undefined = proposition?.arguments[0]
 const link: NapiPropositionLink | undefined = document.propositionLinks[0]
 const cause: NapiPropositionLink['kind'] = 'cause'
+const qualifier: NapiPropositionQualifier | undefined = proposition?.qualifiers[0]
+const response: NapiDialogueResponse | undefined = document.dialogue.responses[0]
+const cue: [number, number] | undefined = qualifier?.cue
+const replacement: [number, number] | undefined = response?.replacement
+void [cue, replacement]
 const cast: NapiOptions = { cast: [{ id: 'nora', aliases: ['Nora'] }], separate: [['Dev', 'Nora']] }
 void [tagSpan, lockState, receiver, value, predicate, argument, link, cause, cast]
 const series = new NarrativeSeries(opts)

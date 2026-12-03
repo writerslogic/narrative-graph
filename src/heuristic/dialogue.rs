@@ -1,16 +1,3 @@
-//! Who speaks to whom in a conversation.
-//!
-//! A dialogue tag outside the quotation marks names the speaker ("said Diana",
-//! "Heathcliff asked"), and a name set off by punctuation inside the speech
-//! names the listener ("Cathy, are you busy?"). By convention a paragraph is
-//! one speaker's turn, so a turn's tag and address are joined across its
-//! sentences.
-//!
-//! Turns also make a conversation, solved whole once two paragraphs pass
-//! without speech: between two people the turns alternate, so once each side
-//! of a stretch is tagged, every turn in it belongs to its side and is said
-//! to the other person. See [`solve`].
-
 use super::coreference::Sentence;
 use super::entities::EntityCandidate;
 use super::pack::LanguagePack;
@@ -22,58 +9,38 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod lines;
 
-/// Base confidence of a tagged speaker and a vocative in the same paragraph.
 const BASE: f32 = 0.7;
-/// Base confidence when the speaker or the listener comes from the turns
-/// around it rather than from the paragraph itself.
 const INFERRED: f32 = 0.5;
 
 pub const RULE: &str = "dialogue-vocative";
 pub const TURN_RULE: &str = "dialogue-turn";
 
-/// Paragraphs without speech after which a conversation is over.
 const QUIET: usize = 2;
-const REPORTING_GAP_BYTES: usize = 180;
+pub(super) const REPORTING_GAP_BYTES: usize = 180;
 
-/// One paragraph's speech, as read.
 #[derive(Default, Clone)]
 struct Para {
-    /// Names tagged as speaking it.
     speakers: Vec<String>,
-    /// Pronouns tagging it ("she said"), lowercase.
     pronoun_tags: Vec<String>,
-    /// Vocatives with their absolute byte span.
+    // Absolute byte spans in the source.
     vocatives: Vec<(String, usize, usize)>,
-    /// Absolute byte ranges of the sentences that hold speech.
     speech: Vec<[usize; 2]>,
     lines: Vec<lines::Line>,
-    /// The speech is still open at the paragraph's end.
     open_end: bool,
-    /// A tag outside the speech carries on the last turn ("continued").
     resumed: bool,
-    /// Tagged "I said".
     first_person: bool,
-    /// The paragraph opens with a quotation mark, as a speech carried over
-    /// from the paragraph before does.
     opens_quoted: bool,
 }
 
 #[derive(Default)]
 pub struct Turn {
     current: Para,
-    /// The conversation so far: its turns, a paragraph left open merged into
-    /// the next.
     conversation: Vec<Para>,
     quiet: usize,
-    /// How often each name is tagged as a speaker in the document.
     voices: BTreeMap<String, usize>,
-    /// The previous turn: whether it was the narrator's, and whom it addressed.
     last_turn: Option<(bool, Vec<String>)>,
-    /// Names addressed in a turn next to one of the narrator's, by count.
     narrator_votes: BTreeMap<String, usize>,
     lines: Option<Vec<DialogueLine>>,
-    /// The caller's cast, when given: only a member is ever addressed, so a
-    /// place read as a name ("shall we sail for Lisbon, Marco?") anchors nothing.
     cast: BTreeSet<String>,
 }
 
@@ -86,8 +53,6 @@ impl Turn {
         }
     }
 
-    /// Read one sentence of the paragraph; `start` is its byte offset and
-    /// `open` whether a quotation was open when it began.
     pub fn observe(
         &mut self,
         sentence: &str,
@@ -134,9 +99,7 @@ impl Turn {
                         .push((m.normalized.clone(), start + m.start, start + m.end));
                 }
             } else if m.pronoun && !first_person {
-                // A resolved "she" outside speech was resolved against the
-                // previous sentence, which in dialogue is usually the other
-                // speaker's tag; the conversation decides who it is instead.
+                // A pronoun borrowed from the preceding sentence can belong to the other turn's reporting tag.
                 if tags_speech(sentence, m, quotes, pack) {
                     para.pronoun_tags.push(m.text.to_lowercase());
                 }
@@ -176,9 +139,6 @@ impl Turn {
         }
     }
 
-    /// End the paragraph. A conversation is solved whole once it is over:
-    /// after two paragraphs without speech, or with `last`, at the end of the
-    /// document.
     pub fn finish(
         &mut self,
         ontology: &BTreeMap<String, String>,
@@ -249,8 +209,6 @@ impl Turn {
 
     fn close_paragraph(&mut self, last: bool) -> Option<Vec<Para>> {
         let mut para = std::mem::take(&mut self.current);
-        // A turn addressing three people or more is recounting a
-        // conversation, and its names are the recounted speakers' addresses.
         if para
             .vocatives
             .iter()
@@ -266,9 +224,7 @@ impl Turn {
         } else {
             self.quiet = 0;
             self.vote(&para);
-            // An apostrophe reads as a closing mark, so a quotation open at
-            // the end is trusted only when the next paragraph reopens it and
-            // names no other speaker.
+            // An apostrophe can look like a closing quote. Require a reopened paragraph with a compatible speaker.
             let merge = self.conversation.last().is_some_and(|previous| {
                 let carried = previous.open_end && para.opens_quoted;
                 (carried || para.resumed)
@@ -295,7 +251,6 @@ impl Turn {
         None
     }
 
-    /// The narrator is whoever the turns beside the narrator's address.
     fn vote(&mut self, para: &Para) {
         let names: Vec<String> = para.vocatives.iter().map(|(n, _, _)| n.clone()).collect();
         if let Some((last_first_person, last_names)) = self.last_turn.take() {
@@ -330,29 +285,6 @@ impl ConversationOutput<'_> {
     }
 }
 
-pub(super) fn has_unnamed_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) -> bool {
-    let sustained = sentences
-        .iter()
-        .filter(|s| {
-            s.quotes.ranges().is_empty() && words(s.text).next().is_some_and(|(w, _)| w == "I")
-        })
-        .nth(1)
-        .is_some();
-    sustained
-        && sentences
-            .iter()
-            .filter(|s| !s.quotes.ranges().is_empty())
-            .any(|s| {
-                words(s.text).any(|(word, start)| {
-                    word == "I"
-                        && !s.quotes.inside(start)
-                        && speech_tag_span(s.text, [start, start + word.len()], &s.quotes, pack)
-                            .and_then(|tag| lines::attaches_to(s.text, s.quotes.ranges(), tag))
-                            .is_some()
-                })
-            })
-}
-
 pub(super) fn infer_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) -> Option<String> {
     let mut turn = Turn::default();
     for sentence in sentences {
@@ -372,17 +304,6 @@ pub(super) fn infer_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) ->
     turn.narrator()
 }
 
-/// Who speaks each turn of a conversation, and to whom.
-///
-/// A turn's own tag anchors it, and so does the turn before it addressing
-/// someone other than its own speaker: the person addressed answers. The
-/// conversation is cut wherever an anchor breaks alternation (a third name,
-/// one person on both sides, two tags on one turn, or an address its own tag
-/// contradicts), and each stretch whose anchors name two people gives every
-/// turn to its side, before the first anchor and after the last, said to the
-/// other person unless it addresses someone. A pronoun tag that fits only the
-/// other side stops that inference for the stretch; tagged turns that address
-/// someone still count.
 fn solve(
     turns: &[Para],
     register: &Register,
@@ -414,7 +335,6 @@ fn solve(
     }
 
     let mut start = 0;
-    // The two sides of the alternation, by the parity of the turn.
     let mut sides: [Option<String>; 2] = [None, None];
     let mut sides_tagged = [false, false];
     for i in 0..=turns.len() {
@@ -425,8 +345,7 @@ fn solve(
                         || sides[1 - i % 2].as_ref() == Some(name)
                 }));
         if i == turns.len() || conflict {
-            // Each side needs a tag of its own: an address alone is too weak
-            // to carry a whole stretch.
+            // Each side needs its own tag before an alternation can propagate speakers.
             let pair = match &sides {
                 [Some(a), Some(b)] if sides_tagged == [true, true] => Some([a.clone(), b.clone()]),
                 _ => None,
@@ -451,8 +370,6 @@ fn solve(
     }
 }
 
-/// One stretch of a conversation; `offset` is its first turn's index, which
-/// `pair` is keyed to by parity.
 fn stretch(
     turns: &[Para],
     offset: usize,
@@ -528,7 +445,6 @@ fn stretch(
     }
 }
 
-/// Without a two-person alternation, only a tagged turn's own address.
 fn solve_tagged(turns: &[Para], tagged: &[bool], out: &mut ConversationOutput<'_>) {
     for (turn, &tagged) in turns.iter().zip(tagged) {
         let speaker = tagged.then(|| turn.speakers[0].as_str());
@@ -574,9 +490,6 @@ fn candidate(
 }
 
 impl Turn {
-    /// The name the narrator goes by, when the document is told in the first
-    /// person and the turns beside the narrator's address one name at least
-    /// three times and twice as often as any other.
     pub fn narrator(&self) -> Option<String> {
         let mut ranked: Vec<(&String, &usize)> = self.narrator_votes.iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(a.1));
@@ -589,7 +502,6 @@ impl Turn {
     }
 }
 
-/// Whole words of `text` with their byte offsets.
 fn words(text: &str) -> impl Iterator<Item = (&str, usize)> {
     text.split(|c: char| !c.is_alphabetic())
         .filter(|w| !w.is_empty())
@@ -605,14 +517,20 @@ pub enum QuoteMerging {
     /// Use the strict reporting-gap probe.
     V4e,
     /// Require punctuation that supports resumption.
-    #[default]
     Continuation,
+    /// Recover omitted fragments using locally grounded reporting clauses.
+    #[default]
+    Reconstructed,
+    /// Recover fragments and constrain later revisions of speaker choices.
+    Guarded,
 }
 
-/// Joins a quotation that narration interrupts to report it into one line, as
-/// in `"Oh no!" cried Nora, "the lamp is out!"` or `"A," said he.
-/// "B."`: consecutive lines in one paragraph whose attributions agree and whose
-/// narration carries a speech verb.
+impl QuoteMerging {
+    pub(super) fn reconstructs(self) -> bool {
+        matches!(self, Self::Reconstructed | Self::Guarded)
+    }
+}
+
 pub(super) fn merge_interrupted(
     text: &str,
     mut lines: Vec<DialogueLine>,
@@ -620,6 +538,9 @@ pub(super) fn merge_interrupted(
     merging: QuoteMerging,
 ) -> Vec<DialogueLine> {
     lines.sort_by_key(|line| line.span);
+    if merging.reconstructs() {
+        return lines;
+    }
     let mut merged: Vec<DialogueLine> = Vec::with_capacity(lines.len());
     for line in lines {
         match merged.last_mut() {
@@ -642,7 +563,7 @@ pub(super) fn merge_interrupted(
     merged
 }
 
-fn resumes(
+pub(super) fn resumes(
     text: &str,
     previous: &DialogueLine,
     next: &DialogueLine,
@@ -794,8 +715,7 @@ fn compact_report(
     }
 }
 
-/// Whether `gap` holds a blank line.
-fn paragraph_break(gap: &str) -> bool {
+pub(super) fn paragraph_break(gap: &str) -> bool {
     let mut segments = gap.split('\n').skip(1);
     let mut between = segments.next();
     for segment in segments {
@@ -807,26 +727,15 @@ fn paragraph_break(gap: &str) -> bool {
     false
 }
 
-/// Whether a candidate came from this module.
 pub fn is_rule(rule: &str) -> bool {
     rule == RULE || rule == TURN_RULE
 }
 
-/// Whether a speaker or listener is known to be a person: the register says
-/// so, or the name is tagged as a speaker at least `tags` times. A capitalized
-/// word set off in speech is as often an interjection ("Come,", "La!") as a
-/// name, and a capital beside a speech verb is sometimes an adverb
-/// ("Presently said ..."), so a speaker needs a second tag and a listener one.
 pub fn is_voice(name: &str, tags: usize, turn: &Turn, register: &Register) -> bool {
     !register.is_thing(name)
         && (register.is_person(name) || turn.voices.get(name).is_some_and(|&n| n >= tags))
 }
 
-/// The single-word names among `names` that `text` writes in lowercase at
-/// least as often as capitalized: words like "presently", "besides" or "yes"
-/// that a capital at the start of speech or a sentence made look like names.
-/// A name that is also a word ("Rose", "Will") is capitalized far more often
-/// in a book that has the character.
 pub fn common_words<'a>(text: &str, names: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
     let mut counts: BTreeMap<String, (usize, usize)> = names
         .filter(|n| n.chars().all(char::is_alphabetic))
@@ -854,8 +763,6 @@ pub fn common_words<'a>(text: &str, names: impl Iterator<Item = &'a str>) -> BTr
         .collect()
 }
 
-/// A name in speech set off on both sides: by the opening mark or a comma
-/// before it, and by a comma, a mark of address or the closing mark after.
 fn is_vocative(sentence: &str, m: &EntityCandidate) -> bool {
     let before = sentence[..m.start].trim_end().chars().next_back();
     let after = sentence[m.end..].trim_start().chars().next();
@@ -867,7 +774,6 @@ fn is_vocative(sentence: &str, m: &EntityCandidate) -> bool {
     opens && closes
 }
 
-/// A mention outside speech beside a speech verb: "said Diana", "Diana said".
 fn tags_speech(
     sentence: &str,
     m: &EntityCandidate,
@@ -875,6 +781,50 @@ fn tags_speech(
     pack: &LanguagePack,
 ) -> bool {
     speech_tag_span(sentence, [m.start, m.end], quotes, pack).is_some()
+}
+
+pub(super) fn names_quoted_speaker(
+    sentence: &str,
+    subject: [usize; 2],
+    quotes: &QuoteMap,
+    pack: &LanguagePack,
+) -> bool {
+    let tag = speech_tag_span(sentence, subject, quotes, pack).or_else(|| {
+        let tail = &sentence[subject[1]..];
+        let mut words = words(tail);
+        let (adverb, a) = words.next()?;
+        let (verb, b) = words.next()?;
+        (adverb.ends_with("ly")
+            && tail[..a].chars().all(char::is_whitespace)
+            && tail[a + adverb.len()..b].chars().all(char::is_whitespace)
+            && pack
+                .speech_verbs
+                .iter()
+                .any(|v| verb.eq_ignore_ascii_case(v)))
+        .then_some([subject[0], subject[1] + b + verb.len()])
+    });
+    tag.and_then(|tag| lines::attaches_to(sentence, quotes.ranges(), tag))
+        .is_some()
+}
+
+pub(super) fn names_addressed_participant(
+    sentence: &str,
+    m: &EntityCandidate,
+    quotes: &QuoteMap,
+) -> bool {
+    if !m.quoted || m.pronoun || !is_vocative(sentence, m) || interrupted(sentence, m, quotes) {
+        return false;
+    }
+    let Some((open, close)) = quotes.range_at(m.start) else {
+        return false;
+    };
+    let before = &sentence[open..m.start];
+    let Some(after) = sentence.get(m.end..close) else {
+        return false;
+    };
+    let you = |word: &str| word.eq_ignore_ascii_case("you") || word.eq_ignore_ascii_case("your");
+    (after.trim_start().starts_with(',') && words(after).next().is_some_and(|(word, _)| you(word)))
+        || (before.trim_end().ends_with(',') && words(before).any(|(word, _)| you(word)))
 }
 
 fn speech_tag_span(
@@ -906,14 +856,10 @@ fn speech_tag_span(
         .then_some([start, offset + next.len()])
 }
 
-/// A name that is the whole of a quoted fragment, with the speech resuming in
-/// lowercase after the tag: `"Marco," Elena said, "married Nora."` is one
-/// sentence split by its tag, and Marco is its subject, not its listener.
 fn interrupted(sentence: &str, m: &EntityCandidate, quotes: &QuoteMap) -> bool {
     let Some((open, close)) = quotes.range_at(m.start) else {
         return false;
     };
-    // A mention that runs past the closing mark is not wholly quoted.
     if m.end > close {
         return false;
     }
@@ -969,7 +915,6 @@ mod tests {
             line(text, &["\"It leaks.\""], Some("dev")),
         ];
         let merged = merge_interrupted(text, lines, &ENGLISH, QuoteMerging::Frozen);
-        // The second and third lines are separated by "She sat.", which reports no speech.
         assert_eq!(merged.len(), 2, "{merged:?}");
         assert_eq!(merged[0].spoken_spans.len(), 2);
         assert_eq!(merged[0].speaker.as_deref(), Some("nora"));
@@ -1040,7 +985,6 @@ mod tests {
         let text =
             "Presently Rose said no. Rose came presently. Rose left; a rose fell. Presently.";
         let common = common_words(text, ["presently", "rose", "miss_abbot"].into_iter());
-        // presently: 1 lowercase, 2 capitalized; one more lowercase use ties it.
         assert!(common.is_empty(), "{common:?}");
         let common = common_words(
             &format!("{text} It ended presently."),

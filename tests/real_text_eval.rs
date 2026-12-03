@@ -1,27 +1,11 @@
-//! Precision and recall against hand labels on sentences from real novels.
-//!
 //! `tests/corpus/labels.txt` holds 150 sentences drawn from the six novels by
 //! a fixed seed, before the library was run on them: 7 per book containing a
 //! relation word (in the library's vocabulary or not), 12 naming two or more
 //! people, and 6 at random. Each lists the relations it states.
-//!
-//! Each novel is extracted whole, the way a caller reads a manuscript, and an
-//! aggregate belongs to a labelled sentence when one of its spans starts
-//! inside it. Names match after lowercasing, when one name's words begin or end
-//! the other's ("Jane" and "Jane Bennet"), and only when their titles agree or
-//! one has none, so "Mr. Bennet" never matches "Mrs. Bennet". A character
-//! named two unrelated ways ("Lizzy", "Elizabeth") counts as a miss: alias
-//! resolution is not built yet.
-//!
-//! Recall over stated labels is reported twice: over labels whose relation the
-//! library has a rule for, and over all of them. The gap between them is
-//! missing vocabulary; the first is what the rules get wrong. Labels marked
-//! `implied` are what a reader infers rather than what the sentence says; they
-//! get their own recall and never lower the other two, and an extraction that
-//! matches one is not a false positive. A side in brackets is a person the
-//! sentence only describes ("[her mother = Mrs. Bennet]"); those labels are a
-//! third tier, scored the same way, and measure what alias and coreference
-//! work would add.
+//! A span belongs to the sentence containing its first byte. Names match on a
+//! word prefix or suffix if their titles agree or one has no title.
+//! Stated recall is reported both over known relations and over all relations.
+//! Implied and described relations have separate recall and can satisfy a prediction.
 //!
 //! Run `cargo test --release --test real_text_eval -- --include-ignored
 //! --nocapture` for the numbers, per relation and per miss.
@@ -31,7 +15,6 @@ use narrative_graph::{analyze_document, extract_aggregates, AggregateTriple, Opt
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Set once the labels land; until then a lower score cannot fail the build.
 const FLOOR: Option<(f64, f64)> = None;
 
 const MUTUAL: &[&str] = &[
@@ -64,22 +47,15 @@ const MUTUAL: &[&str] = &[
     "works_with",
 ];
 
-/// How a label is known, each scored on its own so that the inferred and the
-/// merely described never lower the score of what the sentence states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Tier {
     Stated,
-    /// Prefixed `implied`: inferred by a reader, not said.
     Implied,
-    /// A side in brackets: a person the sentence only describes ("her
-    /// mother"), matched by the name after `=` when the labeller gave one.
     Described,
 }
 
 #[derive(Debug)]
 struct Claim {
-    /// `None` for a description with no name: unmatchable until the library
-    /// can make a node of a description.
     subject: Option<String>,
     relation: String,
     object: Option<String>,
@@ -182,10 +158,6 @@ fn parse(labels: &str) -> (bool, Vec<Item>) {
     (labelled.expect("labels have a `status:` line"), items)
 }
 
-/// The relations the label guide offers: the lists under "Relations the
-/// library knows", the ones it names in backticks (`speaks_to`, or the middle
-/// of `Longbourn | near | Meryton`), and every relation the library has a
-/// rule for.
 fn vocabulary(labels: &str, known: &BTreeSet<&'static str>) -> BTreeSet<String> {
     let header = labels.split("\n@ ").next().unwrap_or("");
     let is_relation =
@@ -274,8 +246,6 @@ fn parse_predictions(raw: &str, items: &[Item]) -> Vec<AggregateTriple> {
     out
 }
 
-/// The byte range in `text` that the whitespace-collapsed `sentence` covers,
-/// starting at `start`.
 fn locate(text: &str, start: usize, sentence: &str) -> Option<usize> {
     let mut want = sentence.chars().peekable();
     let mut in_space = false;
@@ -383,9 +353,6 @@ fn ratio(n: usize, d: usize) -> f64 {
     }
 }
 
-/// Scores `labels.txt` in `root` against the novels beside it, prints the
-/// report, and returns `(labelled, precision, recall over relations with a
-/// rule)`.
 fn evaluate(root: &Path, predictions: Option<&Path>) -> (bool, f64, f64) {
     let labels = std::fs::read_to_string(root.join("labels.txt")).expect("labels.txt");
     let (labelled, mut items) = parse(&labels);
@@ -513,8 +480,6 @@ fn evaluate(root: &Path, predictions: Option<&Path>) -> (bool, f64, f64) {
     println!(
         "precision {precision:.3}  recall (relations with a rule) {recall_known:.3}  recall (all) {recall_all:.3}"
     );
-    // A label is matchable when both sides are named and its relation is one
-    // the guide lists: what an extractor bound to that vocabulary can reach.
     let total = ceiling.values().fold([0; 4], |mut t, row| {
         t.iter_mut().zip(row).for_each(|(a, b)| *a += b);
         t
@@ -651,10 +616,7 @@ fn a_collapsed_sentence_is_located_across_line_breaks() {
     assert_eq!(locate(text, start, "Elena is Marco's brother."), None);
 }
 
-/// The same scoring over a corpus that cannot be committed: contemporary
-/// novels under copyright. `NG_PRIVATE_EVAL` names a directory holding
-/// `labels.txt` and the `<book>.txt` files its items refer to. Reported, never
-/// gated, because CI does not have it.
+/// `NG_PRIVATE_EVAL` contains `labels.txt` and the `<book>.txt` files it references.
 #[test]
 #[ignore = "needs NG_PRIVATE_EVAL; run with --release -- --include-ignored"]
 fn private_text_precision_and_recall() {

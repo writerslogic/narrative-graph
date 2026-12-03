@@ -1,13 +1,3 @@
-//! Which character profiles name one person.
-//!
-//! The rules join a bare name with its Mr./Monsieur forms (Voss, Mr. Voss,
-//! Monsieur Voss) and an untitled diminutive with its full form (Ned, Edward).
-//! A female title blocks a join, since a bare surname usually names the man of
-//! a household (Okafor is not Mrs. Okafor), and Sir/Lord/Lady stay part of the
-//! name because they take given names (Sir Anselm is not Anselm). A caller's
-//! cast fixes the id of each person it lists, and the caller's separations
-//! keep two names apart however the rules would join them.
-
 use crate::types::{CastMember, CharacterMention, Dialogue, DocumentAnalysis, Options};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +15,6 @@ const FEMALE_TITLES: &[&str] = &[
     "mlle",
     "ms",
 ];
-/// English diminutives and the full given name each shortens.
 const DIMINUTIVES: &[(&str, &str)] = &[
     ("mike", "michael"),
     ("mick", "michael"),
@@ -89,8 +78,6 @@ struct Reduced {
     female: bool,
 }
 
-/// The one-word name every form of a profile reduces to once surname titles
-/// are removed, or `None` when the forms disagree or keep several words.
 fn reduce<'a>(forms: impl Iterator<Item = &'a str>) -> Option<Reduced> {
     let mut reduced = Reduced {
         name: String::new(),
@@ -116,8 +103,6 @@ fn reduce<'a>(forms: impl Iterator<Item = &'a str>) -> Option<Reduced> {
     (!reduced.name.is_empty()).then_some(reduced)
 }
 
-/// `name` lowercased, with periods, underscores and runs of whitespace read
-/// as one space: "Mr. Voss", "mr voss" and "mr_voss" are one form.
 pub(super) fn form(name: &str) -> String {
     name.to_lowercase()
         .split(|c: char| c.is_whitespace() || c == '.' || c == '_')
@@ -126,8 +111,6 @@ pub(super) fn form(name: &str) -> String {
         .join(" ")
 }
 
-/// `opts` with each cast alias added to `aliases`, keyed as the entity reader
-/// spells a surface form: without periods, so "Mr. Voss" is keyed "Mr Voss".
 pub(super) fn with_cast(opts: &Options) -> Cow<'_, Options> {
     if opts.cast.is_empty() {
         return Cow::Borrowed(opts);
@@ -156,7 +139,6 @@ pub(super) fn with_cast(opts: &Options) -> Cow<'_, Options> {
     Cow::Owned(options)
 }
 
-/// The caller's separations as forms.
 fn separations(opts: &Options) -> Vec<[String; 2]> {
     opts.separate
         .iter()
@@ -165,8 +147,6 @@ fn separations(opts: &Options) -> Vec<[String; 2]> {
         .collect()
 }
 
-/// Whether joining characters with forms `a` and `b` would join two names
-/// that a separation keeps apart.
 fn keeps_apart(a: &BTreeSet<String>, b: &BTreeSet<String>, separate: &[[String; 2]]) -> bool {
     separate
         .iter()
@@ -197,7 +177,6 @@ fn titled(form: &str, titles: &[&str]) -> bool {
     form.split(' ').any(|word| titles.contains(&word))
 }
 
-/// `form` without its leading surname titles, unless a female title marks it.
 fn surname_key(form: &str) -> Option<String> {
     if titled(form, FEMALE_TITLES) {
         return None;
@@ -209,7 +188,6 @@ fn surname_key(form: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.join(" "))
 }
 
-/// The full given name an untitled one-word form shortens, or the form itself.
 fn full_name_key(form: &str) -> Option<String> {
     if form.contains(' ') || titled(form, MALE_TITLES) || titled(form, FEMALE_TITLES) {
         return None;
@@ -223,9 +201,6 @@ fn full_name_key(form: &str) -> Option<String> {
     )
 }
 
-/// The one cast member whose forms match `own`: exactly, else once surname
-/// titles are set aside, else through a diminutive. Two members matching at
-/// the first level that matches at all leave the character to neither.
 fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usize> {
     let levels: [fn(&str) -> Option<String>; 3] =
         [|form| Some(form.to_string()), surname_key, full_name_key];
@@ -246,10 +221,7 @@ fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usiz
     None
 }
 
-/// Rewrites `redirects`, the joins coreference made between the ids of one
-/// document, so that no id gathers two names a separation keeps apart and
-/// every id a cast member claims leads to the member's id. `forms` holds the
-/// forms each id was read from.
+// Cast identities and caller-supplied separations constrain redirects transitively.
 pub(super) fn constrain_redirects(
     redirects: &mut BTreeMap<String, String>,
     forms: &BTreeMap<String, BTreeSet<String>>,
@@ -329,10 +301,7 @@ pub(super) fn constrain_redirects(
     }
 }
 
-/// Joins the profiles of `document` that name one person and renames every
-/// reference to a joined profile after the group's cast member, or else its
-/// shortest id, so that one group takes one id whichever chapter it is read
-/// in. No group holds two cast members or two names a separation keeps apart.
+// Use the cast member's ID or the shortest ID to keep the merged identity stable across chapters.
 pub(crate) fn join_identities(
     document: &mut DocumentAnalysis,
     opts: &Options,
@@ -519,7 +488,6 @@ pub(crate) fn join_identities(
     rename
 }
 
-/// Leaves unknown each speaker and listener of `document` outside `cast`.
 pub(crate) fn attribute_within_cast(document: &mut DocumentAnalysis, cast: &[CastMember]) {
     if cast.is_empty() {
         return;
@@ -652,8 +620,6 @@ mod tests {
         join_identities(&mut joined, &Options::default());
         assert_eq!(ids(&joined), ["ned"]);
 
-        // Ned and Teddy each reach Edward, so keeping them apart has to hold
-        // for the group Edward joins, not only for the pair.
         let mut doc = document(profiles(), &["teddy"]);
         let opts = Options {
             separate: separate(&[["Ned", "teddy"]]),
@@ -716,7 +682,6 @@ mod tests {
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect()
         };
-        // A bare surname is never the wife's: "okafor" stays its own.
         assert_eq!(
             redirect(&[]),
             expected(&[

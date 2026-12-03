@@ -2,7 +2,4 @@
 import type { FamilyLink } from "./FamilyLink";
 import type { Gender } from "./Gender";
 
-/**
- * Names, descriptions and family evidence used to resolve a character's mentions.
- */
 export type CharacterProfile = { id: string, aliases: Array<string>, gender: Gender | null, family: Array<FamilyLink>, };

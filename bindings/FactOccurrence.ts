@@ -3,9 +3,6 @@ import type { Polarity } from "./Polarity";
 import type { RelationshipState } from "./RelationshipState";
 import type { TripleCandidate } from "./TripleCandidate";
 
-/**
- * One statement about a relationship at a particular position in the text.
- */
 export type FactOccurrence = { candidate: TripleCandidate, polarity: Polarity, state: RelationshipState | null, 
 /**
  * An explicit end to a state, such as "no longer friends".

@@ -40,7 +40,7 @@ def aliases(profiles, identities):
     for profile in profiles:
         evidence = [owners[key] for surface in profile["aliases"]
                     if (key := normalize(surface)) in owners]
-        matches = set.intersection(*evidence) if evidence else owners[normalize(profile["id"])]
+        matches = set.intersection(*evidence) if evidence else owners.get(normalize(profile["id"]), ())
         if len(matches) == 1:
             mapping[profile["id"]] = next(iter(matches))
     return mapping
@@ -130,7 +130,7 @@ def matches(gold, predicted):
     return assigned
 
 
-def evaluate(source, gold, output):
+def evaluate(source, gold, output, *, correct_groups=None):
     lines = output["dialogue"]["lines"]
     predicted = [source.quote(line["spoken_spans"], allow_empty=True) for line in lines]
     expected = [source.quote(row["spans"]) for row in gold["quotes"]]
@@ -141,6 +141,10 @@ def evaluate(source, gold, output):
         quotes=len(expected), predictions=len(predicted), detections=len(paired),
         false_detections=len(predicted) - len(paired), missed=len(expected) - len(paired),
     )
+    for line in lines:
+        if "candidates" in line:
+            counts["shortlists"] += 1
+            counts["shortlisted_identities"] += len({c for c in line["candidates"] if c is not None})
     for g, row in enumerate(gold["quotes"]):
         if not row["speakers"]:
             continue
@@ -157,13 +161,37 @@ def evaluate(source, gold, output):
             counts["abstained"] += 1
         elif mapping.get(speaker) in row["speakers"]:
             counts["correct"] += 1
+            if correct_groups is not None:
+                correct_groups.add(g)
         else:
             counts["wrong"] += 1
         if "candidates" in lines[i]:
-            counts["candidate_covered"] += any(
+            covered = any(
                 mapping.get(name) in row["speakers"] for name in lines[i]["candidates"]
             )
+            counts["candidate_covered"] += covered
+            counts["abstained_without_candidate"] += speaker is None and not covered
     return counts
+
+
+def paired_assignments(before, after):
+    counts = Counter(retained=0, lost=0, newly_correct=0)
+    for old, new in zip(before, after, strict=True):
+        counts.update(retained=len(old & new), lost=len(old - new), newly_correct=len(new - old))
+    return counts
+
+
+def attach_shortlists(lines, trace):
+    choices = {tuple(row["span"]): row["candidates"] for row in trace["quotes"]}
+    if len(choices) != len(trace["quotes"]):
+        raise ValueError("speaker trace has duplicate quotation spans")
+    for line in lines:
+        candidates = choices.pop(tuple(line["span"]), None)
+        if candidates is None:
+            raise ValueError("missing speaker trace for document quotation")
+        line["candidates"] = [name for name, _ in candidates]
+    if choices:
+        raise ValueError("speaker trace contains a quotation absent from the document")
 
 
 def interval(before, after):
@@ -193,13 +221,20 @@ def interval(before, after):
     }
 
 
-def process(binary, source, mode, timeout, trace=False):
+def process(binary, source, mode, timeout, trace=False, merging=None):
+    output, elapsed, rss, _ = measured_process(binary, source, mode, timeout, trace, merging)
+    return output, elapsed, rss
+
+
+def measured_process(binary, source, mode, timeout, trace=False, merging=None):
     command = [str(binary.resolve()), "document", "-"]
     if mode:
         command += ["--resolution", mode]
+    if merging:
+        command += ["--quote-merge", merging]
     if trace:
         command.append("--speaker-candidates")
-    command = ["/usr/bin/time", "-f", "%M", *command]
+    command = ["/usr/bin/time", "-f", "%M %U %S", *command]
     start = time.perf_counter()
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as process:
@@ -212,7 +247,8 @@ def process(binary, source, mode, timeout, trace=False):
         if process.returncode != 0:
             raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
     elapsed = time.perf_counter() - start
-    return json.loads(stdout), elapsed, int(stderr.splitlines()[-1])
+    rss, user, system = stderr.splitlines()[-1].split()
+    return json.loads(stdout), elapsed, int(rss), float(user) + float(system)
 
 
 def event_grounding(source, gold, before, after):
@@ -251,25 +287,31 @@ def main():
     parser.add_argument("--reference", action="append", default=[], metavar="LABEL=BINARY")
     parser.add_argument("--predictions", action="append", default=[], metavar="LABEL=DIRECTORY")
     parser.add_argument("--ablation", action="append", choices=["local", "tracker", "legacy", "contextual"], default=[])
+    parser.add_argument("--quote-merge", action="append", choices=["reconstructed", "guarded"], default=[])
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--rss-ceiling-kib", type=int)
     parser.add_argument("--work-counts", type=Path)
     parser.add_argument("--coverage", action="store_true")
+    parser.add_argument("--incumbent-coverage", action="store_true",
+                        help="also inspect the incumbent's candidate trace")
     parser.add_argument("--grounding-reference")
     args = parser.parse_args()
 
     work = json.loads(args.manifest.read_bytes())["works"]
     if not work or len({row["key"] for row in work}) != len(work):
         raise ValueError("expected a nonempty manifest with unique work keys")
-    totals, timings, memory = defaultdict(list), defaultdict(list), defaultdict(list)
-    specs = {"incumbent": (args.incumbent, None), "candidate": (args.candidate, None)}
+    totals, timings, memory, cpu = (defaultdict(list) for _ in range(4))
+    correct_groups = defaultdict(list)
+    specs = {"incumbent": (args.incumbent, None, None), "candidate": (args.candidate, None, None)}
     for mode in args.ablation:
-        specs[mode] = (args.candidate, mode)
+        specs[mode] = (args.candidate, mode, None)
+    for merging in args.quote_merge:
+        specs[merging] = (args.candidate, "tracker", merging)
     for ref in args.reference:
         label, path = ref.split("=", 1)
         if label in specs:
             raise ValueError(f"duplicate label {label}")
-        specs[label] = (Path(path), None)
+        specs[label] = (Path(path), None, None)
     external = {}
     for entry in args.predictions:
         label, path = entry.split("=", 1)
@@ -286,30 +328,32 @@ def main():
         source = Source(pinned(root / item["text"], item["text_sha256"]))
         gold = json.loads(pinned(root / item["gold"], item["gold_sha256"]))
         outputs = {}
-        for label, (binary, mode) in specs.items():
-            doc, elapsed, rss = process(binary, source, mode, args.timeout)
+        for label, (binary, mode, merging) in specs.items():
+            doc, elapsed, rss, cpu_seconds = measured_process(binary, source, mode, args.timeout, merging=merging)
             if args.rss_ceiling_kib and rss > args.rss_ceiling_kib:
                 raise ValueError(f"{label} exceeded the RSS ceiling")
             timings[label].append(elapsed)
             memory[label].append(rss)
+            cpu[label].append(cpu_seconds)
             outputs[label] = doc
-        if args.coverage:
-            (trace_doc, trace), _, _ = process(args.candidate, source, None, args.timeout, trace=True)
-            if trace_doc != outputs["candidate"]:
-                raise ValueError("candidate trace changed the document output")
-            choices = {tuple(row["span"]): row["candidates"] for row in trace["quotes"]}
-            for line in outputs["candidate"]["dialogue"]["lines"]:
-                line["candidates"] = [name for name, _ in choices.get(tuple(line["span"]), ())]
-            phases.update(preparation_ns=trace["preparation_ns"], decoding_ns=trace["decoding_ns"])
-        for label, doc in outputs.items():
-            totals[label].append(evaluate(source, gold, doc))
+            if (args.coverage and (label == "candidate" or merging)) or (args.incumbent_coverage and label == "incumbent"):
+                (trace_doc, trace), _, _ = process(binary, source, mode, args.timeout, trace=True, merging=merging)
+                if trace_doc != doc:
+                    raise ValueError(f"{label} trace changed the document output")
+                attach_shortlists(doc["dialogue"]["lines"], trace)
+                if label == "candidate":
+                    phases.update(preparation_ns=trace["preparation_ns"], decoding_ns=trace["decoding_ns"])
         if args.grounding_reference:
             grounding.update(event_grounding(source, gold, outputs[args.grounding_reference], outputs["candidate"]))
         for label, path in external.items():
             doc = json.loads((path / f"{key}.json").read_bytes())
             if doc.get("text_sha256") != item["text_sha256"]:
                 raise ValueError(f"external input digest mismatch for {label}")
-            totals[label].append(evaluate(source, gold, doc))
+            outputs[label] = doc
+        for label, doc in outputs.items():
+            groups = set()
+            totals[label].append(evaluate(source, gold, doc, correct_groups=groups))
+            correct_groups[label].append(groups)
     if args.work_counts:
         args.work_counts.write_text(json.dumps(totals, indent=2) + "\n")
     print(json.dumps({
@@ -318,11 +362,14 @@ def main():
         "candidate_phase_nanoseconds": dict(phases),
         "matched_first_person_arguments": dict(grounding),
         "results": {label: sum(rows, Counter()) for label, rows in totals.items()},
+        "paired_vs_incumbent": {label: paired_assignments(correct_groups["incumbent"], groups)
+                                for label, groups in correct_groups.items() if label != "incumbent"},
         "vs_incumbent": {label: interval(totals["incumbent"], rows) for label, rows in totals.items()
                          if label != "incumbent"},
         "vs_candidate": {label: interval(rows, totals["candidate"]) for label, rows in totals.items()
                          if label not in ("incumbent", "candidate")},
         "resources": {label: {"total_seconds": sum(values), "median_seconds": statistics.median(values),
+                              "total_cpu_seconds": sum(cpu[label]), "median_cpu_seconds": statistics.median(cpu[label]),
                               "max_peak_rss_kib": max(memory[label])}
                       for label, values in timings.items()},
     }, indent=2, sort_keys=True))

@@ -90,6 +90,13 @@ Raw dialogue, the mention register and legacy evidence still come from the
 established reader. Predicted dependency attachments can ground an
 unattributed quotation in the proposition view.
 
+After attribution, the reader attaches source cues for habitual action, past
+perfect, retrospective or prospective timing, and unresolved perspective to
+`Proposition.qualifiers`. Each `Dialogue.responses` entry anchors an explicit
+answer, rejection, or correction to the earlier predicate and the responding
+turn, preserving the physical spans of any supplied argument or replacement
+predicate for passage-local evidence.
+
 The optional ONNX student separately scores relationship pairs.
 
 ## Language pack (`src/heuristic/pack.rs`)

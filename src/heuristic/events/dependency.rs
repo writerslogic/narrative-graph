@@ -524,6 +524,7 @@ impl<'a> DependencyForest<'a> {
             span: self.span[i],
             predicate,
             arguments,
+            qualifiers: Vec::new(),
             polarity: if clause.denied {
                 Polarity::Denied
             } else {

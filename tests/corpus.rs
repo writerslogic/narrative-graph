@@ -1,13 +1,5 @@
-//! Whole-book output snapshots over the novels in `tests/corpus/`.
-//!
-//! Every aggregate and conflict each novel yields is written one per line to
-//! `tests/corpus/snapshots/<book>.tsv`, so a rule change shows up in review as
-//! the claims it added and the claims it lost. The test fails on any
-//! difference; after checking the reported lines, regenerate with
+//! Review the changed snapshot lines before regenerating the whole-book baselines with
 //! `NG_BLESS=1 cargo test --release --test corpus -- --ignored`.
-//!
-//! Ignored by default because a debug build takes minutes over the six books;
-//! CI runs it in release.
 
 use narrative_graph::{analyze, AggregateTriple, Analysis, Options};
 use std::collections::BTreeSet;

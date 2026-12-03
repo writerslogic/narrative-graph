@@ -1,12 +1,3 @@
-//! Lock and possession evidence: a thing locked or unlocked, and an object
-//! passing from one character to another.
-//!
-//! IMPORTANT: every pattern reads only narration, with each word adjacent to
-//! the next, so "did not lock", "never gave" and a character's quoted claim
-//! state nothing here. The lists are closed: a lock needs a lockable noun, and
-//! a transfer refuses the gestures and abstractions English gives and takes
-//! ("gave him a look", "took comfort from her").
-
 use super::coreference::genitive_head;
 use super::entities::EntityCandidate;
 use super::kinds::classify;
@@ -16,7 +7,6 @@ use super::relations::{
 };
 use crate::types::{LockEvidence, LockState, TransferEvidence};
 
-/// Verbs whose subject locks or unlocks the object after them.
 const LOCK_VERBS: &[(&str, LockState)] = &[
     ("had unlocked", LockState::Unlocked),
     ("had unbolted", LockState::Unlocked),
@@ -30,7 +20,6 @@ const LOCK_VERBS: &[(&str, LockState)] = &[
     ("padlocked", LockState::Locked),
 ];
 
-/// Copulas before a lock participle: "was locked", "had been bolted".
 const COPULAS: &[&str] = &[
     "had been",
     "has been",
@@ -50,8 +39,6 @@ const NEGATED_COPULAS: &[&str] = &[
     "isn\u{2019}t",
     "aren\u{2019}t",
 ];
-/// Words that may stand between the copula and the participle without
-/// changing what it states: "was also bolted", "had been kept locked".
 const STATE_WORDS: &[&str] = &[
     "again",
     "all",
@@ -76,7 +63,6 @@ const STATE_WORDS: &[&str] = &[
     "tightly",
 ];
 
-/// Nouns a lock statement can be about.
 const LOCKABLE: &[&str] = &[
     "attic",
     "bedroom",
@@ -129,8 +115,6 @@ const LOCKABLE: &[&str] = &[
     "windows",
 ];
 
-/// Verbs whose subject hands the object to someone: "gave Marco the key",
-/// "gave the key to Marco".
 const GIVING: &[&str] = &[
     "had given",
     "had handed",
@@ -156,7 +140,6 @@ const GIVING: &[&str] = &[
     "delivered",
 ];
 
-/// Verbs whose subject gets the object from someone: "took the key from Elena".
 const GETTING: &[&str] = &[
     "had taken",
     "had received",
@@ -176,7 +159,6 @@ const GETTING: &[&str] = &[
     "obtained",
 ];
 
-/// Passives whose subject gets the object: "Elena was given the key by Marco".
 const RECEIVED: &[&str] = &[
     "had been given",
     "had been handed",
@@ -191,7 +173,6 @@ const RECEIVED: &[&str] = &[
     "were sent",
 ];
 
-/// Nouns English gives and takes without any object changing hands.
 const NOT_OBJECTS: &[&str] = &[
     "account",
     "accounts",
@@ -312,20 +293,16 @@ const DETERMINERS: &[&str] = &[
     "those", "some", "both", "several", "two", "three", "four", "five", "six",
 ];
 
-/// Words after which a noun phrase is a complement, not a verb's object.
 const PREPOSITIONS: &[&str] = &[
     "about", "across", "after", "against", "around", "at", "before", "behind", "beside", "by",
     "for", "from", "in", "inside", "into", "near", "of", "off", "on", "onto", "outside", "over",
     "round", "through", "to", "toward", "towards", "under", "upon", "with", "within", "without",
 ];
 
-/// Adverbs a character and the verb may enclose: "Elena then locked".
 const ADVERBS: &[&str] = &[
     "again", "also", "first", "just", "now", "once", "soon", "still", "then",
 ];
 
-/// "-ly" words that hedge or deny what they qualify, so "Marco hardly gave"
-/// and "Elena probably locked" state nothing.
 const HEDGES: &[&str] = &[
     "allegedly",
     "apparently",
@@ -343,12 +320,10 @@ const HEDGES: &[&str] = &[
     "unlikely",
 ];
 
-/// Pronouns that never stand as a subject.
 const NOT_SUBJECTS: &[&str] = &[
     "her", "him", "his", "its", "me", "my", "our", "their", "them", "us", "your",
 ];
 
-/// Words that end a noun phrase.
 const PHRASE_ENDS: &[&str] = &[
     "to", "from", "back", "and", "or", "but", "with", "in", "into", "on", "onto", "at", "for",
     "before", "after", "as", "then", "while", "when", "which", "that", "who", "across", "over",
@@ -389,9 +364,6 @@ pub(super) fn extract(
             && genitive_head(text, actor.start, pack).is_none()
             && !conditioned_before(text, actor.start, pack)
     };
-    // Each predicate with its subject: the character right before the verb,
-    // or, for a verb coordinated by "and" or "then", the nearest character
-    // before it that opens a clause ("Marco took the lamp and handed it").
     let mut predicates: Vec<(&EntityCandidate, usize)> = Vec::new();
     for actor in mentions.iter().filter(|m| eligible(m)) {
         let after = skip_space(text, actor.end);
@@ -419,7 +391,6 @@ pub(super) fn extract(
     }
     for (actor, verb_start) in predicates {
         let later = || mentions.iter().filter(move |m| m.start >= verb_start);
-        // A character the phrase ends with: "to Marco", "from her".
         let mention_at = |at: usize| {
             later().find(|m| {
                 m.start == at
@@ -429,8 +400,6 @@ pub(super) fn extract(
                     && pronoun_fits_phrase(text, m, pack, false)
             })
         };
-        // The thing that changes hands, never a character: "brought the
-        // doctor to her" moves no object.
         let thing = |at: usize| {
             object_at(text, at, &[], NOT_OBJECTS)
                 .map(|object| {
@@ -484,7 +453,6 @@ pub(super) fn extract(
             continue;
         }
         if let Some(verb_end) = verb_at(text, verb_start, RECEIVED) {
-            // "Elena was given the key by Marco".
             if let Some((object, end)) = thing(verb_end) {
                 if let Some(giver) =
                     word_after(text, end, "by").and_then(|at| mention_at(skip_space(text, at)))
@@ -496,7 +464,6 @@ pub(super) fn extract(
         }
         if let Some(verb_end) = verb_at(text, verb_start, GIVING) {
             let after = skip_space(text, verb_end);
-            // "gave Marco the key": the receiver, then the object.
             let first = later().find(|m| {
                 m.start == after
                     && m.normalized != actor.normalized
@@ -511,8 +478,6 @@ pub(super) fn extract(
                     continue;
                 }
             }
-            // "gave the key to Marco", "handed the letter back to Nora",
-            // "passed it over to her".
             if let Some((object, end)) = thing(verb_end) {
                 let to = ["back", "over"]
                     .iter()
@@ -545,7 +510,6 @@ pub(super) fn extract(
     evidence
 }
 
-/// "The door was locked", "the drawer was not locked by Nora".
 fn stated_locks(
     text: &str,
     offset: usize,
@@ -594,7 +558,6 @@ fn stated_locks(
     locks
 }
 
-/// Whether a verb this module reads opens at `at`.
 fn opens_predicate(text: &str, at: usize) -> bool {
     phrase_at(text, at, LOCK_VERBS).is_some()
         || [RECEIVED, GIVING, GETTING]
@@ -602,9 +565,6 @@ fn opens_predicate(text: &str, at: usize) -> bool {
             .any(|verbs| verb_at(text, at, verbs).is_some())
 }
 
-/// Whether `m` opens a clause, and so can be its subject: it starts the
-/// sentence or follows punctuation or a conjunction, and is no object or
-/// possessive pronoun.
 fn opens_clause(text: &str, m: &EntityCandidate, pack: &LanguagePack) -> bool {
     if m.pronoun && NOT_SUBJECTS.contains(&m.text.to_lowercase().as_str()) {
         return false;
@@ -622,8 +582,6 @@ fn opens_clause(text: &str, m: &EntityCandidate, pack: &LanguagePack) -> bool {
             .any(|w| previous.eq_ignore_ascii_case(w) && before.ends_with(previous))
 }
 
-/// Past one adverb at `at`: "quietly handed", "then locked". A hedge is no
-/// adverb here, so the verb it qualifies is never reached.
 fn past_adverb(text: &str, at: usize) -> usize {
     let Some(&(start, end)) = words_after(text, at, 1).first() else {
         return at;
@@ -641,9 +599,6 @@ fn past_adverb(text: &str, at: usize) -> usize {
     }
 }
 
-/// A lock state stated at `at` by a copula and participle, with its end:
-/// "was locked", "had been kept locked", "was also locked or bolted", "was
-/// not locked". A hedge between them ("was apparently locked") states nothing.
 fn lock_state_at(text: &str, at: usize) -> Option<(LockState, usize)> {
     let (mut negated, mut end) = match verb_at(text, at, NEGATED_COPULAS) {
         Some(end) => (true, end),
@@ -691,10 +646,7 @@ fn lock_state_at(text: &str, at: usize) -> Option<(LockState, usize)> {
     Some((state, word_after(text, end, "up").unwrap_or(end)))
 }
 
-/// "it" or "them" after `at`, with the noun phrase it stands for and the
-/// pronoun's end: the nearest earlier phrase in the sentence that agrees in
-/// number and is no preposition's complement ("took the lamp from the table
-/// and handed it").
+// An anaphoric object needs a preceding source noun phrase to establish what changed hands.
 fn referent(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<(Phrase, usize)> {
     let &(start, end) = words_after(text, at, 1).first()?;
     let plural = match &text[start..end] {
@@ -731,7 +683,6 @@ fn is_plural(noun: &str) -> bool {
 struct Phrase {
     start: usize,
     end: usize,
-    /// The words after the determiner, lowercased.
     words: String,
 }
 
@@ -739,8 +690,6 @@ fn skip_space(text: &str, at: usize) -> usize {
     text.len() - text[at..].trim_start().len()
 }
 
-/// The end of `phrase` when `text` spells it at `at` as whole words,
-/// ignoring ASCII case.
 fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {
     let end = at + phrase.len();
     (text
@@ -750,19 +699,16 @@ fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {
     .then_some(end)
 }
 
-/// The first phrase of `phrases` spelled at `at`, with its value and end.
 fn phrase_at<T: Copy>(text: &str, at: usize, phrases: &[(&str, T)]) -> Option<(T, usize)> {
     phrases
         .iter()
         .find_map(|&(phrase, value)| spelled(text, at, phrase).map(|end| (value, end)))
 }
 
-/// The end of the first of `phrases` spelled at `at`.
 fn verb_at(text: &str, at: usize, phrases: &[&str]) -> Option<usize> {
     phrases.iter().find_map(|phrase| spelled(text, at, phrase))
 }
 
-/// The end of `word` when it is the next word after `at`, past whitespace.
 fn word_after(text: &str, at: usize, word: &str) -> Option<usize> {
     let start = skip_space(text, at);
     (start > at).then(|| spelled(text, start, word)).flatten()
@@ -772,7 +718,6 @@ fn is_word_char(c: char) -> bool {
     c.is_alphabetic() || c == '-' || c == '\'' || c == '\u{2019}'
 }
 
-/// The words after `at` separated only by whitespace, at most `limit` of them.
 fn words_after(text: &str, mut at: usize, limit: usize) -> Vec<(usize, usize)> {
     let mut words = Vec::new();
     while words.len() < limit {
@@ -792,7 +737,6 @@ fn words_after(text: &str, mut at: usize, limit: usize) -> Vec<(usize, usize)> {
     words
 }
 
-/// Every word of `text`, with its byte range.
 fn all_words(text: &str) -> Vec<(usize, usize)> {
     let mut words = Vec::new();
     let mut start = None;
@@ -828,10 +772,6 @@ fn phrase(text: &str, start: usize, det_end: usize, end: usize) -> Phrase {
     }
 }
 
-/// The noun phrase opening at `at` with a determiner: lowercase words up to a
-/// phrase boundary, optionally continued by "of" and a second phrase ("a
-/// bunch of flowers"). Its last word is in `heads` when that is non-empty and
-/// never in `refused`.
 fn object_at(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<Phrase> {
     let words = words_after(text, at, 8);
     let (&(start, det_end), rest) = words.split_first()?;
@@ -865,16 +805,12 @@ fn object_at(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<
         (end, head) = (Some(word_end), word);
     }
     let end = end?;
-    // "an account of the trip" is an account whatever it is of.
     ((heads.is_empty() || heads.contains(&head))
         && !refused.contains(&head)
         && !refused.contains(&before_of))
     .then(|| phrase(text, start, det_end, end))
 }
 
-/// The lockable noun phrase ending before `at`: a determiner and up to three
-/// lowercase words. A phrase that is the complement of "of" stands for the
-/// phrase before it: "the door of the study was locked" is about the door.
 fn object_before(text: &str, at: usize) -> Option<Phrase> {
     let end = text[..at].trim_end().len();
     if end == at {

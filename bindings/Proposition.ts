@@ -4,28 +4,26 @@ import type { Modality } from "./Modality";
 import type { Polarity } from "./Polarity";
 import type { PropositionArgument } from "./PropositionArgument";
 import type { PropositionKind } from "./PropositionKind";
+import type { PropositionQualifier } from "./PropositionQualifier";
 import type { PropositionRule } from "./PropositionRule";
 
-/**
- * A source-grounded predicate, its arguments, and its assertion context.
- */
-export type Proposition = { kind: PropositionKind, rule: PropositionRule,
+export type Proposition = { kind: PropositionKind, rule: PropositionRule, 
 /**
  * Half-open UTF-8 byte range of the proposition's source clause.
  */
-span: [number, number],
+span: [number, number], 
 /**
  * Half-open UTF-8 byte range of the predicate anchor in this document.
  */
-predicate: [number, number], arguments: Array<PropositionArgument>, polarity: Polarity, factuality: Factuality, modality: Modality,
+predicate: [number, number], arguments: Array<PropositionArgument>, qualifiers: Array<PropositionQualifier>, polarity: Polarity, factuality: Factuality, modality: Modality, 
 /**
  * Canonical character ID of the speaker for quoted content.
  */
-speaker: string | null,
+speaker: string | null, 
 /**
  * Canonical character ID of the listener for quoted content.
  */
-listener: string | null,
+listener: string | null, 
 /**
  * Half-open UTF-8 byte range of the associated utterance.
  */

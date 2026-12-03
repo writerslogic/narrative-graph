@@ -129,8 +129,6 @@ fn write(path: &PathBuf, body: &str) {
     fs::write(path, body).expect("cannot write output");
 }
 
-/// Project Gutenberg wraps each text in a licence header and footer. Sampling
-/// those would put the extractor to work on legal boilerplate.
 fn strip_boilerplate(raw: &str) -> &str {
     let start = raw
         .find("*** START OF THE PROJECT GUTENBERG EBOOK")
@@ -143,13 +141,8 @@ fn strip_boilerplate(raw: &str) -> &str {
     &raw[start..end]
 }
 
-/// Blank-line separated blocks, rewrapped to one line each. The only filter is
-/// a length floor, so that the sample is not shaped by a guess about which
-/// prose the extractor handles well.
+/// Using only a length floor keeps sampling independent of the extraction rules.
 fn paragraphs(body: &str) -> Vec<String> {
-    // IMPORTANT: normalize line endings first. Gutenberg ships some texts CRLF,
-    // where splitting on "\n\n" matches nothing and the whole book becomes a
-    // single unit, silently removing it from the measurement.
     body.replace('\r', "")
         .split("\n\n")
         .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -157,8 +150,6 @@ fn paragraphs(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// Seeded Fisher-Yates over the index range, so a given seed and corpus always
-/// select the same units and a measurement can be re-derived after a rule change.
 fn take_sample(len: usize, want: usize, seed: u64) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..len).collect();
     let mut state = seed | 1;

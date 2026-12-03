@@ -3,84 +3,38 @@ import type { CastMember } from "./CastMember";
 import type { Language } from "./Language";
 import type { Rejection } from "./Rejection";
 
-/**
- * Configuration for entity and relation extraction.
- */
 export type Options = { 
 /**
- * Optional mapping from surface forms to canonical entity names.
- * Example: { "Marcus": "marcus_hale", "Mr Marcus Hale": "marcus_hale" }
- * All mentions matching a key in this map resolve to the value.
- *
- * IMPORTANT: the key's own shape selects how it matches. A key carrying an
- * uppercase character is matched against the mention's surface form
- * exactly, which is the capitalized run with `.` dropped as a separator:
- * "Mr Marcus Hale", never "Mr. Marcus Hale". A wholly lowercase key is a
- * lexicon entry instead: the phrase is searched for in the text as a
- * literal, word-bounded, case-insensitive match and becomes a mention of
- * the canonical name there, which is how "the detective" reaches a
- * referent no capitalized-run detector can see. A lexicon match that
- * overlaps a mention already detected is dropped, so a key can add a
- * mention but never replace one. A pronoun can take a lexicon mention as
- * its referent, and a pronoun the mention covers is replaced by it.
+ * Maps surface forms to canonical IDs. English keys containing uppercase letters match
+ * capitalized mentions exactly after period removal. Lowercase keys match case-insensitive
+ * whole phrases and add mentions only where they do not overlap an existing mention.
+ * These mentions participate in pronoun resolution.
  */
 aliases: { [key in string]: string }, 
 /**
- * Minimum confidence threshold for returned candidates.
- * Candidates below this score are filtered out.
- * Default: 0.0 (all candidates returned).
+ * Inclusive confidence floor. Defaults to 0.
  */
 min_confidence: number | null, 
 /**
- * Candidates the caller has already judged wrong. A candidate whose
- * (subject, relation, object) matches one of these is not emitted.
- *
- * IMPORTANT: the crate persists nothing. This set is caller-owned state
- * handed in per call, so where it is stored between runs, and for how
- * long, stays the caller's decision.
- *
- * A rejection suppresses and does nothing else: it does not lower the
- * confidence of a sibling candidate, and it does not weaken the rule that
- * produced it. Feeding rejections back into scoring would make the output
- * depend on a history the caller cannot see in the result, and the span
- * and rule name are on every candidate precisely so a caller can audit
- * why it fired.
+ * Per-call, caller-owned exclusions. Matching triples are omitted without changing other scores.
  */
 rejections: Array<Rejection>, 
 /**
- * Optional mapping from recognized relation patterns to a caller-supplied controlled vocabulary.
- * Example: { "loves": "romantic_interest", "is_married_to": "spouse" }
- * If a relation type is not in this map, the heuristic default is used.
+ * Replaces recognized relation names. Unmapped relations retain their default names.
  */
 ontology: { [key in string]: string }, 
 /**
- * The language of the text. Default: English.
- *
- * IMPORTANT: for Chinese, every key of `aliases` is matched as a literal
- * run of characters with no word boundary, since the script has none.
+ * Defaults to English. Chinese aliases match literal character sequences without word boundaries.
  */
 language: Language, 
 /**
- * The characters of the text, when the caller knows them. Every alias of
- * a member resolves to the member's id, as an `aliases` entry would, and
- * a character whose names match one member's aliases takes that id: an
- * alias written "Mr. Voss" matches the text's "Mr Voss", a bare "Voss"
- * matches "Mr. Voss", and an untitled "Edward" matches "Ned". Dialogue is
- * then attributed within the cast: a speaker or listener who is no member
- * is left unknown. Characters outside the cast keep their own profiles.
- *
- * IMPORTANT: an `aliases` entry for the same surface form takes
- * precedence over a member's alias, and an alias that two members share
- * resolves to neither.
+ * Restricts dialogue attribution to cast members. Character profiles outside the cast are retained.
+ * Alias matching supports titles and name variants. Explicit aliases take precedence, and a
+ * shared cast alias alone cannot select a character.
  */
 cast: Array<CastMember>, 
 /**
- * Pairs of names the caller has judged to be different people. A name
- * matches a character by its id or by any of its aliases, compared
- * without case or periods, and no character joins two names one pair
- * separates, directly or through a third.
- *
- * IMPORTANT: this undoes the crate's own joins. Two names that `aliases`
- * or `cast` map to one id stay one character.
+ * Prevents direct and transitive identity merges between paired names, ignoring case and periods.
+ * Explicit alias and cast assignments take precedence.
  */
 separate: Array<[string, string]>, };

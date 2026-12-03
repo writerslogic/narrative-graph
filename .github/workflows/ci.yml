@@ -53,8 +53,6 @@ jobs:
         toolchain: '1.77'
     - run: cargo check
 
-  # The default build is dependency-free by design. Fail if anything but the
-  # crate itself appears in the default dependency graph.
   dependency-free:
     runs-on: ubuntu-latest
     steps:
@@ -92,7 +90,6 @@ jobs:
     - name: Line coverage of the test suite
       run: cargo llvm-cov --all-features --summary-only --fail-under-lines 85
 
-  # A short run of the fuzz target on every change; longer runs are local.
   fuzz:
     runs-on: ubuntu-latest
     steps:

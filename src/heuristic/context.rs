@@ -1,11 +1,3 @@
-//! What extraction knows beyond the paragraph in front of it.
-//!
-//! A paragraph read alone knows little: a bare given name carries no title, and
-//! the one sentence that says "she" settles nothing about a name that three
-//! hundred other paragraphs settle at once. A [`Context`] carries that
-//! evidence from one call to the next, and names the first person for a
-//! narrator who is never called anything in the text.
-
 use super::pack::LanguagePack;
 use super::quotes::QuoteMap;
 use super::register::Register;
@@ -30,17 +22,13 @@ pub struct Context {
 }
 
 impl Context {
-    /// Resolve "I", "me" and "my" outside quoted speech to `canonical`, the
-    /// normalized name (lowercase, underscores) the narrator should carry in
-    /// the graph. Without one, the first person is never a mention.
+    /// Resolve first-person narration to the supplied normalized name (lowercase, with underscores).
     pub fn with_narrator(mut self, canonical: &str) -> Self {
         self.narrator = Some(canonical.to_string());
         self
     }
 
-    /// Record what `text` says about the names in it. Call it for every
-    /// paragraph before extracting from any of them, so that a name's evidence
-    /// is complete when its first mention is read.
+    /// Learn from every paragraph before extracting so all calls share the document's name evidence.
     pub fn learn(&mut self, text: &str) {
         observe_text(&mut self.register, text, &super::pack::ENGLISH);
     }
@@ -54,12 +42,10 @@ impl Context {
     }
 }
 
-/// Feed one text's mentions and pronouns to a register, outside speech only:
-/// a vocative inside a quotation is not the subject of the pronoun after it.
+// Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
     let mut open = false;
     let mut previous_end = 0usize;
-    // As in the pipeline: hard-wrapped text marks a paragraph with a blank line.
     let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
         if text[previous_end..sent_start].matches('\n').count() >= paragraph_break {

@@ -1,31 +1,9 @@
-//! Document-level aggregation: one entry per fact, carrying every span that
-//! stated it.
-//!
-//! The per-sentence pipeline is unchanged and still the default. This is the
-//! other reading of the same candidates: `extract_candidate_triples` answers
-//! "what does each sentence claim", and `extract_aggregates` answers "what does
-//! the document claim, and where does it say so".
-
 use super::Emitted;
 use crate::types::{AggregateTriple, Conflict, ConflictKind, Polarity, TripleCandidate};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-/// Merge candidates that restate the same fact, keeping all their evidence.
-///
-/// IMPORTANT: order is by first supporting span, not alphabetical. That is what
-/// makes an aggregate orderable against another one over the same pair, which
-/// is the cheapest useful answer to "when does this hold": a relation asserted
-/// in chapter 2 and its opposite in chapter 20 are a character arc, and the
-/// document position is the only "when" the pipeline already knows. Ties break
-/// on the triple, so the order is total and reproducible.
-///
-/// `extract_candidate_triples` keeps its own alphabetical order, which callers
-/// and the documented example output depend on; nothing here touches it.
-///
-/// The second vector says, per aggregate, whether every candidate behind it came
-/// from a single-filler relation, which `find_conflicts` needs and the public
-/// type does not carry.
+// Constraints survive aggregation only when every source rule supplies them.
 #[derive(Clone, Copy)]
 pub(super) struct Constraints {
     single_filler: bool,
@@ -100,42 +78,16 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
             )
         })
         .collect();
-    // Candidates arrive in document order, so each `spans` vector is already
-    // ascending; only the aggregates themselves need ordering.
+    // Candidate spans arrive in document order within each aggregate.
     sort_by_first_span(&mut aggregates);
     aggregates.into_iter().unzip()
 }
 
-/// Claims the passage makes that cannot both be true.
-///
-/// Two checks, and no more, because each has to be answerable from what the
-/// pipeline actually extracted:
-///
-/// - A fact asserted and the same fact denied. This is what the denial machinery
-///   exists for: the assertion gate used to drop a negated relation, so "Elena
-///   is not Marco's sister" was indistinguishable from a sentence mentioning
-///   neither of them.
-/// - A relation whose object takes one subject, asserted of two subjects. A
-///   person has one mother; two of them is an error in the manuscript, not a
-///   character arc.
-///
-/// IMPORTANT: relations that legitimately change over a story are *not*
-/// conflicts. `enemy_of` in chapter 2 and `ally_of` in chapter 20 is the thing
-/// a narrative does, and reporting it would bury the real continuity errors
-/// under every character arc in the book. Ordering those two is what
-/// `extract_aggregates` already gives a caller.
-///
-/// IMPORTANT: the cardinality check reads `single_filler`, set from the rule's
-/// relation before the ontology renamed it. Renaming `mother_of` keeps the
-/// constraint, and mapping another relation onto the same label does not
-/// acquire it; an aggregate merged from both is unconstrained.
 pub fn find_conflicts(
     aggregates: &[AggregateTriple],
     constraints: &[Constraints],
 ) -> Vec<Conflict> {
     debug_assert_eq!(aggregates.len(), constraints.len());
-    // Only aggregates sharing these keys can conflict, so grouping replaces a
-    // scan of every pair. Indices are pushed in ascending order.
     let mut by_fact: HashMap<(&str, &str, &str), Vec<usize>> = HashMap::new();
     let mut by_slot: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (i, a) in aggregates.iter().enumerate() {
@@ -161,8 +113,6 @@ pub fn find_conflicts(
             }
         }
     }
-    // Aggregates are unique per (triple, polarity), so every asserted pair in a
-    // slot names two different subjects and never also forms a denial.
     for group in by_slot.values() {
         for (n, &i) in group.iter().enumerate() {
             for &j in &group[n + 1..] {
@@ -182,8 +132,6 @@ pub fn find_conflicts(
         .collect()
 }
 
-/// Order by where the document first states each claim, breaking ties on the
-/// triple so the order is total and reproducible.
 fn sort_by_first_span(aggregates: &mut [(AggregateTriple, Constraints)]) {
     aggregates.sort_by(|(a, _), (b, _)| {
         a.spans[0].cmp(&b.spans[0]).then_with(|| {

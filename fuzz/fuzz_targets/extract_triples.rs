@@ -8,8 +8,6 @@ const MAX_INPUT_BYTES: usize = 16 * 1024;
 fuzz_target!(|data: &[u8]| {
     let bounded = &data[..data.len().min(MAX_INPUT_BYTES)];
     let text = String::from_utf8_lossy(bounded);
-    // The Chinese reader gets a cast drawn from the input itself, so alias
-    // matching is exercised on whatever the input holds.
     let mut chinese = Options {
         language: Language::Chinese,
         ..Options::default()

@@ -1,12 +1,3 @@
-//! Name-shape vocabularies: what a capitalized run is, judged by its own words.
-//!
-//! IMPORTANT: these classify a mention as a place, an organization or a thing
-//! so that a verb which only takes a person ("married", "met") is not read onto
-//! one, and a verb which only takes a venue ("owns", "joined") is not read onto
-//! a person. A run that matches nothing here is `Unknown`, which every rule
-//! treats as a person unless it needs positive evidence of a venue.
-
-/// Last words of a multi-word mention that name a place.
 pub(super) const PLACE_HEADS: &[&str] = &[
     "street",
     "st",
@@ -122,7 +113,6 @@ pub(super) const PLACE_HEADS: &[&str] = &[
     "laundromat",
 ];
 
-/// Last words of a multi-word mention that name an organization.
 pub(super) const ORG_HEADS: &[&str] = &[
     "company",
     "corporation",
@@ -183,13 +173,10 @@ pub(super) const ORG_HEADS: &[&str] = &[
     "brewery",
 ];
 
-/// First words of a multi-word mention that name a place ("Lake Michigan").
 pub(super) const PLACE_LEADS: &[&str] = &[
     "lake", "mount", "mt", "fort", "port", "cape", "camp", "saint", "st", "san", "santa",
 ];
 
-/// Whole-name places: countries, US states, and large cities. A mention equal
-/// to one of these is a place whatever else it looks like.
 pub(super) const PLACE_NAMES: &[&str] = &[
     "afghanistan",
     "argentina",
@@ -400,8 +387,6 @@ pub(super) const PLACE_NAMES: &[&str] = &[
     "great britain",
 ];
 
-/// Whole-name things that are capitalized without being people or places:
-/// languages, nationalities, faiths, holidays.
 pub(super) const THING_NAMES: &[&str] = &[
     "english",
     "french",

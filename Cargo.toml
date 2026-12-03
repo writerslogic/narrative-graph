@@ -12,7 +12,6 @@ documentation = "https://docs.rs/narrative-graph"
 keywords = ["nlp", "relation-extraction", "entity-extraction", "heuristics", "semantic"]
 categories = ["text-processing", "science"]
 readme = "README.md"
-# Corpus fixtures and local tool state are outside the published crate.
 exclude = [
     "tests/corpus/",
     "tests/corpus.rs",
@@ -22,8 +21,6 @@ exclude = [
     ".playwright-cli/",
 ]
 
-# Every public surface beyond the heuristic core sits behind an opt-in feature,
-# so the default build docs.rs would otherwise render omits it.
 [package.metadata.docs.rs]
 features = ["json", "bindings", "model"]
 
@@ -46,10 +43,6 @@ napi-build = { version = "2.2", optional = true }
 
 [dev-dependencies]
 
-# The default build is dependency-free: the heuristic pipeline compiles against
-# the standard library alone. Every dependency below is opt-in, and exists only
-# to serve a boundary (JSON, TypeScript bindings, N-API, CLI) rather than the
-# extraction core. The student encoder is opt-in as well.
 [features]
 default = []
 serde = ["dep:serde"]

@@ -27,10 +27,8 @@ fn a_simple_statement_yields_exactly_its_triple() {
             "sister_of",
             "marco",
         ),
-        // Passive voice names the mentor second.
         ("Elena was mentored by Marco.", "marco", "mentors", "elena"),
         ("Marco mentors Elena.", "marco", "mentors", "elena"),
-        // A longer kinship noun is not matched as the shorter one inside it.
         (
             "Elena is Marco's grandmother.",
             "elena",
@@ -51,21 +49,18 @@ fn a_simple_statement_yields_exactly_its_triple() {
 fn each_relation_form_yields_its_triple() {
     for (text, subject, relation, object) in [
         ("Elena was Marco's sister.", "elena", "sister_of", "marco"),
-        // Reversed possessive: "y's [relation] is x".
         (
             "Mrs. Manson Mingott's father was Bob Spicer.",
             "bob_spicer",
             "father_of",
             "manson_mingott",
         ),
-        // An appositive renames the subject.
         (
             "Bob Spicer, old Mrs. Manson Mingott's father, came to the house.",
             "bob_spicer",
             "father_of",
             "manson_mingott",
         ),
-        // The "of" genitive, appositive and copular.
         (
             "Newland Archer, the husband of Ellen Olenska, said nothing.",
             "newland_archer",
@@ -78,14 +73,12 @@ fn each_relation_form_yields_its_triple() {
             "guardian_of",
             "ellen_olenska",
         ),
-        // Issue #7: a lowercase particle inside a name does not truncate it.
         (
             "Lady Catherine de Bourgh, widow of Sir Lewis de Bourgh, said nothing.",
             "catherine_de_bourgh",
             "widow_of",
             "lewis_de_bourgh",
         ),
-        // A capitalized particle opens a mention like any capitalized word.
         (
             "De Souza is Marco's sister.",
             "de_souza",
@@ -106,22 +99,17 @@ fn text_that_states_no_relation_yields_nothing() {
     for text in [
         "",
         "The quick brown fox jumps over the lazy dog.",
-        // "X <verb> Y's sister" names a third person.
         "Elena visited Marco's sister.",
         "Elena killed Marco's brother.",
         "Elena knew Marco's mother.",
         "Elena hated Marco's friend.",
         "Elena, unlike Marco's brother, stayed.",
-        // A relative clause or a conjunction is not an apposition.
         "Elena, who visited Marco's sister, left before dawn.",
         "Dev, and Marco's sister, waited at the gate.",
-        // The relational noun must head the possessed phrase.
         "Elena is Marco's master key.",
         "Elena is Marco's student union.",
         "Elena is Marco's friend's sister.",
-        // A plural copula has two subjects; the pair loop would claim it for one.
         "Dev and Elena are Marco's cousins.",
-        // Denied, modal, suspended, or asked.
         "Elena is not Marco's sister.",
         "Elena was never Marco's wife.",
         "Elena could be Marco's sister.",
@@ -135,7 +123,6 @@ fn text_that_states_no_relation_yields_nothing() {
         "Elena hoped to mentor Marco.",
         "Elena wanted to work at the Archive.",
         "Did Elena mentor Marco?",
-        // A pronoun chain ends at a paragraph break or a sentence naming nobody.
         "Mrs. Bennet joined the Archive.\n\nShe works at it.",
         "Mrs. Bennet joined the Archive. Nothing happened. She works at it.",
     ] {
@@ -147,19 +134,16 @@ fn text_that_states_no_relation_yields_nothing() {
 #[test]
 fn a_relation_is_not_read_past_the_possessed_phrase() {
     for (text, relation, object) in [
-        // The noun belongs to a later clause and a different referent.
         (
             "Elena is Marco's dog, and she has a sister.",
             "sister_of",
             None,
         ),
-        // The copula links to a second possessor, not to a person.
         (
             "Elena's mother was Marco's sister.",
             "mother_of",
             Some("elena"),
         ),
-        // The genitive hands off to a further possessive.
         (
             "Elena, the sister of Marco's wife, arrived late.",
             "sister_of",
@@ -188,7 +172,6 @@ fn statements_in_sequence_yield_every_triple() {
         has(&candidates, "marco", "mentors", "dev"),
         "{candidates:?}"
     );
-    // The relative clause attaches to its antecedent.
     assert!(
         has(&candidates, "dev", "works_at", "archive"),
         "{candidates:?}"
@@ -216,7 +199,6 @@ fn a_capitalized_pronoun_is_never_a_graph_node() {
         "She is Marco's sister.",
         "Elena said that She is Marco's sister.",
         "Elena arrived. She is Marco's student.",
-        // A quotation after the attribution comma starts a sentence.
         "Elena said, \"She is Marco's student.\"",
     ] {
         let candidates = extract(text);
@@ -291,8 +273,6 @@ fn test_subject_matched_at_its_own_mention_not_an_earlier_substring() {
 
 #[test]
 fn test_entity_whose_lowercase_changes_byte_length() {
-    // "İ" is 2 bytes and lowercases to 3, so offsets taken from a lowercased
-    // copy of the text do not address the original.
     let text = "İstanbul mentors Dev.";
     let opts = Options::default();
     let candidates = extract_candidate_triples(text, &opts).expect("extraction failed");
@@ -347,8 +327,6 @@ fn test_span_covers_both_mentions_and_opens_on_the_first() {
                 "span {covered:?} does not cover the object {:?}",
                 candidate.object
             );
-            // The span opens on whichever mention comes first in the text;
-            // passive voice puts the relation's object there.
             assert!(
                 covered.starts_with(&candidate.subject.replace('_', " "))
                     || covered.starts_with(&candidate.object.replace('_', " ")),
@@ -388,7 +366,6 @@ fn test_pipeline_never_panics_and_spans_stay_valid() {
         "é",
         "\u{1F600}",
     ];
-    // Deterministic pseudo-random walk over the alphabet.
     let mut state: u64 = 0x2545F4914F6CDD1D;
     for _ in 0..20000 {
         let mut s = String::new();
@@ -421,8 +398,6 @@ fn test_pipeline_never_panics_and_spans_stay_valid() {
 
 #[test]
 fn test_span_covers_the_token_that_licensed_the_relation() {
-    // The possessed noun sits past the object, so a span ending at the object
-    // excludes the only evidence for the relation.
     let text = "Elena is Marco's sister.";
     let opts = Options::default();
     let candidates = extract_candidate_triples(text, &opts).expect("extraction failed");
@@ -490,8 +465,6 @@ fn test_every_lexicon_noun_yields_a_distinctly_attributed_rule() {
 
 #[test]
 fn test_a_noun_and_a_verb_for_one_relation_share_a_label() {
-    // "Elena is Marco's mentor" and "Elena mentors Marco" are the same fact.
-    // Two labels would give a consumer two edge types for one relation.
     let opts = Options::default();
     let noun =
         extract_candidate_triples("Elena is Marco's mentor.", &opts).expect("extraction failed");
@@ -502,13 +475,11 @@ fn test_a_noun_and_a_verb_for_one_relation_share_a_label() {
     assert_eq!(noun[0].relation, verb[0].relation);
     assert_eq!(noun[0].subject, verb[0].subject);
     assert_eq!(noun[0].object, verb[0].object);
-    // Attribution still distinguishes how each was found.
     assert_ne!(noun[0].rule, verb[0].rule);
 }
 
 #[test]
 fn test_a_reported_possessive_does_not_claim_the_reporter() {
-    // Only the pair joined by the copula is a claim; "Dev" merely believes it.
     let opts = Options::default();
     let candidates = extract_candidate_triples("Dev believed Elena was Marco's sister.", &opts)
         .expect("extraction failed");
@@ -520,8 +491,6 @@ fn test_a_reported_possessive_does_not_claim_the_reporter() {
 
 #[test]
 fn test_a_sentence_opener_is_not_folded_into_the_mention() {
-    // "But Elena" normalizes to `but_elena` and never unifies with `elena`,
-    // which splits one character into two nodes of the graph.
     let opts = Options::default();
 
     for text in [
@@ -538,8 +507,6 @@ fn test_a_sentence_opener_is_not_folded_into_the_mention() {
 
 #[test]
 fn test_a_given_name_that_reads_as_a_function_word_survives() {
-    // Dropping a real mention costs more than keeping a malformed one, so the
-    // opener list holds no word that can also be a name.
     let opts = Options::default();
 
     for (text, subject) in [
@@ -553,9 +520,6 @@ fn test_a_given_name_that_reads_as_a_function_word_survives() {
     }
 }
 
-/// A trailing particle belongs to the clause after it, not to the name before
-/// it. Gluing it on would extend the mention past the person, and the mention's
-/// end offset is what bounds every relation rule's between-text.
 #[test]
 fn test_a_trailing_particle_is_not_folded_into_the_mention() {
     let aliases = std::collections::BTreeMap::new();
@@ -578,10 +542,6 @@ fn test_a_trailing_particle_is_not_folded_into_the_mention() {
     }
 }
 
-/// Issue #8. A title is capitalized and belongs to the surface form, so the
-/// capitalized run swallows it and the mention names the honorific as well as
-/// the person. The identity has to come out the same with the titles and
-/// without them, or every styled mention is its own graph node.
 #[test]
 fn test_a_title_is_not_part_of_the_identity() {
     let aliases = std::collections::BTreeMap::new();
@@ -611,16 +571,10 @@ fn test_a_title_is_not_part_of_the_identity() {
     ] {
         let mentions = extract_entities(text, &aliases);
         assert_eq!(mentions[0].normalized, expected, "from {text:?}");
-        // The title leaves the identity only. It is what the text says, so the
-        // surface form keeps it, and `aliases` is keyed on that form.
         assert_eq!(mentions[0].text, surface, "from {text:?}");
     }
 }
 
-/// The title in front of a bare surname is the only thing distinguishing the
-/// people who share it. Stripping it would make Miss Darcy her own father, and
-/// `extract_relations` then drops the pair as a self-relation, so the rule
-/// costs a correct candidate rather than repairing one.
 #[test]
 fn test_a_title_in_front_of_one_name_word_is_kept() {
     let aliases = std::collections::BTreeMap::new();
@@ -629,11 +583,7 @@ fn test_a_title_in_front_of_one_name_word_is_kept() {
         ("Miss Darcy spoke", "miss_darcy"),
         ("Mr. Darcy spoke", "mr_darcy"),
         ("Mrs. Charles spoke", "mrs_charles"),
-        // A particle is not a name word. Stripping here would leave the
-        // surname shared with every other de Bourgh.
         ("Lady de Bourgh spoke", "lady_de_bourgh"),
-        // A run that is only a title is left alone: a mention has to name
-        // something, and there is no name here to reduce it to.
         ("the Colonel spoke", "colonel"),
     ] {
         let mentions = extract_entities(text, &aliases);
@@ -641,8 +591,6 @@ fn test_a_title_in_front_of_one_name_word_is_kept() {
     }
 }
 
-/// "Right" and "Most" are titles only in front of another title. Alone they
-/// are ordinary adjectives, and a mention that opens with one is a name.
 #[test]
 fn test_a_style_qualifier_alone_is_not_a_title() {
     let aliases = std::collections::BTreeMap::new();
@@ -666,9 +614,6 @@ fn lexicon(pairs: &[(&str, &str)]) -> Options {
     }
 }
 
-/// Issue #9. A lowercase phrase is never a capitalized run, so the alias map
-/// could not reach the case it was documented for: a novel naming someone
-/// "Marcus" in one paragraph and "the detective" in the next.
 #[test]
 fn test_a_lowercase_alias_key_becomes_a_mention() {
     let opts = lexicon(&[("the detective", "marcus")]);
@@ -678,14 +623,9 @@ fn test_a_lowercase_alias_key_becomes_a_mention() {
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].subject, "marcus");
     assert_eq!(candidates[0].relation, "brother_of");
-    // The capitalized run is untouched: only a lowercase key is a lexicon key.
     assert_eq!(candidates[0].object, "ms_chen");
 }
 
-/// The match ignores case because "The detective" opening a sentence and "the
-/// detective" inside one are the same phrase. A key with any uppercase
-/// character stays the exact surface-form match it was, and both kinds coexist
-/// in one map.
 #[test]
 fn test_a_lexicon_key_matches_either_case_and_an_exact_key_still_does_not() {
     let opts = lexicon(&[("the detective", "marcus"), ("Ms Chen", "chen")]);
@@ -701,8 +641,6 @@ fn test_a_lexicon_key_matches_either_case_and_an_exact_key_still_does_not() {
     assert_eq!(found.object, "chen");
 }
 
-/// A lexicon mention is added, never substituted. A key overlapping a run would
-/// otherwise delete the run and everything the longer name distinguishes.
 #[test]
 fn test_a_lexicon_match_never_replaces_a_detected_mention() {
     let opts = lexicon(&[("detective", "marcus")]);
@@ -713,8 +651,6 @@ fn test_a_lexicon_match_never_replaces_a_detected_mention() {
     assert_eq!(candidates[0].subject, "detective_marcus");
 }
 
-/// Longest key first, so the caller can supply both halves of a phrase without
-/// the shorter one claiming the text the longer one names.
 #[test]
 fn test_the_longest_lexicon_key_claims_the_phrase() {
     let opts = lexicon(&[("the detective", "marcus"), ("detective", "someone_else")]);
@@ -725,7 +661,6 @@ fn test_the_longest_lexicon_key_claims_the_phrase() {
     assert_eq!(candidates[0].subject, "marcus");
 }
 
-/// The match is word-bounded, so a key cannot fire inside a longer word.
 #[test]
 fn test_a_lexicon_key_does_not_match_inside_a_word() {
     let opts = lexicon(&[("the detective", "marcus")]);
@@ -738,11 +673,6 @@ fn test_a_lexicon_key_does_not_match_inside_a_word() {
     );
 }
 
-/// A capitalized run is a mention already, so a key spanning one is dropped
-/// whole rather than cut down to the part that is free. The offsets a lexicon
-/// mention carries address the source text, which a match run over a lowercased
-/// copy would not: a lowercase form can differ in byte length from the
-/// character it came from.
 #[test]
 fn test_a_lexicon_mention_offsets_address_the_source_text() {
     let aliases = std::collections::BTreeMap::from([
@@ -769,9 +699,6 @@ fn test_a_lexicon_mention_offsets_address_the_source_text() {
     );
 }
 
-/// The third of issue #9's design questions: a lexicon mention is a referent a
-/// pronoun can take. Without it the backward walk finds the sentence-opening
-/// "The" and the pronoun names a function word.
 #[test]
 fn test_a_lexicon_mention_resolves_a_pronoun() {
     let aliases =
@@ -786,9 +713,6 @@ fn test_a_lexicon_mention_resolves_a_pronoun() {
     assert_eq!(pronoun.normalized, "marcus");
 }
 
-/// A capitalized run standing between the lexicon mention and the pronoun is
-/// nearer, so it keeps the pronoun. The lexicon adds a referent; it does not
-/// outrank one.
 #[test]
 fn test_the_nearest_mention_keeps_the_pronoun() {
     let aliases =
@@ -803,9 +727,6 @@ fn test_the_nearest_mention_keeps_the_pronoun() {
     assert_eq!(pronoun.normalized, "elena");
 }
 
-/// A key spanning a pronoun replaces it rather than doubling it. The caller
-/// named that referent outright, which beats resolving one, and two mentions at
-/// one set of offsets would pair with each other.
 #[test]
 fn test_a_lexicon_key_covering_a_pronoun_replaces_it() {
     let aliases =
@@ -823,8 +744,6 @@ fn test_a_lexicon_key_covering_a_pronoun_replaces_it() {
     );
 }
 
-/// The lexicon mention is the antecedent outright where the backward walk finds
-/// no capitalized word at all, which is the case that has no nearness to judge.
 #[test]
 fn test_a_lexicon_mention_is_the_antecedent_when_nothing_else_precedes() {
     let aliases =
@@ -859,8 +778,6 @@ fn a_rejection_suppresses_only_the_triple_it_names() {
 #[test]
 fn a_rejection_is_directional_and_exact() {
     let text = "Elena is Marco's sister.";
-    // The same pair the other way round, and the same pair under another
-    // relation, are different claims and must still be emitted.
     for wrong in [
         Rejection {
             subject: "marco".into(),
@@ -888,8 +805,6 @@ fn a_rejection_is_directional_and_exact() {
 
 #[test]
 fn a_rejection_keys_on_the_relation_the_caller_saw() {
-    // The candidate carries the ontology-mapped relation, so that is what a
-    // caller has to reject. Rejecting the pre-mapping name must not work.
     let text = "Elena is Marco's sister.";
     let with_ontology = || Options {
         ontology: [("sister_of".to_string(), "sibling".to_string())]
@@ -936,13 +851,11 @@ fn one_fact_stated_three_ways_yields_one_aggregate_with_three_spans() {
     assert_eq!(sisterhood.subject, "elena");
     assert_eq!(sisterhood.object, "marco");
     assert_eq!(sisterhood.spans.len(), 3);
-    // Two rules produced them, each named once however many spans it produced.
     assert_eq!(
         sisterhood.rules,
         vec!["possessive-sister-pattern", "of-genitive-sister-pattern"]
     );
 
-    // Every span addresses the source text and they are in document order.
     for pair in sisterhood.spans.windows(2) {
         assert!(pair[0][0] <= pair[1][0]);
     }
@@ -950,7 +863,6 @@ fn one_fact_stated_three_ways_yields_one_aggregate_with_three_spans() {
         assert!(text.get(span[0]..span[1]).is_some());
     }
 
-    // The per-sentence output is unchanged: one candidate for the fact, one span.
     let candidates = extract_candidate_triples(text, &opts).expect("extraction failed");
     let one = candidates
         .iter()
@@ -974,9 +886,6 @@ fn repetition_does_not_raise_an_aggregate_confidence() {
 
 #[test]
 fn aggregates_are_ordered_by_where_the_story_states_them() {
-    // Two relations over the same pair, the second contradicting the first.
-    // Ordering by first span is what lets a caller say which one the story
-    // ends on; the alphabetical order of the per-sentence output cannot.
     let text = "Elena is Marco's enemy. Dev works at the Archive. Elena is Marco's ally.";
     let opts = Options::default();
 
@@ -984,8 +893,6 @@ fn aggregates_are_ordered_by_where_the_story_states_them() {
     let order: Vec<&str> = aggregates.iter().map(|a| a.relation.as_str()).collect();
     assert_eq!(order, vec!["enemy_of", "works_at", "ally_of"]);
 
-    // The per-sentence output sorts the same facts by triple, subject first,
-    // which is the documented behaviour and must not have moved.
     let candidates = extract_candidate_triples(text, &opts).expect("extraction failed");
     let alphabetical: Vec<(&str, &str)> = candidates
         .iter()
@@ -1024,8 +931,6 @@ fn a_denial_is_recorded_as_the_opposite_claim_not_dropped() {
         assert_eq!(aggregates[0].polarity, Polarity::Denied, "for {text:?}");
         assert_eq!(aggregates[0].relation, "sister_of");
 
-        // The per-sentence output has nowhere to say "denied", so it says
-        // nothing — exactly as before denials were representable.
         assert!(extract_candidate_triples(text, &opts).unwrap().is_empty());
     }
 }
@@ -1034,8 +939,6 @@ fn a_denial_is_recorded_as_the_opposite_claim_not_dropped() {
 fn a_conditional_denial_settles_nothing_and_is_not_a_denial() {
     let opts = Options::default();
 
-    // A suspender outranks a negator. Reading these as denials is how a
-    // contradiction check invents a conflict the text never states.
     for text in [
         "If Elena is not Marco's sister, nothing follows.",
         "Elena might not be Marco's sister.",
@@ -1061,7 +964,6 @@ fn a_passage_asserting_and_denying_one_fact_is_flagged_with_both_spans() {
     assert_eq!(conflict.kind, ConflictKind::Denial);
     assert_eq!(conflict.left.polarity, Polarity::Asserted);
     assert_eq!(conflict.right.polarity, Polarity::Denied);
-    // Left is the claim the passage makes first, and both sides carry evidence.
     assert!(conflict.left.spans[0][0] < conflict.right.spans[0][0]);
     for aggregate in [&conflict.left, &conflict.right] {
         let span = aggregate.spans[0];
@@ -1073,8 +975,6 @@ fn a_passage_asserting_and_denying_one_fact_is_flagged_with_both_spans() {
 fn two_compatible_facts_about_one_pair_are_not_a_conflict() {
     let opts = Options::default();
 
-    // Compatible, and a stance that changes over the story is a character arc
-    // rather than a continuity error: neither is reported.
     for text in [
         "Elena is Marco's sister. Elena is Marco's student.",
         "Elena is Marco's enemy. Later, Elena is Marco's ally.",
@@ -1096,22 +996,16 @@ fn one_person_cannot_have_two_mothers() {
     assert_eq!(conflicts[0].left.subject, "elena");
     assert_eq!(conflicts[0].right.subject, "sofia");
 
-    // The constraint binds the object, not the subject: one mother of two
-    // children is ordinary.
     let siblings =
         find_conflicts("Elena is Dev's mother. Elena is Marco's mother.", &opts).unwrap();
     assert!(siblings.is_empty());
 
-    // And it is per relation: siblings are not cardinality-constrained.
     let many = find_conflicts("Elena is Dev's sister. Sofia is Dev's sister.", &opts).unwrap();
     assert!(many.is_empty());
 }
 
 #[test]
 fn a_pronoun_opening_a_sentence_can_take_the_previous_sentence_referent() {
-    // "Elena" carries no title, so the only thing that can say she is a woman
-    // is the document itself: the middle sentence names her and one subject
-    // pronoun, which settles it, and the last sentence can then use it.
     let text = "The Archive hired Elena. \
                 Elena said she would start at the Archive. \
                 She works at it.";
@@ -1126,9 +1020,6 @@ fn a_pronoun_opening_a_sentence_can_take_the_previous_sentence_referent() {
 
 #[test]
 fn two_pronouns_in_one_sentence_do_not_take_the_same_referent() {
-    // "She runs it" cannot mean Elena runs Elena. With no agreement check,
-    // consuming each carried referent once is the only thing keeping "it" off
-    // the person "she" just took.
     let aggregates = extract_aggregates(
         "Mrs. Bennet joined the Archive. She works at it.",
         &Options::default(),
@@ -1152,14 +1043,11 @@ fn a_typographic_apostrophe_separates_a_mention_as_a_straight_one_does() {
 
     assert_eq!(straight.len(), 1);
     assert_eq!(straight[0].object, "blanche");
-    // The curly form must at least not fold the clitic into the name.
     assert!(curly.iter().all(|c| !c.object.contains('\u{2019}')));
 }
 
 #[test]
 fn a_cross_sentence_pronoun_agrees_in_gender() {
-    // Nearest-first would take Mr. Darcy, who is named first. The document
-    // says he is male and that "she" is therefore not him.
     let text = "Mr. Darcy watched Mrs. Bennet. She works at the Archive.";
     let candidates =
         extract_candidate_triples(text, &Options::default()).expect("extraction failed");
@@ -1171,8 +1059,6 @@ fn a_cross_sentence_pronoun_agrees_in_gender() {
 
 #[test]
 fn a_personal_pronoun_does_not_take_a_thing_and_it_does_not_take_a_person() {
-    // "the Archive" is introduced with a determiner, so it is a thing: "he"
-    // cannot be it and "it" cannot be Mr. Darcy.
     let text = "Mr. Darcy entered the Archive. He works at it.";
     let candidates =
         extract_candidate_triples(text, &Options::default()).expect("extraction failed");
@@ -1181,7 +1067,6 @@ fn a_personal_pronoun_does_not_take_a_thing_and_it_does_not_take_a_person() {
     assert_eq!(candidates[0].subject, "mr_darcy");
     assert_eq!(candidates[0].object, "archive");
 
-    // Neither pronoun has anything left to take, so nothing is claimed.
     let mismatched = "Mr. Darcy entered the Archive. She works at it.";
     let none = extract_candidate_triples(mismatched, &Options::default()).unwrap();
     assert!(
@@ -1193,11 +1078,6 @@ fn a_personal_pronoun_does_not_take_a_thing_and_it_does_not_take_a_person() {
 
 #[test]
 fn an_unestablished_capital_is_not_a_referent() {
-    // "Behind" is capitalized only because the sentence starts there, and the
-    // opener list is closed and does not hold it. It is not a name, so it is
-    // not something a pronoun can mean.
-    // A capitalized run swallows the words after it, so the opener has to be
-    // followed by a lowercase word to stand alone as a mention.
     let text = "Penned in haste, the letter reached Mr. Darcy. He works at the Archive.";
     let candidates =
         extract_candidate_triples(text, &Options::default()).expect("extraction failed");
@@ -1214,8 +1094,6 @@ fn an_unestablished_capital_is_not_a_referent() {
 
 #[test]
 fn a_plural_pronoun_never_links_across_a_sentence() {
-    // "They" names a group assembled over several sentences, which a carry
-    // holding one referent at a time cannot represent.
     let text = "Mr. Darcy entered the Archive. They work at it.";
     let candidates =
         extract_candidate_triples(text, &Options::default()).expect("extraction failed");
@@ -1252,7 +1130,6 @@ fn a_relation_is_not_read_across_a_quotation_mark() {
         let found = extract_aggregates(text, &Options::default()).expect("extraction failed");
         assert!(found.is_empty(), "{text}: {found:?}");
     }
-    // A statement made whole inside one quotation is still the speaker's claim.
     let spoken = extract_aggregates(
         "\"Elena is Marco's sister,\" Dev said.",
         &Options::default(),
@@ -1332,7 +1209,6 @@ fn a_narrator_context_resolves_the_first_person_outside_speech_only() {
         (&*found[0].subject, &*found[0].relation, &*found[0].object),
         ("wren", "lives_with", "cass")
     );
-    // Without a narrator the first person is never a mention, as before.
     assert!(extract_aggregates("I live with Cass.", &opts)
         .expect("failed")
         .is_empty());
@@ -1352,7 +1228,6 @@ fn a_conditional_suspends_its_own_clause_in_either_polarity() {
         let aggregates = extract_aggregates(text, &opts).unwrap();
         assert!(aggregates.is_empty(), "{text:?} yielded {aggregates:?}");
     }
-    // The suspender governs its clause, not one past a semicolon.
     let candidates =
         extract_candidate_triples("Dev might stay; Elena is Marco's sister.", &opts).unwrap();
     assert_eq!(candidates.len(), 1, "{candidates:?}");
@@ -1384,7 +1259,6 @@ fn the_one_subject_constraint_follows_the_rule_not_the_ontology_label() {
         cardinality(sisters, &ontology(&[("sister_of", "mother_of")])),
         0
     );
-    // Merged from a constrained and an unconstrained rule: unconstrained.
     let merged = "Ann is Zoe's mother. Bea is Zoe's sister. Ann is Zoe's sister.";
     let opts = ontology(&[("mother_of", "kin"), ("sister_of", "kin")]);
     assert_eq!(cardinality(merged, &opts), 0);
@@ -1450,19 +1324,13 @@ fn a_tagged_speaker_speaks_to_the_name_they_address() {
         speaks("\"Well, Emma,\" Knightley said. \"I am going.\"\n\"Go,\" said Emma.\n\"I will,\" Knightley said."),
         pair("knightley", "emma")
     );
-    // One paragraph is one turn: the address in its second sentence counts.
     assert_eq!(
         speaks("\"I am tired,\" said Nora. \"Are you coming, Marco?\"\n\"Yes,\" said Marco.\n\"Good,\" said Nora."),
         pair("nora", "marco")
     );
-    // A name the speech is about, not addressed to.
     assert!(speaks("\"I saw Marco at the dock,\" said Nora.").is_empty());
-    // Two tagged speakers in one paragraph: the listener is unknown.
     assert!(speaks("\"Marco!\" said Nora, and Elena said, \"Hush, Dev.\"").is_empty());
-    // A listener needs evidence of being a person: a speaker tag of their
-    // own, or a title or pronoun elsewhere.
     assert!(speaks("\"Come, Lizzy,\" said Nora.\n\"Go,\" said Nora.").is_empty());
-    // A new paragraph is a new turn.
     assert!(speaks("\"Go,\" said Nora.\n\"Marco, wait.\"").is_empty());
 }
 
@@ -1492,10 +1360,8 @@ fn a_two_person_conversation_carries_its_speakers_across_untagged_turns() {
             .collect::<Vec<_>>()
     };
     let pair = |s: &str, o: &str| vec![(s.to_string(), o.to_string())];
-    // Each is tagged twice elsewhere, which is what makes them voices.
     let voices = "\nThe sun set.\nIt was late.\n\"Go,\" said Nora.\n\"No,\" said Marco.\n\"Go,\" said Nora.\n\"No,\" said Marco.";
 
-    // The untagged third turn is Nora's again, said to Marco.
     let text =
         format!("\"Are you coming?\" asked Nora.\n\"No,\" said Marco.\n\"Why not?\"{voices}");
     let found = speaks(&text);
@@ -1508,8 +1374,6 @@ fn a_two_person_conversation_carries_its_speakers_across_untagged_turns() {
         pair("marco", "nora")
     );
 
-    // An address names who answers, but each side needs a tag of its own
-    // before untagged turns are given to it.
     let text = format!("\"Marco, are you coming?\" asked Nora.\n\"I am tired.\"{voices}");
     let found = speaks(&text);
     assert!(
@@ -1529,7 +1393,6 @@ fn a_two_person_conversation_carries_its_speakers_across_untagged_turns() {
         pair("nora", "marco")
     );
 
-    // Speech left open at a paragraph's end is the same speaker's next paragraph.
     let text = format!(
         "\"I went to the dock,\" said Nora, \"and then I waited.\n\"Marco, I came home.\"{voices}"
     );
@@ -1539,7 +1402,6 @@ fn a_two_person_conversation_carries_its_speakers_across_untagged_turns() {
         pair("nora", "marco")
     );
 
-    // With a third voice in the conversation, an untagged turn is no one's.
     let text = format!("\"Are you coming?\" asked Nora.\n\"No,\" said Marco.\n\"Nor I,\" said Elena.\n\"Why not?\"\n\"Go,\" said Elena.{voices}");
     let found = speaks(&text);
     assert!(
@@ -1550,8 +1412,6 @@ fn a_two_person_conversation_carries_its_speakers_across_untagged_turns() {
 
 #[test]
 fn a_name_running_past_its_closing_quote_does_not_panic() {
-    // Found by the fuzz target: a mention starting inside a quote and ending
-    // past its closing mark.
     let bytes: &[u8] = b"E.E\x95\x02\nAA0\xff!,A!\x05\"A}E\xc2\xbb\xb3AA,AF\xfe\xff(,IFX(BFF(BS'\x00\x00\x00\x00\xf6\xc0\xbb.";
     let text = String::from_utf8_lossy(bytes);
     let opts = Options::default();

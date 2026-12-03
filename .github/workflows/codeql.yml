@@ -21,7 +21,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both extractors scan from source; Rust supports build-mode: none only.
         language: [ 'actions', 'rust' ]
 
     steps:

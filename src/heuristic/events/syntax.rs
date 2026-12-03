@@ -168,7 +168,7 @@ pub(super) fn determiner(token: Token<'_>) -> bool {
 
 pub(super) fn adverb(token: Token<'_>) -> bool {
     token.in_set(&[
-        "still", "also", "just", "quite", "often", "always", "already", "perhaps", "even",
+        "still", "also", "just", "quite", "often", "always", "already", "perhaps", "even", "later",
     ]) || token.entity.is_none() && (token.suffix("ly") || epistemic(token.word))
 }
 

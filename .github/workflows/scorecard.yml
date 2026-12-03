@@ -1,4 +1,3 @@
-# OpenSSF Scorecard: grades supply-chain security posture and publishes results (enabling the badge).
 name: Scorecard
 
 on:

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    DocumentAnalysis, NarrativeGraphError, Proposition, PropositionKind, PropositionLink,
-    PropositionLinkKind, Result, SemanticRole,
+    DialogueResponse, DocumentAnalysis, NarrativeGraphError, Proposition, PropositionKind,
+    PropositionLink, PropositionLinkKind, Result, SemanticRole,
 };
 
 /// A revision of one caller-owned passage in the original document.
@@ -26,7 +26,6 @@ pub struct EvidenceAnchor {
     pub local: Option<[usize; 2]>,
 }
 
-/// How the source supports a relation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -36,7 +35,6 @@ pub enum RelationEvidence {
     ComparisonOfCalendarAnchors,
 }
 
-/// A proposition with independent ownership of each piece of evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct OwnedProposition<'a> {
@@ -45,12 +43,12 @@ pub struct OwnedProposition<'a> {
     pub clause: EvidenceAnchor,
     /// Anchors correspond to the proposition's argument order.
     pub arguments: Vec<EvidenceAnchor>,
+    pub qualifiers: Vec<EvidenceAnchor>,
     pub utterance: Option<EvidenceAnchor>,
     /// Comparison key for the stated content, independent of occurrence and stance.
     pub content_key: Option<String>,
 }
 
-/// A relation with ownership for each endpoint and the supporting cue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct OwnedPropositionLink<'a> {
@@ -59,6 +57,17 @@ pub struct OwnedPropositionLink<'a> {
     pub to: EvidenceAnchor,
     pub cue: EvidenceAnchor,
     pub evidence: RelationEvidence,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct OwnedDialogueResponse<'a> {
+    pub response: &'a DialogueResponse,
+    pub utterance: EvidenceAnchor,
+    pub antecedent: EvidenceAnchor,
+    pub cue: EvidenceAnchor,
+    pub argument: Option<EvidenceAnchor>,
+    pub replacement: Option<EvidenceAnchor>,
 }
 
 /// An earlier, independently asserted state that matches a transition's named prior state.
@@ -70,7 +79,6 @@ pub struct EarlierStateMatch {
     pub ordering_cue: EvidenceAnchor,
 }
 
-/// Counts of known coverage gaps in the extracted representation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct EvidenceCoverage {
@@ -78,8 +86,11 @@ pub struct EvidenceCoverage {
     pub unowned_predicates: usize,
     pub unowned_clauses: usize,
     pub unowned_arguments: usize,
+    pub unowned_qualifiers: usize,
     pub unowned_utterances: usize,
     pub unowned_link_anchors: usize,
+    pub unowned_response_anchors: usize,
+    pub cross_passage_responses: usize,
     pub unresolved_participants: usize,
     pub unattributed_quoted_propositions: usize,
 }
@@ -91,6 +102,7 @@ pub struct PropositionEvidence<'a> {
     pub passages: &'a [SourcePassage],
     pub propositions: Vec<OwnedProposition<'a>>,
     pub relations: Vec<OwnedPropositionLink<'a>>,
+    pub responses: Vec<OwnedDialogueResponse<'a>>,
     pub coverage: EvidenceCoverage,
     pub earlier_state_matches: Vec<EarlierStateMatch>,
 }
@@ -152,6 +164,12 @@ impl DocumentAnalysis {
                 .map(|arg| locate(arg.span))
                 .collect::<Result<Vec<_>>>()?;
             let utterance = proposition.utterance.map(locate).transpose()?;
+            let qualifiers = proposition
+                .qualifiers
+                .iter()
+                .map(|q| locate(q.cue))
+                .collect::<Result<Vec<_>>>()?;
+            coverage.unowned_qualifiers += qualifiers.iter().filter(|a| a.owner.is_none()).count();
             coverage.unowned_predicates += usize::from(predicate.owner.is_none());
             coverage.unowned_clauses += usize::from(clause.owner.is_none());
             coverage.unowned_arguments += arguments.iter().filter(|a| a.owner.is_none()).count();
@@ -180,6 +198,7 @@ impl DocumentAnalysis {
                 predicate,
                 clause,
                 arguments,
+                qualifiers,
                 utterance,
                 content_key: proposition.canonical_key(text),
             });
@@ -244,14 +263,92 @@ impl DocumentAnalysis {
                 evidence,
             });
         }
+        let mut responses = Vec::with_capacity(self.dialogue.responses.len());
+        for response in &self.dialogue.responses {
+            let utterance = locate(response.utterance)?;
+            let line = self
+                .dialogue
+                .lines
+                .binary_search_by_key(&utterance.span, |l| l.span)
+                .map(|i| &self.dialogue.lines[i])
+                .map_err(|_| NarrativeGraphError::InvalidEvidenceSpan(utterance.span))?;
+            let spoken = |span| {
+                if line
+                    .spoken_spans
+                    .iter()
+                    .any(|piece| contains(utterance.span, *piece) && contains(*piece, span))
+                {
+                    locate(span)
+                } else {
+                    Err(NarrativeGraphError::InvalidEvidenceSpan(span))
+                }
+            };
+            let antecedent = locate(response.antecedent)?;
+            if !predicates
+                .get(&antecedent.span)
+                .and_then(|p| p.utterance)
+                .is_some_and(|piece| {
+                    contains(piece, antecedent.span) && piece[1] <= utterance.span[0]
+                })
+            {
+                return Err(NarrativeGraphError::InvalidEvidenceSpan(antecedent.span));
+            }
+            let cue = spoken(response.cue)?;
+            let argument = response
+                .argument
+                .as_ref()
+                .map(|a| spoken(a.span))
+                .transpose()?;
+            let replacement = response
+                .replacement
+                .map(|span| {
+                    if !predicates
+                        .get(&span)
+                        .and_then(|p| p.utterance)
+                        .is_some_and(|piece| {
+                            line.spoken_spans.contains(&piece) && contains(piece, span)
+                        })
+                    {
+                        return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
+                    }
+                    spoken(span)
+                })
+                .transpose()?;
+            coverage.unowned_response_anchors += [
+                Some(utterance),
+                Some(antecedent),
+                Some(cue),
+                argument,
+                replacement,
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|a| a.owner.is_none())
+            .count();
+            coverage.cross_passage_responses +=
+                usize::from(matches!((antecedent.owner, cue.owner), (Some(a), Some(b)) if a != b));
+            responses.push(OwnedDialogueResponse {
+                response,
+                utterance,
+                antecedent,
+                cue,
+                argument,
+                replacement,
+            });
+        }
         Ok(PropositionEvidence {
             passages,
             propositions,
             relations,
+            responses,
             coverage,
             earlier_state_matches,
         })
     }
+}
+
+fn contains(outer: [usize; 2], inner: [usize; 2]) -> bool {
+    outer[0] <= inner[0] && inner[1] <= outer[1]
 }
 
 fn valid(text: &str, [start, end]: [usize; 2]) -> bool {

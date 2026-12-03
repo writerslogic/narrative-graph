@@ -1,24 +1,3 @@
-//! Chinese prose, read without the English detector.
-//!
-//! IMPORTANT: none of the three assumptions `pack.rs` names hold here. Han
-//! script has no capitals, so capitalization cannot find a name; words are not
-//! separated by spaces, so no rule can ask for a word boundary; and a sentence
-//! ends at `。．！？` with nothing after them to inspect. This reader therefore
-//! shares no detector with the English pipeline, only its output type, and the
-//! caller's scoring, rejections and ontology apply to both alike.
-//!
-//! A mention is one of two things:
-//!
-//! - A key of `Options::aliases`, matched as a literal run of characters. The
-//!   caller has asserted the run names someone, which is the only way a bare
-//!   given name (黛玉) can be told from ordinary words without a segmenter.
-//! - A surname directly followed by a title: 王夫人, 林姑娘, 邢氏, 賈母. The
-//!   title is what makes the surname a name rather than the word it also is.
-//!
-//! Hard-wrapped text breaks lines mid-word, so line breaks inside a paragraph
-//! are dropped before anything is matched. Traditional and simplified forms
-//! are both listed wherever they differ.
-
 use super::cooccurrence::base;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use super::DocumentEvidence;
@@ -28,12 +7,8 @@ use crate::types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Widest gap, in characters, any rule reads across. A Han character is
-/// roughly a word, so this is a short clause.
 const MAX_GAP: usize = 12;
 
-/// Speech has no fixed base in `cooccurrence::base`; the dialogue resolver
-/// uses the same value for a tagged speaker.
 const SPEECH: f32 = 0.70;
 
 const SURNAMES: &[&str] = &[
@@ -49,8 +24,6 @@ const SURNAMES: &[&str] = &[
     "赖", "龔", "龚", "文", "邢", "尤", "甄", "鳳", "凤", "柳", "祝", "嚴", "严", "魯", "鲁",
 ];
 
-/// Titles that make the surname before them a name. Longest first, so 老太太
-/// is read whole rather than as 老 followed by 太太.
 const TITLES: &[&str] = &[
     "老太太",
     "老太爺",
@@ -78,7 +51,6 @@ const TITLES: &[&str] = &[
     "母",
 ];
 
-/// Kinship and role nouns: `A的K B` and `B是A的K` both state that B is A's K.
 const KIN: &[(&str, &str)] = &[
     ("外祖母", "grandmother_of"),
     ("外祖父", "grandfather_of"),
@@ -173,14 +145,10 @@ const KIN: &[(&str, &str)] = &[
     ("学生", "student_of"),
 ];
 
-/// Links between possessor and kin noun: 的 in the vernacular, 之 in the
-/// classical register.
 const GENITIVES: &[&str] = &["的", "之"];
 
-/// What may stand between a kin noun and the name it introduces.
 const APPOSITIVE_FILLERS: &[&str] = &["", "名叫", "叫做", "名", "叫"];
 
-/// Copulas of `B是A的K`, and their denials.
 const COPULAS: &[&str] = &["乃是", "便是", "就是", "即是", "是", "乃", "即", "係", "系"];
 const DENIED_COPULAS: &[&str] = &["並不是", "并不是", "不是", "並非", "并非", "非"];
 
@@ -197,36 +165,28 @@ const MARRY: &[&str] = &[
     "嫁",
 ];
 
-/// Adverbs that may open the text between two mentions without changing what
-/// the verb after them says.
 const ADVERBS: &[&str] = &[
     "已經", "已经", "早已", "已", "便", "就", "又", "遂", "也", "忙",
 ];
 
 const NEGATORS: &[&str] = &["沒有", "没有", "不曾", "未曾", "未", "沒", "没"];
 
-/// The preposition of `A對B說`: whom the speech is aimed at.
 const TOWARD: &[&str] = &["對着", "对着", "對著", "對", "对", "向", "和", "跟"];
 
-/// Speech verbs, longest first. A name directly before one, outside speech,
-/// is the speaker.
 const SPEECH_VERBS: &[&str] = &[
     "笑道", "說道", "说道", "嘆道", "叹道", "喝道", "罵道", "骂道", "問道", "问道", "回道", "笑說",
     "笑说", "告訴", "告诉", "說", "说", "道", "問", "问", "講", "讲", "叫", "喊",
 ];
 
-/// Verbs that address the person after them directly: `A問B`.
 const ADDRESSING_VERBS: &[&str] = &["告訴", "告诉", "問", "问"];
 
-/// Conditionals hold the claim open; nothing in their sentence is asserted.
 const CONDITIONALS: &[&str] = &["如果", "假如", "倘若", "倘或", "若是", "如若"];
 
 const OPENERS: &[char] = &['“', '「', '『', '‘'];
 const CLOSERS: &[char] = &['”', '」', '』', '’'];
 const TERMINATORS: &[char] = &['。', '．', '！', '？', '!', '?', '…'];
 
-/// One paragraph with line breaks and indentation removed, each character
-/// keeping its byte range in the source.
+// Keep original UTF-8 byte ranges when dropping indentation and line breaks.
 #[derive(Default)]
 struct Paragraph {
     chars: Vec<char>,
@@ -246,7 +206,6 @@ struct Mention {
     quoted: bool,
 }
 
-/// Every relation the text states, with spans absolute in `text`.
 pub(super) fn read(
     text: &str,
     opts: &Options,
@@ -284,8 +243,6 @@ pub(super) fn read(
         } else {
             &[]
         };
-        // Mentions are sorted and sentences come in order, so one cursor
-        // walks both.
         let mut next = 0;
         for (from, to) in sentences(&para.chars) {
             while next < mentions.len() && mentions[next].start < from {
@@ -384,7 +341,6 @@ struct Found {
     rule: &'static str,
     base: f32,
     stance: Stance,
-    /// The relation's subject is the later mention.
     swapped: bool,
 }
 
@@ -402,7 +358,6 @@ impl Sentence<'_> {
             .or_else(|| marriage(between))
     }
 
-    /// `A的K B`: B is A's K.
     fn appositive(&self, between: &[char]) -> Option<Found> {
         let rest = strip_any(between, GENITIVES)?;
         let (kin, relation) = longest_prefix(rest, KIN)?;
@@ -419,7 +374,6 @@ impl Sentence<'_> {
             })
     }
 
-    /// `B是A的K`: B is A's K, read after the second mention.
     fn copula(&self, b: &Mention, between: &[char]) -> Option<Found> {
         let (stance, rest) = if let Some(rest) = strip_any(between, DENIED_COPULAS) {
             (Stance::Denied, rest)
@@ -432,7 +386,7 @@ impl Sentence<'_> {
         let after = &self.chars[b.end..self.end];
         let after = strip_any(after, GENITIVES)?;
         let (kin, relation) = longest_prefix(after, KIN)?;
-        // `B是A的妹妹的丈夫` names someone else's kin.
+        // A second possessive makes the kinship indirect.
         if after
             .get(kin)
             .is_some_and(|c| GENITIVES.iter().any(|g| equals(&[*c], g)))
@@ -448,8 +402,6 @@ impl Sentence<'_> {
         })
     }
 
-    /// `A對B說`, `A問B`: A speaks to B. Asked or conditional, the speech still
-    /// happened, so neither holds this one open.
     fn speech(&self, b: &Mention, between: &[char]) -> Option<Found> {
         let rest = skip_adverbs(between);
         let addressed = if let Some(rest) = strip_any(rest, TOWARD) {
@@ -469,7 +421,6 @@ impl Sentence<'_> {
     }
 }
 
-/// `A娶了B`, `A嫁給B`: A and B married.
 fn marriage(between: &[char]) -> Option<Found> {
     let rest = skip_adverbs(between);
     let (stance, rest) = match strip_any(rest, NEGATORS) {
@@ -485,8 +436,6 @@ fn marriage(between: &[char]) -> Option<Found> {
     })
 }
 
-/// A speech tag whose quotation opens on a name and a pause:
-/// `賈母笑道：“鳳丫頭，……”` is the grandmother speaking to 鳳丫頭.
 fn vocatives<'m>(
     chars: &[char],
     quoted: &[bool],
@@ -593,8 +542,6 @@ fn dialogue_line(
         listener: listener.map(|m| m.name.clone()),
         span,
         spoken_spans: vec![span],
-        // Both sources of a speaker here are tags ending at `end`: "A对B说"
-        // and a mention just before a speech verb.
         tag_span: speaker.map(|m| para.span(m.start, end)),
     })
 }
@@ -626,9 +573,6 @@ fn candidate(
     }
 }
 
-/// Paragraphs: a blank line ends one, and so does a line indented as the
-/// start of the next where the text indents its paragraphs. Without either
-/// convention every line is a paragraph.
 fn paragraphs(text: &str) -> Vec<Paragraph> {
     let indents = text
         .lines()
@@ -660,15 +604,6 @@ fn paragraphs(text: &str) -> Vec<Paragraph> {
     out
 }
 
-/// Whether each character is inside a quotation, its marks included. Nested
-/// quotations count once; an unclosed one runs to the end of the paragraph.
-///
-/// This edition closes many curly quotations with a straight mark
-/// (“你作什么來的？"), and pairs straight marks inline ("是"字), so a straight
-/// mark closes whatever is open and otherwise opens. The exception is a
-/// paragraph whose first mark closes speech: a quotation carried over from the
-/// paragraph before (了不成？"寶玉和襲人嗤的一笑). Everything before that mark is
-/// speech, and the mark opens nothing.
 fn quotations(chars: &[char]) -> (Vec<bool>, Vec<[usize; 2]>) {
     let mut quoted = vec![false; chars.len()];
     let mut ranges = Vec::new();
@@ -712,7 +647,6 @@ fn quotations(chars: &[char]) -> (Vec<bool>, Vec<[usize; 2]>) {
     (quoted, ranges)
 }
 
-/// Whether the text before a mark ends a sentence, spaces aside.
 fn after_terminator(before: &[char]) -> bool {
     before
         .iter()
@@ -721,8 +655,6 @@ fn after_terminator(before: &[char]) -> bool {
         .is_some_and(|c| TERMINATORS.contains(c))
 }
 
-/// Sentence ranges `[from, to)`, each ending after its terminators and any
-/// closing marks that follow them.
 fn sentences(chars: &[char]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -782,8 +714,6 @@ fn mentions(
             }
         }
     }
-    // Most characters open no surname; testing the first one alone skips the
-    // list for them.
     let firsts: BTreeSet<char> = surnames.iter().filter_map(|s| s.first().copied()).collect();
     for start in 0..chars.len() {
         if !firsts.contains(&chars[start]) {
@@ -825,7 +755,6 @@ fn strip<'c>(chars: &'c [char], word: &str) -> Option<&'c [char]> {
     (chars.len() >= n && equals(&chars[..n], word)).then(|| &chars[n..])
 }
 
-/// The rest after the longest of `words` that opens `chars`.
 fn strip_any<'c>(chars: &'c [char], words: &[&str]) -> Option<&'c [char]> {
     words
         .iter()
@@ -840,7 +769,6 @@ fn skip_adverbs(mut chars: &[char]) -> &[char] {
     chars
 }
 
-/// The length and relation of the longest kin noun opening `chars`.
 fn longest_prefix(chars: &[char], table: &[(&str, &'static str)]) -> Option<(usize, &'static str)> {
     table
         .iter()

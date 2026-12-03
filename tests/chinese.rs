@@ -72,8 +72,6 @@ fn a_classical_genitive_names_a_wife_across_a_hard_wrap() {
     let text = "\u{3000}\u{3000}當下茶果已撤，賈母命兩個老嬤嬤帶了黛玉去見兩個母舅．時賈赦之妻\n邢氏忙亦起身，笑回道：“我帶了外甥女過去，倒也便宜。”";
     let found = extract(text, &[("賈赦", "jia_she")]);
     assert_eq!(triples(&found), vec![("邢氏", "wife_of", "jia_she")]);
-    // The span runs from the husband's name to the end of the wife's, across
-    // the line break the edition wraps on.
     let [start, end] = found[0].span;
     assert_eq!(&text[start..end], "賈赦之妻\n邢氏");
 }
@@ -139,7 +137,6 @@ fn speech_aimed_at_someone_is_speaks_to() {
         vec![("baoyu", "speaks_to", "xiren")]
     );
 
-    // 王夫人 is found by her title, with no cast entry.
     let toward = "賈母向王夫人道：“讓他們小妯娌伏侍，你在那里\n坐了，好說話儿。”";
     assert_eq!(
         triples(&extract(toward, &[("賈母", "grandmother_jia")])),
@@ -166,9 +163,6 @@ fn english_options_find_nothing_in_chinese_text() {
 
 #[test]
 fn a_straight_mark_closes_a_curly_quotation() {
-    // Two quotations in this paragraph close on `"`. Read as still open, they
-    // would put 黛玉's later tag inside speech, and the vocative would have no
-    // speaker.
     let text = "\u{3000}\u{3000}倒是\n襲人听見帘子響，從屋里出來一看，見是黛玉，便讓道：“姑娘屋里坐罷。”黛\n玉笑著道：“寶二爺在家么？\"襲人不知底里，剛要答言，只見紫鵑在黛玉身后\n和他努嘴儿，指著黛玉，又搖搖手儿．襲人不解何意，也不敢言語．\n听著黛玉說道：“寶玉，你為什么病了？\"寶玉";
     let cast = [
         ("寶玉", "baoyu"),
@@ -183,8 +177,6 @@ fn a_straight_mark_closes_a_curly_quotation() {
 
 #[test]
 fn a_quotation_carried_into_a_paragraph_ends_at_its_first_mark() {
-    // The paragraph opens inside speech begun in the one before; its first
-    // mark closes it. Read as an opener, every later tag would sit in speech.
     let text = "\u{3000}\u{3000}了不成？\"寶玉和襲人嗤的一笑．寶玉道：“你何苦來替他招罵名儿．”襲人笑道：“林姑娘，你不知道我的心事。”";
     let cast = [("寶玉", "baoyu"), ("襲人", "xiren")];
     let found = extract(text, &cast);

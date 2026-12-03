@@ -252,3 +252,52 @@ fn rejects_invalid_multibyte_tokens_and_cyclic_dependencies() {
         Err(NarrativeGraphError::InvalidSyntax(0))
     ));
 }
+
+#[test]
+fn an_unidentified_speakers_causal_claim_keeps_its_passage_and_scope() {
+    let text = "“The road flooded because the dam broke,” someone said.";
+    use narrative_graph::heuristic::{analyze_document_with_hypotheses, QuoteMerging, Resolution};
+    let (document, trace) = analyze_document_with_hypotheses(
+        text,
+        &Options::default(),
+        Resolution::Tracker,
+        QuoteMerging::Reconstructed,
+    )
+    .unwrap();
+    assert_eq!(
+        trace.quotes[0].reporting_subject,
+        Some(span(text, "someone"))
+    );
+    let line = &document.dialogue.lines[0];
+    assert!(line.speaker.is_none());
+    assert_eq!(
+        line.spoken_spans,
+        [span(text, "“The road flooded because the dam broke,”")]
+    );
+    let passages = [SourcePassage {
+        id: "road".into(),
+        revision: 1,
+        span: [0, text.len()],
+    }];
+    let evidence = document.proposition_evidence(text, &passages).unwrap();
+    assert_eq!(evidence.coverage.unattributed_quoted_propositions, 2);
+    let link = evidence
+        .relations
+        .iter()
+        .find(|r| r.link.kind == PropositionLinkKind::Cause)
+        .unwrap();
+    assert_eq!(link.from.span, span(text, "broke"));
+    assert_eq!(link.to.span, span(text, "flooded"));
+    assert_eq!(link.cue.span, span(text, "because"));
+    assert_eq!(link.cue.owner, Some(0));
+    for predicate in [link.from.span, link.to.span] {
+        let p = evidence
+            .propositions
+            .iter()
+            .find(|p| p.predicate.span == predicate)
+            .unwrap();
+        assert_eq!(p.proposition.factuality, Factuality::Reported);
+        assert!(p.proposition.speaker.is_none());
+        assert_eq!(p.utterance.as_ref().unwrap().owner, Some(0));
+    }
+}
