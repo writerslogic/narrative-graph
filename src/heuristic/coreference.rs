@@ -332,6 +332,26 @@ impl<'a> Document<'a> {
         }
     }
 
+    fn surfaces(&self, id: &str) -> Vec<String> {
+        let forms: BTreeSet<String> = self
+            .sentences
+            .iter()
+            .flat_map(|sentence| {
+                sentence
+                    .named
+                    .iter()
+                    .filter(|m| !m.pronoun && m.normalized == id)
+                    .map(|m| {
+                        sentence.text[m.start..m.end]
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+            })
+            .collect();
+        forms.into_iter().collect()
+    }
+
     pub fn characters(&self) -> Vec<CharacterProfile> {
         let mut profiles: BTreeMap<_, _> = self
             .aliases
@@ -349,9 +369,11 @@ impl<'a> Document<'a> {
             })
             .collect();
         if let Some(id) = self.narrator.as_deref() {
+            // A first-person narrator is often named only when others address
+            // them, so the quoted forms that identified the narrator are its aliases.
             profiles.entry(id).or_insert_with(|| CharacterProfile {
                 id: id.to_string(),
-                aliases: Vec::new(),
+                aliases: self.surfaces(id),
                 gender: self.register.gender(id),
                 family: Vec::new(),
             });
