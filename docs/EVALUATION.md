@@ -1,9 +1,346 @@
 # Evaluation
 
-## What is measured today
+## Predicate and causal evidence
 
-There is no labeled precision/recall corpus for this project yet. What
-exists is behavioral test coverage over the pattern set documented in
+Build the Graph CLI with `cargo build --release --features cli`. Build the
+frozen Narrative Lens revision and its locked dependencies with
+`cargo build --locked --release --features node-api --lib` in its checkout.
+Copy the resulting shared library to a file with the `.node` suffix and set
+`NAPI_RS_NATIVE_LIBRARY_PATH` to its absolute path. These commands take
+the pinned Nonlinear Narrative Benchmark `dataset/movies_anon` directory
+and a LitBank `events/brat` directory. Select the admitted works before
+running either command.
+
+```sh
+# Run from the Narrative Lens checkout for stock prose and assisted gold.
+node scripts/evaluate_reasoning.mjs "$NONLINEAR_JSON_DIR" "$LITBANK_BRAT_DIR"
+
+# Run from the Narrative Graph checkout for candidate extraction and replay.
+node tests/corpus/tools/evaluate_evidence.mjs target/release/narrative-graph \
+    "$LENS_CHECKOUT/index.mjs" "$NONLINEAR_JSON_DIR" "$LITBANK_BRAT_DIR"
+```
+
+The candidate replay extracts the text in discourse order. It uses the original
+Lens session annotation API with source-verified UTF-16 offsets. Threads use
+anchor IDs or the normalized source content for communication, knowledge,
+belief and intention. The original reasoning and dependency rules apply to
+both stock and candidate inputs. The script reports extractor causal
+links, links established by Lens, and textual or knowledge explanations from
+Lens. Candidate replay excludes the incumbent observations. Only the scoring
+step uses the withheld causal edges. Reported, hypothetical and modal clauses
+remain in the Graph output and are omitted from actual-cause replay. Exact
+cause links within one passage are counted in mapping diagnostics because the
+benchmark scores links between passages.
+
+LitBank localization counts gold realis triggers contained in a predicted
+predicate range, with one match per gold trigger. The script reports all
+candidate triggers, positive predicates asserted as actual, and the subset
+with a participant role or resolved participant. These are localization proxies. LitBank
+does not label argument accuracy or provide negative and modal factuality labels
+for this protocol. The nonlinear task uses prose plot descriptions and supplies
+gold states and chronology only to its assisted condition. Previously exposed
+works provide development evidence. Release claims need a sealed work-disjoint
+cohort with independently adjudicated roles, factuality and evidence usefulness.
+
+An optional fifth argument accepts an incumbent executable that reads prose on
+stdin and writes the old document JSON. The harness compares all legacy fields
+and reports aggregate dialogue differences separately. The optional sixth
+argument is the `index.mjs` of a private proposition-aware Lens checkout with
+its own addon. The stock and private builds pin the same Lens inference.
+The private build exercises native projection on scene-local Graph evidence.
+
+The replay substitutes gold chronology with candidate evidence still in place,
+then evaluates gold results, gold prerequisites with those results, and gold
+prerequisites and results with gold chronology. Gold causal edges are used for
+scoring in each condition. Explicit causes and Lens-derived support are scored
+separately in the private projection.
+
+For source-annotated development examples, the one-channel oracle starts with
+gold propositions and substitutes candidate predicates, argument boundaries,
+roles, identities, state representation, time and clause alignment in separate
+conditions. The fully authored observation condition isolates projection from
+inference. Keep the manifest outside this repository.
+
+```sh
+node tests/corpus/tools/evaluate_proposition_oracles.mjs target/release/narrative-graph \
+    "$PRIVATE_LENS_CHECKOUT/index.mjs" "$SOURCE_ANNOTATED_CASES"
+```
+
+Each manifest case provides `scenes` and `goldEdges` with directed `explicit`
+and `inferred` scene pairs. A scene provides `id`, `text`, `graph` containing
+the gold `propositions` and `proposition_links` with byte offsets, and optional
+gold `chronology` and authored `observations`. The oracle pairs exact spans
+first and allows an unambiguous overlap for the relaxed counts. Differences
+between conditions can overlap because the evidence fields interact.
+
+ProppLearner contains 15 complete English translations of folktales with dual
+annotation and adjudication. Download `archive.zip` and run the following
+after freezing the candidate. The evaluator checks the archive digest and prints
+pooled counts. [ProppLearner corpus](https://hdl.handle.net/1721.1/100054)
+
+```sh
+uv run --no-project python tests/corpus/tools/evaluate_propplearner.py \
+    target/release/narrative-graph "$PROPPLEARNER_ZIP" "$INCUMBENT_BINARY"
+```
+
+This condition scores exact single-token TimeML event heads. It measures
+negation and the presence of modal signals among localized heads with
+unambiguous labels. Core PropBank arguments measure boundary recovery because
+the numbered roles depend on the annotated frame. Contiguous location and time
+adjuncts also measure role agreement. Tree heights count from terminal POS
+nodes. Exact and overlapping argument counts each use one-to-one matching.
+The scorer reports skipped gold heads and
+arguments. The annotation layers cover polarity and modal signals. Inferred
+beliefs, distinctions between modal forces, and causal reasoning require
+separate measurements.
+
+The fourteen public BRAT parts linked by the [CaTeRS corpus page](https://www.cs.rochester.edu/nlp/rocstories/CaTeRS/)
+contain 280 five-sentence stories. Supply the corresponding `.txt` and `.ann`
+files to the following evaluation.
+
+```sh
+uv run --no-project python tests/corpus/tools/evaluate_caters.py \
+    target/release/narrative-graph "$CATERS_BRAT_DIR"
+```
+
+The scorer matches predicate anchors to gold event spans, taking exact matches
+first and then unambiguous overlaps. It compares directed extraction links
+with the `CAUSE_BEFORE` and `CAUSE_OVERLAPS` edges. CaTeRS annotates causal
+relations recoverable by inference as well as those stated explicitly. Its
+recall measures coverage of the broader gold set.
+
+### Frozen 0.4.0 candidate
+
+The candidate binary had SHA-256
+`76647733cde536ecaef249bf0bdda8ba398eed7606801b8342b7ba3486fe0bd2`.
+The local experiment inventory contained no earlier use of ProppLearner or
+CaTeRS. Both were scored after freezing the candidate. LitBank and the
+Nonlinear Narrative Benchmark are development evidence.
+
+| Evaluation | Result |
+| --- | --- |
+| ProppLearner exact event heads | 1,340 of 2,866 found, against zero for `382129b`. Precision 72.71%, recall 46.76%, F1 56.91%. |
+| ProppLearner arguments | 2,136 of 7,073 exact spans and 2,826 overlapping spans under the corrected scorer. Of the 3,280 arguments with a localized predicate, 65.12% matched exactly and 86.16% overlapped. |
+| ProppLearner typed adjuncts | 0 exact and 36 overlapping matches for 274 location arguments. 9 exact and 13 overlapping matches for 490 time arguments. |
+| ProppLearner status | 58 of 127 gold negated heads and 48 of 111 heads with modal signals recovered end to end. Among localized gold negated heads, 58 of 64 carried a denial. The detector predicted a modal signal for 98 localized heads, 48 with a gold signal. |
+| CaTeRS explicit links against annotated causality | 5 of 225 aligned edges recovered on 280 stories, with 25 predictions. Precision 20%, recall 2.22%. Both event endpoints were localized for 85 gold edges. CaTeRS includes inferred causal links. |
+| LitBank realis triggers | 2,139 of 7,849 found, compared with two stock triggers. Precision 31.35%, recall 27.25%, F1 29.16%. Of the gold heads, 512 had a localized predicate with a resolved participant. |
+| Frozen Lens cross-passage causes | 0 of 1,310 for stock extraction and for candidate replay. Gold states and chronology recovered 1,233, with 177 false positives. |
+| Legacy fields and attribution | All 182 development documents had identical legacy outputs, including dialogue, with the candidate and `382129b`. A new attribution gain or previously qualified fold result has no supporting measurement. |
+
+The Lens adapter aligned 2,309 of 2,311 propositions to one scene and
+omitted 324 propositions without a supported mapping. Graph extracted eight
+explicit causes within scenes. Five could be submitted to the frozen
+reasoner, which established one. Graph extracted zero cross-scene causes on
+this cohort. The gold-assisted result also benefits from chronology unavailable
+to the raw-prose runs. The scene-level causal gate, role accuracy, and
+end-to-end factuality require further evaluation before release.
+
+For incumbent CLI comparisons, build a detached `382129b` checkout with only
+the candidate's `src/bin/main.rs` copied in. That file exposes the document
+JSON command and leaves the incumbent extraction code in place.
+
+### Document cost
+
+For a 737,948-byte public snapshot already in `tests/corpus`, optimized
+`analyze_document` took a median of 94 ms at `382129b` and 120 ms for this
+candidate. Three paired trials each took the median of nine calls after one
+warmup. Compile both libraries with
+`rustc --edition=2021 -O --crate-name narrative_graph --crate-type rlib src/lib.rs`
+and time `analyze_document` with `std::time::Instant`, passing the same
+loaded `tests/corpus/1342.txt` string and `Options::default()` to each.
+Keep file I/O and compilation outside the timed calls. Revision cache hits
+still return the cached chapter without reparsing. Performance on edited
+chapter workloads needs a separate budget.
+
+## Dependency-guided event records
+
+The primary outcome is exact recovery from raw narrative prose of a
+single-token event head, its complete set of annotated contiguous core
+argument boundaries, and its TimeML polarity and modal-signal labels. The
+ProppLearner denominator contains 2,623 records with all these fields across
+15 works. Unmatched predictions count against precision. Core PropBank role
+numbers are frame-specific, so the score compares the annotated argument
+boundaries. The corpus independently adjudicated its annotation layers.
+Full semantic role, source attribution and temporal applicability for each
+record require additional labels.
+[ProppLearner annotations](https://academic.oup.com/dsh/article/32/2/284/2957394)
+
+The decoder tests three uses of the same predicted dependency forest.
+Independent decoding takes local arguments and direct stance signals. Shared
+decoding adds dependency-governed scope and explicit relations. Joint decoding
+resolves shared subjects and controllers, checks reporting scope, and
+reconciles compatible native evidence at the same predicate anchor. The work
+ablation extracts each paragraph independently and qualifies its identities
+by passage. Bounded syntax parses paragraph windows while Graph still
+resolves evidence over the work.
+
+| ProppLearner condition | Exact records F1 | Event-head F1 | Core-boundary F1 | Linked-argument identity-pair F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Frozen temporal candidate | 21.23% | 58.04% | 40.39% | 3.72% |
+| Current native reader | 21.23% | 58.04% | 40.39% | 3.72% |
+| Independent syntax | 29.21% | 87.50% | 62.33% | 7.69% |
+| Shared syntax and scope | 28.72% | 87.50% | 62.33% | 7.72% |
+| Joint decoding | 38.26% | 87.20% | 67.94% | 8.11% |
+| Independent paragraph extraction | 38.96% | 87.22% | 68.33% | 1.53% |
+| Joint decoding with bounded syntax | 38.98% | 87.20% | 68.37% | 8.11% |
+
+Joint decoding found 1,106 exact records, up from 476. The paired
+10,000-resample work bootstrap gives a 95% interval of +13.8 to +20.3
+percentage points over the frozen candidate. Independent decoding found 841
+exact records. The coreference measurement compares membership pairs among
+exactly aligned gold argument mentions. On this measure, using the work for
+identity grounding has a larger effect than expanding the parser window.
+
+The larger spaCy English medium model reached 38.51% exact record F1 with
+the same joint decoder. The small model reached 38.26% on whole-work syntax
+and 38.98% on bounded syntax. The score provides little evidence for a larger
+model on this task. On one separately annotated MASC fiction work, the exact
+core-boundary record score rose from 8.99% to 15.79%. This transfer check
+scores all 61 qualified PropBank predicates and excludes unmatched predictions
+outside that annotated predicate set.
+[MASC PropBank release](https://anc.org/data/masc/downloads/data-download/)
+
+### Alternatives and coverage
+
+A regularized scorer ranks complete argument alternatives that agree with
+the selected predicate and its stance. It trains on 14 tales and scores the
+remaining tale, then rotates the held-out work. It uses decoder agreement and
+source features. Gold boundaries determine evaluation labels after extraction.
+Author identities were unavailable for this folktale experiment.
+
+| Fixed confidence threshold | Coverage | Precision | Recall | Exact record F1 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 100% | 36.47% | 43.92% | 39.85% |
+| 0.10 | 97.94% | 37.20% | 43.88% | 40.27% |
+| 0.25 | 75.47% | 44.59% | 40.53% | 42.46% |
+| 0.50 | 7.44% | 58.30% | 5.22% | 9.59% |
+
+Coverage is relative to all scorable candidates at threshold zero. The
+0.25 operating point gives +3.5 to +4.9 record F1 points over joint decoding
+under the paired work bootstrap. Its threshold is a research operating
+point. Deployment requires calibration on unseen author-disjoint works.
+The experiment retains the decoder's stance when ranking boundary
+alternatives. The held-out Brier score was 0.206 and ten-bin expected
+calibration error was 0.051.
+
+### External comparisons and causal failure analysis
+
+| Protocol | Observed result |
+| --- | --- |
+| LitBank raw exact realis heads on 100 texts | BookNLP Big reached 83.89% F1. The first joint candidate reached 40.31% and its frozen Graph baseline reached 29.96%. BookNLP's release checkpoint was trained on LitBank annotations. |
+| BookNLP transfer to ProppLearner | The released BookNLP detector reached 70.58% exact head F1. The first joint candidate reached 86.97%. BookNLP targets realis while ProppLearner also annotates other event mentions, which limits this transfer comparison. Gating the independent argument decoder on BookNLP triggers reached 23.63% exact record F1. |
+| ModernBookNLP LitBank quotation scorer | Replaying the released Joint predictions yielded 77.39 pooled CoNLL F1. Graph yielded 25.03 with its dialogue output and 26.05 with proposition-level attribution for unassigned turns, scored on the same prepared text. |
+| BOOKCOREF full-book gold | Official archived Longdoc predictions scored 67.05 CoNLL F1, Maverick XL 61.02, and BookNLP 42.22. Graph scored 25.03 on text reconstructed from the released word tokens. The Graph condition uses prepared word spacing. |
+| CaTeRS raw stories | Joint decoding localized 2,095 of 2,272 event spans with exact-first matching, versus 1,429 for the frozen candidate. It recovered 6 of 225 scoreable causal edges with 26 predictions, versus 5 with 25. It recovered 24 of 1,963 scoreable temporal edges. The gold includes implicit relations. |
+
+[BookNLP](https://github.com/booknlp/booknlp) · [LitBank events](https://aclanthology.org/P19-1353/) · [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) · [CaTeRS](https://aclanthology.org/W16-1007/)
+
+The archived raw PDNC comparison covers all 27,758 grouped utterances
+across five novel-held-out folds. Graph identified 7,137 speakers with
+its automatic cast and assigned a speaker to 9,108 aligned gold turns.
+A supplied cast increased these counts to 8,913 and 10,994. Archived
+BookNLP Big recovered 9,395 speakers. Both Graph binaries had identical
+counts on all five folds in each cast condition. Proposition-level
+attribution was measured separately on the LitBank quotation scorer.
+
+The frozen Lens replay covers 82 works and 1,310 gold cross-passage causal
+pairs. On the original frozen input, 892 gold pairs had at least one
+predicate in both passages, 466 had a resolved actor role in both, and
+four had time arguments in both. In the bounded joint run the counts were
+1,307, 543 and 20. These are passage coverage checks because the gold edges
+are annotated at passage granularity. Both runs produced
+zero explicit cross-passage causes and recovered zero causal pairs in the
+frozen reasoner. The joint run produced eight within-passage causes, five
+of which could be submitted and none of which Lens established. All 182
+documents retained the legacy fields and dialogue.
+
+The gold-premise-and-result condition recovered 1,011 edges in frozen Lens
+and the added gold-chronology condition recovered 1,233. Supplying chronology
+alone recovered zero. This separates an extraction and representation
+bottleneck from the ability to consume supplied premises. Attaching scene
+owners to cross-passage links retains the endpoints and the original cue.
+
+The CaTeRS causal ranking experiment held out entire BRAT parts across five
+folds. The broad pair search found 89 additional gold pairs among 9,814
+actual-predicate pair candidates. A single ranked candidate per story
+yielded 12 correct edges including the six existing explicit edges, with
+294 false positives. Grammar and semantics features missed those gains at
+the same budget. The source-support gate admitted 213 additional candidate
+pairs and none matched a gold edge. The existing explicit extractor is
+the better operating point on this evaluation. Causal hypothesis scores
+remain experimental.
+
+**Supported thesis.** A local dependency forest with joint participant
+inheritance, scope checking and conservative reconciliation improves exact
+event records over independent decoding on the annotated folktales. The
+work-held-out ranker improves the precision and coverage tradeoff. Overall
+state of the art remains unestablished. A full record claim needs
+independently adjudicated attribution, identity, state, time and relation
+labels on sealed, author-disjoint narrative works.
+
+### CPU and memory
+
+Five paired trials on one CPU core used the same 737,948-byte public
+document and optimized CLI binaries. They include extraction and output
+serialization and run after one warmup.
+
+| Condition | Median wall time | Peak RSS |
+| --- | ---: | ---: |
+| Frozen temporal candidate | 295 ms | 11,348 KiB |
+| Current native reader | 282 ms | 11,552 KiB |
+| Joint decoder with prepared dependencies | 453 ms | 34,920 KiB |
+
+Preparing dependencies for that full document in a fresh Python process
+took 33.6 seconds and peaked at 416,536 KiB. This includes model loading
+and writing the syntax payload. On the 100 LitBank excerpts in the
+separate single-thread BookNLP comparison, warmed BookNLP event tagging
+took 361.8 seconds in total and Graph with parser preparation took 13.1
+seconds. These are task-specific CPU measurements. The reported
+BOOKCOREF and ModernBookNLP comparisons replay archived predictions.
+
+### Reproduce
+
+Use Python 3.12 with spaCy 3.8.11, `en_core_web_sm` 3.8.0 and NumPy 2.4.4.
+The primary experiments ran locally on CPU. Keep the pinned public
+archives, model weights and work-level outputs outside the checkout.
+Set `FROZEN_GRAPH` to the saved temporal CLI identified by SHA-256
+`6ecf5476e024a91f5becf92d9c82bc2bc655c1f824f534a64e209e53026dc2e2`.
+
+```sh
+cargo build --release --features cli
+uv run --no-project --python 3.12 --with spacy==3.8.11 --with click==8.2.1 \
+  --with numpy==2.4.4 \
+  --with 'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl' \
+  python tests/corpus/tools/evaluate_event_records.py target/release/narrative-graph \
+  "$FROZEN_GRAPH" "$PROPPLEARNER_ZIP" --caters "$CATERS_BRAT_DIR" \
+  --calibrate --passage-ablation --raw "$PRIVATE_WORK_COUNTS"
+```
+
+Use the same environment to run `evaluate_masc_roles.py`, `evaluate_causal_ranker.py`,
+`prepare_evidence_syntax.py`, `evaluate_litbank_attribution.py`, and
+`benchmark_event_decoder.py` under `tests/corpus/tools`. The MASC scorer
+also needs NLTK 3.9.1. The optional seventh argument to
+`evaluate_evidence.mjs` is the prepared syntax directory. This changes the
+Graph candidate input while keeping both Lens addons and the assisted
+conditions fixed.
+
+The BookNLP replay uses `evaluate_booknlp_events.py`, official BookNLP at
+`3d900fc2224e55960c3363826ae28539b77b4204`, its released Big event
+checkpoint, the matching local BERT configuration, Torch 2.6.0 CPU and
+Transformers 4.57.6. The published token offsets are verified against the
+source. The BOOKCOREF replay uses the official metrics with the archived
+model outputs and Hugging Face gold revision
+`7ce33cd6e3527306e00c17ba8c84e9fb6f1b6694`.
+Use `evaluate_bookcoref.py` to verify the archived token sequences and map
+Longdoc and Dual-cache predictions to gold word coordinates using the
+published subword maps.
+[BOOKCOREF evaluation](https://github.com/SapienzaNLP/bookcoref)
+
+## Original relation-pattern checks
+
+The original relation-pattern evaluation began with behavioral test coverage
+over the pattern set documented in
 [ARCHITECTURE.md](./ARCHITECTURE.md):
 
 | Suite | Count | What it checks |

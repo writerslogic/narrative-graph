@@ -27,6 +27,18 @@ fuzz_target!(|data: &[u8]| {
             .map(|f| f.candidate.span)
             .chain(document.events.iter().map(|e| e.span))
             .chain(document.events.iter().map(|e| e.trigger))
+            .chain(document.propositions.iter().flat_map(|p| {
+                [p.span, p.predicate]
+                    .into_iter()
+                    .chain(p.utterance)
+                    .chain(p.arguments.iter().map(|a| a.span))
+            }))
+            .chain(
+                document
+                    .proposition_links
+                    .iter()
+                    .flat_map(|l| [l.from, l.to, l.cue]),
+            )
             .chain(document.knowledge.iter().flat_map(|k| [k.span, k.content]))
             .chain(document.mentions.iter().map(|m| m.span))
             .chain(document.dialogue.lines.iter().flat_map(|line| {
@@ -36,6 +48,14 @@ fuzz_target!(|data: &[u8]| {
             }))
         {
             assert!(text.get(start..end).is_some());
+        }
+        for link in &document.proposition_links {
+            for endpoint in [link.from, link.to] {
+                assert!(document
+                    .propositions
+                    .binary_search_by_key(&endpoint, |p| p.predicate)
+                    .is_ok());
+            }
         }
     }
 });

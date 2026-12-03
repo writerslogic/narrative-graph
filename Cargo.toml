@@ -1,20 +1,26 @@
 [package]
 name = "narrative-graph"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.77"
 license = "Apache-2.0"
 authors = ["WritersLogic, Inc. <david@writerslogic.com>"]
-description = "Turn prose into candidate relational facts — entity detection, relation labeling, confidence scoring, entirely local."
+description = "Extract source-grounded propositions, identities and relationship evidence from prose locally."
 repository = "https://github.com/writerslogic/narrative-graph"
 homepage = "https://github.com/writerslogic/narrative-graph"
 documentation = "https://docs.rs/narrative-graph"
 keywords = ["nlp", "relation-extraction", "entity-extraction", "heuristics", "semantic"]
 categories = ["text-processing", "science"]
 readme = "README.md"
-# The novels and their snapshots are test data, about 5 MB; keep them out of
-# the published crate.
-exclude = ["tests/corpus/", "tests/corpus.rs", "tests/real_text_eval.rs"]
+# Corpus fixtures and local tool state are outside the published crate.
+exclude = [
+    "tests/corpus/",
+    "tests/corpus.rs",
+    "tests/real_text_eval.rs",
+    ".agents/",
+    ".playwright/",
+    ".playwright-cli/",
+]
 
 # Every public surface beyond the heuristic core sits behind an opt-in feature,
 # so the default build docs.rs would otherwise render omits it.

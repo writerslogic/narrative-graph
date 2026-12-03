@@ -37,6 +37,7 @@ class NarrativeSeries {
 module.exports.NarrativeSeries = NarrativeSeries
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi
+module.exports.analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 module.exports.analyzeNapi = binding.analyzeNapi
 module.exports.extractAggregatesNapi = binding.extractAggregatesNapi
 module.exports.extractCandidateTriplesNapi = binding.extractCandidateTriplesNapi

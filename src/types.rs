@@ -158,11 +158,10 @@ pub struct CastMember {
     pub aliases: Vec<String>,
 }
 
-/// Whether a document states a fact or states that it does not hold.
+/// Whether the proposition's predicate is positive or negated.
 ///
-/// IMPORTANT: a denial is a claim, not a missing assertion. Text that neither
-/// asserts nor denies — a conditional, a modal, a question, a complement held
-/// open by its main verb — produces no aggregate at all and so has no polarity.
+/// For propositions, factuality and modality qualify this polarity. For
+/// aggregate relations, only stated positive and negative facts qualify.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
@@ -307,7 +306,7 @@ pub struct CharacterMention {
     pub span: [usize; 2],
 }
 
-/// Relation analysis and character evidence for one document.
+/// Relation, character, and proposition evidence for one document.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -331,6 +330,12 @@ pub struct DocumentAnalysis {
     /// Physical attributes stated of characters, in source order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub attributes: Vec<AttributeEvidence>,
+    /// Predicate–argument occurrences in source order.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub propositions: Vec<Proposition>,
+    /// Explicit links between propositions, anchored by source cues.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub proposition_links: Vec<PropositionLink>,
 }
 
 /// One quoted utterance and any supported attribution.
@@ -475,6 +480,162 @@ pub struct EventCandidate {
     pub span: [usize; 2],
     /// The words that name the event in the source text.
     pub trigger: [usize; 2],
+}
+
+/// The semantic class supported by the predicate or construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum PropositionKind {
+    Action,
+    State,
+    StateChange,
+    Communication,
+    Knowledge,
+    Belief,
+    Intention,
+    Goal,
+    Commitment,
+    Resolution,
+}
+
+/// The syntactic construction that produced a proposition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum PropositionRule {
+    Finite,
+    Auxiliary,
+    Copular,
+    Coordinated,
+    Complement,
+    Inverted,
+    Imperative,
+    SpeechTag,
+}
+
+/// The source's stance toward a proposition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum Factuality {
+    Asserted,
+    Reported,
+    Embedded,
+    Hypothetical,
+    Question,
+    Directive,
+}
+
+/// Modal force expressed by the source construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum Modality {
+    Actual,
+    Possible,
+    Necessary,
+    Future,
+    Conditional,
+    Intended,
+}
+
+/// How a source phrase participates in a proposition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum SemanticRole {
+    Agent,
+    Patient,
+    Theme,
+    Experiencer,
+    Speaker,
+    Recipient,
+    Instrument,
+    Source,
+    Destination,
+    Location,
+    Time,
+    Content,
+    State,
+    Subject,
+}
+
+/// A source phrase in one semantic role, with an identity where resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct PropositionArgument {
+    pub role: SemanticRole,
+    /// Half-open UTF-8 byte range of the source phrase.
+    pub span: [usize; 2],
+    /// Canonical character ID when supported by mention or dialogue evidence.
+    pub entity: Option<String>,
+}
+
+/// A source-grounded predicate, its arguments, and its assertion context.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct Proposition {
+    pub kind: PropositionKind,
+    pub rule: PropositionRule,
+    /// Half-open UTF-8 byte range of the proposition's source clause.
+    pub span: [usize; 2],
+    /// Half-open UTF-8 byte range of the predicate anchor in this document.
+    pub predicate: [usize; 2],
+    pub arguments: Vec<PropositionArgument>,
+    pub polarity: Polarity,
+    pub factuality: Factuality,
+    pub modality: Modality,
+    /// Canonical character ID of the speaker for quoted content.
+    pub speaker: Option<String>,
+    /// Canonical character ID of the listener for quoted content.
+    pub listener: Option<String>,
+    /// Half-open UTF-8 byte range of the associated utterance.
+    pub utterance: Option<[usize; 2]>,
+}
+
+/// The relationship expressed by a proposition link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
+pub enum PropositionLinkKind {
+    Cause,
+    Condition,
+    Prerequisite,
+    Before,
+    Overlap,
+    Content,
+    Purpose,
+}
+
+/// A directed relation between proposition anchors in the same document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct PropositionLink {
+    pub kind: PropositionLinkKind,
+    /// Predicate anchor of the cause, condition, prerequisite, earlier clause,
+    /// or governing clause.
+    pub from: [usize; 2],
+    /// Predicate anchor of the effect, dependent clause, later clause,
+    /// or subordinate clause.
+    pub to: [usize; 2],
+    /// Half-open UTF-8 byte range of the expression supporting the link.
+    pub cue: [usize; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

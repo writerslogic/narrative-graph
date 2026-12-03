@@ -33,6 +33,7 @@ pub const TURN_RULE: &str = "dialogue-turn";
 
 /// Paragraphs without speech after which a conversation is over.
 const QUIET: usize = 2;
+const REPORTING_GAP_BYTES: usize = 180;
 
 /// One paragraph's speech, as read.
 #[derive(Default, Clone)]
@@ -329,6 +330,29 @@ impl ConversationOutput<'_> {
     }
 }
 
+pub(super) fn has_unnamed_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) -> bool {
+    let sustained = sentences
+        .iter()
+        .filter(|s| {
+            s.quotes.ranges().is_empty() && words(s.text).next().is_some_and(|(w, _)| w == "I")
+        })
+        .nth(1)
+        .is_some();
+    sustained
+        && sentences
+            .iter()
+            .filter(|s| !s.quotes.ranges().is_empty())
+            .any(|s| {
+                words(s.text).any(|(word, start)| {
+                    word == "I"
+                        && !s.quotes.inside(start)
+                        && speech_tag_span(s.text, [start, start + word.len()], &s.quotes, pack)
+                            .and_then(|tag| lines::attaches_to(s.text, s.quotes.ranges(), tag))
+                            .is_some()
+                })
+            })
+}
+
 pub(super) fn infer_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) -> Option<String> {
     let mut turn = Turn::default();
     for sentence in sentences {
@@ -572,6 +596,19 @@ fn words(text: &str) -> impl Iterator<Item = (&str, usize)> {
         .map(move |w| (w, w.as_ptr() as usize - text.as_ptr() as usize))
 }
 
+/// Source-fragment grouping used when resolving a document.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuoteMerging {
+    /// Group using the original reporting-verb rule.
+    Frozen,
+    /// Use the strict reporting-gap probe.
+    V4e,
+    /// Require punctuation that supports resumption.
+    #[default]
+    Continuation,
+}
+
 /// Joins a quotation that narration interrupts to report it into one line, as
 /// in `"Oh no!" cried Nora, "the lamp is out!"` or `"A," said he.
 /// "B."`: consecutive lines in one paragraph whose attributions agree and whose
@@ -580,12 +617,13 @@ pub(super) fn merge_interrupted(
     text: &str,
     mut lines: Vec<DialogueLine>,
     pack: &LanguagePack,
+    merging: QuoteMerging,
 ) -> Vec<DialogueLine> {
     lines.sort_by_key(|line| line.span);
     let mut merged: Vec<DialogueLine> = Vec::with_capacity(lines.len());
     for line in lines {
         match merged.last_mut() {
-            Some(previous) if resumes(text, previous, &line, pack) => {
+            Some(previous) if resumes(text, previous, &line, pack, merging) => {
                 previous.span[1] = previous.span[1].max(line.span[1]);
                 previous.spoken_spans.extend(line.spoken_spans);
                 if previous.speaker.is_none() {
@@ -604,12 +642,18 @@ pub(super) fn merge_interrupted(
     merged
 }
 
-fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine, pack: &LanguagePack) -> bool {
+fn resumes(
+    text: &str,
+    previous: &DialogueLine,
+    next: &DialogueLine,
+    pack: &LanguagePack,
+    merging: QuoteMerging,
+) -> bool {
     let agree = match (&previous.speaker, &next.speaker) {
         (Some(a), Some(b)) => a == b,
         _ => true,
     };
-    let (Some(&[_, end]), Some(&[start, _])) =
+    let (Some(&[open, end]), Some(&[start, close])) =
         (previous.spoken_spans.last(), next.spoken_spans.first())
     else {
         return false;
@@ -617,6 +661,70 @@ fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine, pack: &Lang
     let Some(gap) = text.get(end..start) else {
         return false;
     };
+    if !agree || paragraph_break(gap) {
+        return false;
+    }
+    let report = |word: &str| {
+        pack.speech_verbs
+            .iter()
+            .any(|verb| word.eq_ignore_ascii_case(verb))
+    };
+    if merging == QuoteMerging::V4e {
+        let trim = |c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '"' | '\'' | '‘' | '’' | '“' | '”' | '«' | '»' | '「' | '」'
+                )
+        };
+        let left = text[open..end].trim_matches(trim);
+        let right = text[start..close].trim_matches(trim);
+        let comma = gap.trim_end().ends_with([',', ';']);
+        let lower = right.starts_with(char::is_lowercase);
+        return gap.len() <= REPORTING_GAP_BYTES
+            && !gap.contains('\n')
+            && (left.ends_with(',') && (comma || lower)
+                || lower && comma && left.ends_with(['!', '?']))
+            && gap
+                .split(|c: char| !c.is_alphabetic() && c != '-')
+                .any(report);
+    }
+    if merging == QuoteMerging::Continuation {
+        let report = gap.trim_start();
+        let narration = report.trim_end();
+        if narration.len() > REPORTING_GAP_BYTES {
+            return false;
+        }
+        let trim = |c: char| c.is_whitespace() || is_quote_mark(c);
+        let left = text[open..end].trim_end_matches(trim);
+        let right = text[start..close].trim_start_matches(trim);
+        let outside_comma = report.strip_prefix(',');
+        let comma =
+            left.ends_with(',') || (outside_comma.is_some() && !left.ends_with(['.', '?', '!']));
+        let suspended = left.ends_with(['—', '…']) || left.ends_with("...");
+        let paused = comma || suspended;
+        let resumes_clause =
+            comma && right.starts_with(char::is_lowercase) && !narration.ends_with(['.', '?', '!']);
+        let framed_clause =
+            narration.ends_with([',', ';']) && (paused || left.ends_with(['?', '!']));
+        let single_clause = (resumes_clause || framed_clause)
+            && (!narration.contains(['.', '?', '!'])
+                || super::segment::split_sentences(narration, pack).len() == 1);
+        let report = outside_comma.unwrap_or(report);
+        if !single_clause
+            && !(paused
+                && next.tag_span.is_none()
+                && compact_report(
+                    report,
+                    start - report.len(),
+                    previous.tag_span,
+                    pack,
+                    suspended,
+                ))
+        {
+            return false;
+        }
+    }
     let narration = gap
         .trim_start_matches(|c: char| {
             c.is_whitespace()
@@ -624,13 +732,66 @@ fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine, pack: &Lang
                 || matches!(c, '.' | ',' | '!' | '?' | ';' | ':' | '—' | '-')
         })
         .trim_end_matches(|c: char| c.is_whitespace() || is_quote_mark(c));
-    agree
-        && !paragraph_break(gap)
-        && words(narration).any(|(word, _)| {
-            pack.speech_verbs
+    words(narration).any(|(word, _)| report(word))
+}
+
+fn compact_report(
+    gap: &str,
+    offset: usize,
+    tag: Option<[usize; 2]>,
+    pack: &LanguagePack,
+    suspended: bool,
+) -> bool {
+    let Some(clause) = gap.trim().strip_suffix('.') else {
+        return false;
+    };
+    if let Some([a, b]) = tag.filter(|&[a, b]| a >= offset && b <= offset + gap.len()) {
+        let modifier = |part: &str| {
+            part.is_empty()
+                || (suspended && part.ends_with("ly") && part.chars().all(char::is_alphabetic))
+        };
+        if modifier(gap[..a - offset].trim())
+            && gap[b - offset..]
+                .trim_end()
+                .strip_suffix('.')
+                .is_some_and(|tail| modifier(tail.trim()))
+        {
+            return true;
+        }
+    }
+    let mut words = clause.split_whitespace();
+    let (Some(first), Some(second)) = (words.next(), words.next()) else {
+        return false;
+    };
+    let third = words.next();
+    if words.next().is_some()
+        || ![Some(first), Some(second), third]
+            .into_iter()
+            .flatten()
+            .all(|word| word.chars().all(char::is_alphabetic))
+    {
+        return false;
+    }
+    let subject = |word: &str| {
+        word.eq_ignore_ascii_case("i")
+            || pack
+                .subject_pronouns
                 .iter()
-                .any(|verb| word.eq_ignore_ascii_case(verb))
-        })
+                .any(|p| word.eq_ignore_ascii_case(p))
+    };
+    let report = |word: &str| {
+        pack.speech_verbs
+            .iter()
+            .any(|v| word.eq_ignore_ascii_case(v))
+    };
+    let adjacent = subject(first) && report(second) || report(first) && subject(second);
+    match third {
+        None => adjacent,
+        Some(word) => {
+            adjacent && word.ends_with("ly")
+                || subject(first) && second.ends_with("ly") && report(word)
+        }
+    }
 }
 
 /// Whether `gap` holds a blank line.
@@ -713,39 +874,36 @@ fn tags_speech(
     quotes: &QuoteMap,
     pack: &LanguagePack,
 ) -> bool {
-    speech_tag_span(sentence, m, quotes, pack).is_some()
+    speech_tag_span(sentence, [m.start, m.end], quotes, pack).is_some()
 }
 
 fn speech_tag_span(
     sentence: &str,
-    m: &EntityCandidate,
+    [start, end]: [usize; 2],
     quotes: &QuoteMap,
     pack: &LanguagePack,
 ) -> Option<[usize; 2]> {
     let is_verb = |w: &str| pack.speech_verbs.contains(&w.to_lowercase().as_str());
-    let head = sentence[..m.start].trim_end();
+    let head = sentence[..start].trim_end();
     let previous = head
         .rsplit(|c: char| !c.is_alphabetic())
         .next()
         .unwrap_or("");
-    if !previous.is_empty()
-        && head.len() == sentence[..m.start].trim_end().len()
-        && is_verb(previous)
-    {
+    if !previous.is_empty() && is_verb(previous) {
         let at = head.len() - previous.len();
         if !quotes.inside(at) {
-            return Some([at, m.end]);
+            return Some([at, end]);
         }
     }
-    let tail = &sentence[m.end..];
-    let offset = m.end + (tail.len() - tail.trim_start().len());
+    let tail = &sentence[end..];
+    let offset = end + (tail.len() - tail.trim_start().len());
     let next = tail
         .trim_start()
         .split(|c: char| !c.is_alphabetic())
         .next()
         .unwrap_or("");
     (!next.is_empty() && is_verb(next) && !quotes.inside(offset))
-        .then_some([m.start, offset + next.len()])
+        .then_some([start, offset + next.len()])
 }
 
 /// A name that is the whole of a quoted fragment, with the speech resuming in
@@ -759,24 +917,28 @@ fn interrupted(sentence: &str, m: &EntityCandidate, quotes: &QuoteMap) -> bool {
     if m.end > close {
         return false;
     }
+    interrupted_subject(&sentence[open..m.start], &sentence[m.end..close], || {
+        let rest = &sentence[close..];
+        let next = rest.find(is_quote_mark)?;
+        rest[next..].chars().skip(1).find(|c| !c.is_whitespace())
+    })
+}
+
+pub(super) fn interrupted_subject(
+    before: &str,
+    after: &str,
+    resumed: impl FnOnce() -> Option<char>,
+) -> bool {
     let alone = |s: &str| {
         s.chars()
             .all(|c| c.is_whitespace() || c == ',' || is_quote_mark(c))
     };
-    if !alone(&sentence[open..m.start]) || !alone(&sentence[m.end..close]) {
-        return false;
-    }
-    let rest = &sentence[close..];
-    let Some(next) = rest.find(is_quote_mark) else {
-        return false;
-    };
-    let resumed = rest[next..].chars().skip(1).find(|c| !c.is_whitespace());
-    resumed.is_some_and(char::is_lowercase)
+    alone(before) && alone(after) && resumed().is_some_and(char::is_lowercase)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::merge_interrupted;
+    use super::{merge_interrupted, QuoteMerging, REPORTING_GAP_BYTES};
     use crate::heuristic::pack::ENGLISH;
     use crate::types::DialogueLine;
 
@@ -806,7 +968,7 @@ mod tests {
             line(text, &["\"We found a boat,\""], None),
             line(text, &["\"It leaks.\""], Some("dev")),
         ];
-        let merged = merge_interrupted(text, lines, &ENGLISH);
+        let merged = merge_interrupted(text, lines, &ENGLISH, QuoteMerging::Frozen);
         // The second and third lines are separated by "She sat.", which reports no speech.
         assert_eq!(merged.len(), 2, "{merged:?}");
         assert_eq!(merged[0].spoken_spans.len(), 2);
@@ -824,7 +986,33 @@ mod tests {
             line(text, &["\"Well,\""], Some("marco")),
             line(text, &["\"Go,\""], None),
         ];
-        assert_eq!(merge_interrupted(text, lines, &ENGLISH).len(), 4);
+        assert_eq!(
+            merge_interrupted(text, lines, &ENGLISH, QuoteMerging::Frozen).len(),
+            4
+        );
+    }
+
+    #[test]
+    fn reporting_gap_is_bounded() {
+        for size in [
+            REPORTING_GAP_BYTES - 1,
+            REPORTING_GAP_BYTES,
+            REPORTING_GAP_BYTES + 1,
+        ] {
+            let left = "“Wait,”";
+            let right = "“Stay here.”";
+            let gap = format!("she{}said.", " ".repeat(size - "shesaid.".len()));
+            let text = format!("{left} {gap} {right}");
+            let lines = vec![
+                line(&text, &[left], Some("nora")),
+                line(&text, &[right], None),
+            ];
+            let merged = merge_interrupted(&text, lines, &ENGLISH, QuoteMerging::Continuation);
+            assert_eq!(
+                merged.len(),
+                if size <= REPORTING_GAP_BYTES { 1 } else { 2 }
+            );
+        }
     }
 
     use super::{common_words, Turn};

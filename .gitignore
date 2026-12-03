@@ -34,3 +34,5 @@ __pycache__/
 
 # Claude Code
 .claude/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

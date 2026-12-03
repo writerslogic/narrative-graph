@@ -1,9 +1,9 @@
 {
   "name": "narrative-graph",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "license": "Apache-2.0",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
-  "description": "Turn prose into candidate relational facts — entity detection, relation labeling, confidence scoring, entirely local.",
+  "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",
   "repository": {
     "type": "git",
     "url": "https://github.com/writerslogic/narrative-graph"
@@ -20,9 +20,14 @@
   "main": "index.js",
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "import": "./index.mjs",
-      "require": "./index.js"
+      "import": {
+        "types": "./index.d.mts",
+        "default": "./index.mjs"
+      },
+      "require": {
+        "types": "./index.d.ts",
+        "default": "./index.js"
+      }
     }
   },
   "types": "index.d.ts",
@@ -40,10 +45,10 @@
     ]
   },
   "scripts": {
-    "build": "napi build --platform --release --js native.js --dts native.d.ts --features node-api",
-    "build:debug": "napi build --platform --js native.js --dts native.d.ts --features node-api",
+    "build": "napi build --platform --release --no-js --dts native.d.ts --features node-api",
+    "build:debug": "napi build --platform --no-js --dts native.d.ts --features node-api",
     "test": "node --test tests/node/*.test.cjs",
-    "test:types": "tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.mts"
+    "test:types": "tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.cts tests/node/types.test.mts"
   },
   "devDependencies": {
     "@napi-rs/cli": "^3.7.4",
@@ -62,9 +67,18 @@
     "index.js",
     "index.mjs",
     "index.d.ts",
+    "index.d.mts",
     "native.js",
     "native.d.ts",
-    "bindings/*.ts",
+    "bindings/Dependency.ts",
+    "bindings/Factuality.ts",
+    "bindings/Modality.ts",
+    "bindings/Polarity.ts",
+    "bindings/PropositionKind.ts",
+    "bindings/PropositionLinkKind.ts",
+    "bindings/PropositionRule.ts",
+    "bindings/SemanticRole.ts",
+    "bindings/SyntaxKind.ts",
     "*.node",
     "README.md",
     "LICENSE",

@@ -6,24 +6,13 @@
 npm install narrative-graph
 ```
 
-The one package bundles prebuilt binaries for macOS (arm64, x64), Linux (x64,
-arm64; glibc and musl) and Windows (x64, arm64), built via N-API 3 (`napi` /
-`napi-derive` in `Cargo.toml`), a CommonJS entry point, an ESM entry point,
-and hand-written TypeScript declarations regenerated from the Rust types via
-`ts-rs` (`bindings/*.ts`, folded into `index.d.ts`).
-
-```json
-{
-  "main": "index.js",
-  "exports": {
-    ".": {
-      "types": "./index.d.ts",
-      "import": "./index.mjs",
-      "require": "./index.js"
-    }
-  }
-}
-```
+The npm archive bundles the native addon for macOS (arm64 and x64), Linux
+(arm64 and x64 on glibc and musl), and Windows (arm64 and x64). It includes
+CommonJS and ESM entry points with their own TypeScript declarations. The
+declarations use the generated N-API types and shared Rust enum literals.
+Both entry points load the addon from the installed archive. Remove any
+direct dependency on the legacy `narrative-graph-<platform>` packages when
+upgrading.
 
 ## Node (CommonJS)
 
@@ -45,7 +34,7 @@ const candidates = extractCandidateTriplesNapi('Marco mentors Dev.')
 
 ## TypeScript
 
-`index.d.ts` declares the single export and its option/result types:
+Import the functions and their option and result types from the package root.
 
 ```ts
 import { extractCandidateTriplesNapi, NapiOptions, NapiTripleCandidate } from 'narrative-graph'
@@ -171,11 +160,135 @@ let candidates = extract_candidate_triples(
 )?;
 ```
 
+## Propositions and links
+
+Use `analyze_document`, `analyzeDocumentNapi`, or a chapter from `Series` /
+`NarrativeSeries`. English analysis returns two source-ordered arrays.
+Existing document records continue to carry the four specialized `events`
+and the relationship, knowledge, lock, transfer, attribute, and dialogue
+evidence. Serialized Rust documents from older versions deserialize with
+empty proposition arrays.
+
+| Field | Meaning |
+| --- | --- |
+| `propositions[].predicate` | Anchor in the exact input. Slice it to read the surface predicate. |
+| `propositions[].span` | Clause span. Controlled or coordinated arguments and clause-leading time cues can use source spans outside this range. |
+| `arguments[].role`, `span`, `entity` | Candidate semantic role, exact phrase span, and mention or dialogue identity when resolved. A surface phrase without an identity can still participate. |
+| `kind`, `rule` | Candidate semantic class and the observed construction used to extract it. The same predicate can appear at different anchors. |
+| `factuality`, `modality`, `polarity` | Source stance, overt modal force, and positive or negative phrasing. `asserted` factuality with `actual` modality is an unmodalized assertion by the narrative. A positive polarity on a question, quote, or embedded clause does not establish that it occurred. |
+| `speaker`, `listener`, `utterance` | Canonical dialogue attribution and the exact spoken fragment containing the anchor, when available. |
+| `proposition_links` / `propositionLinks` | Directed links. `from` and `to` are predicate anchors in the same analysis. `cue` points to the words expressing the link. |
+
+On `state_change`, `source` identifies a stated prior state and `state`
+identifies a stated result. An onset can carry only `state`. An explicit
+termination such as “was no longer open” carries only `source`. In an active
+construction with a separately named affected participant, `patient`
+identifies the state holder. An omitted role leaves that part of the
+transition unspecified. Read polarity, modality and factuality before using
+the transition as evidence of occurrence.
+
+`time` can cover a prepositional phrase with its cue, such as “until noon”,
+or a relative phrase, such as “two hours earlier”. A `before` link can point
+opposite to source order. In a sequence separated by a semicolon, “then” is
+the link cue and a `time` argument on the following clause. The clause span
+starts after the cue. Across paragraph boundaries, an anchored phrase such
+as “two hours earlier” or “the following day” can select an unambiguous
+preceding assertion.
+
+Graph compares successive positive narrator assertions with a single
+calendar anchor of the form `in YYYY` or `on YYYY-MM-DD`. A `before` link
+requires disjoint calendar ranges. Both endpoints retain their `time`
+arguments, and `cue` addresses the phrase in the second clause in source
+order. “Until noon” supplies an applicability endpoint. Dayparts in
+separate passages require shared date evidence to be comparable.
+
+`cause` runs cause to effect. `condition` runs an if-clause to its dependent
+clause. `prerequisite` records necessity expressed with `only if`.
+`before` runs earlier to later. `overlap` records a temporal association
+licensed by a connective such as `when` or `while`.
+`content` and `purpose` run from the governing clause to its complement.
+Keep the status of both endpoints when projecting links, including causes
+expressed inside quotations or questions. Cross-sentence causal continuations
+require an overt cue and an unambiguous preceding assertion. This can span
+a paragraph boundary.
+Chinese continues to produce the established evidence arrays.
+
+All spans are half-open. Rust and CLI JSON report UTF-8 bytes. Node uses
+UTF-16 code units, including for arguments, utterances and link endpoints.
+Keep the original input or a revision key next to any stored evidence.
+Predicate spans identify occurrences within one revision. For identities
+across chapters or revisions, use caller cast IDs and aliases.
+
+Rust projectors can compare `Proposition::canonical_key(text)` across
+occurrences. The key uses normalized predicate forms, semantic roles and
+supported participant IDs. A definite surface phrase can provide a local
+comparison key when no character ID is available. `state_key(text, role)`
+compares an observed or resulting `State` with a stated prior `Source`.
+The helpers return optional opaque keys scoped to this document. Keep the
+original source anchors and assertion context when comparing keys.
+
+### Predicted syntax and passage ownership
+
+`analyze_document_with_syntax` accepts an English dependency forest alongside
+the source text. Tokens are sorted by nonoverlapping UTF-8 byte spans. Each
+governor is an index in the same array, and a root points to itself. The
+joint mode uses these predictions for governed assertion scope, controlled
+and coordinated arguments, and proposition-level quote attribution.
+`analyzeDocumentWithSyntaxNapi` accepts the same token structure with UTF-16
+source spans and returns the usual document view. Reject and regenerate
+the forest if the source revision changes.
+
+For a local parser and the CLI, prepare the dependency tokens with
+`tests/corpus/tools/prepare_dependency_syntax.py` and call
+`narrative-graph document chapter.txt --syntax syntax.json`. This script
+parses bounded source windows and rebases tokens before decoding. The
+extractor resolves identities and evidence over the full input document.
+
+To project across scenes, supply sorted, disjoint `SourcePassage` records
+with an ID, text revision and byte range to
+`DocumentAnalysis::proposition_evidence`. The CLI `--passages` option
+emits the same owned evidence view. Each predicate, argument, utterance,
+and link cue retains its document range and any passage-local placement.
+Store cross-passage links with both endpoint owners. The view reports
+unowned spans, unresolved participant identities and unattributed
+quoted propositions.
+
+Calendar comparisons carry derived provenance. An earlier state match
+requires a distinct actual narrator assertion about the same grounded
+holder and a supported ordering anchor. Its scope is the stated earlier
+state.
+`canonical_key_with_lemma` accepts an independently predicted lemma for
+content comparison. Use each occurrence's original predicate and source
+revision as its identity.
+
+### Narrative Lens
+
+The frozen projector consumes `events`, `knowledge`, and `timeline`.
+Upgrading the package alone preserves that path. A proposition-aware
+projector needs to map explicit supported roles and link endpoints to Lens
+facts and premises, retain attribution and stance, and resolve each anchor
+to an exact scene-local source span. Keep the inference engine unchanged
+when evaluating the projection. The evaluation harness exercises the
+existing annotation input as a separate mapping condition. [Evaluation](./EVALUATION.md)
+
+### StoryLogic
+
+Upgrade the Rust dependency to 0.4 only after the release is available.
+The existing paragraph importer gates document analysis on its legacy
+knowledge and state-end prefilters. Read propositions through the document
+path independently of those prefilters. Persist the source key, revision,
+window origin, and local spans. If the importer chunks a paragraph into
+smaller parts, analyze the complete paragraph to retain supported
+cross-sentence links. Translate both endpoints before storing them. Enable
+automatic use of a new role or link only when its projection is validated
+for reader visibility and temporal scope.
+
 ## CLI
 
 ```bash
 cargo install narrative-graph --features cli
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
+narrative-graph document chapter.txt
 ```
 
 Reads a file (or `-` for stdin) and writes candidates as `text` (default) or

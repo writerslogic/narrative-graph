@@ -8,10 +8,12 @@ import type { EventCandidate } from "./EventCandidate";
 import type { FactOccurrence } from "./FactOccurrence";
 import type { KnowledgeFact } from "./KnowledgeFact";
 import type { LockEvidence } from "./LockEvidence";
+import type { Proposition } from "./Proposition";
+import type { PropositionLink } from "./PropositionLink";
 import type { TransferEvidence } from "./TransferEvidence";
 
 /**
- * Relation analysis and character evidence for one document.
+ * Relation, character, and proposition evidence for one document.
  */
 export type DocumentAnalysis = { analysis: Analysis, characters: Array<CharacterProfile>, mentions: Array<CharacterMention>, 
 /**
@@ -37,4 +39,12 @@ transfers: Array<TransferEvidence>,
 /**
  * Physical attributes stated of characters, in source order.
  */
-attributes: Array<AttributeEvidence>, };
+attributes: Array<AttributeEvidence>,
+/**
+ * Predicate–argument occurrences in source order.
+ */
+propositions: Array<Proposition>,
+/**
+ * Explicit links between propositions, anchored by source cues.
+ */
+proposition_links: Array<PropositionLink>, };

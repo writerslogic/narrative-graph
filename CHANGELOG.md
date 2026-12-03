@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Release candidate 0.4.0. Registry publication remains gated on evaluation
+and verification.
+
 ### Added
+
+- English document analysis returns source-anchored predicates, role
+  phrases, factuality, modality and explicit proposition links. Use
+  `narrative-graph document FILE` for JSON or the existing Rust and Node
+  document and series APIs.
+- The npm archive validates CJS and ESM declarations and bundled addons
+  through offline installation before publishing.
 
 - `Options.cast` lists known characters with their aliases. Aliases resolve
   to the member's id, names matching a member by title or diminutive join
@@ -23,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Quotations that narration interrupts to report them are one dialogue line.
+- Explicit single-person addresses ground second-person event arguments
+  within the spoken turn. Embedded reports retain their own scope and
+  overt narrative subjects can carry across wrapped lines.
 - Profiles that name one person, such as Voss and Mr. Voss or Ned and
   Edward, are joined into one character. A female title, or a given-name
   title such as Sir, keeps names apart.
@@ -32,9 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handed her the plate"), an object "it" is no evidence that the name before
   it is a thing, and "I" ends no name.
 
-## [0.3.2] - 2026-12-01
-
-### Changed
+### Single-package distribution prepared in 0.3.2
 
 - The npm package now bundles the prebuilt binaries for every supported
   platform. The separate `narrative-graph-<platform>` packages are no longer

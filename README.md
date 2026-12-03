@@ -2,7 +2,7 @@
 
 <img align="left" width="96" src="assets/logo-black.svg" alt="narrative-graph logo">
 
-Turn prose into candidate relational facts, entirely local. No LLM, no network. Entities, relations, confidence scores and spans, for Rust and Node.
+Extract source-grounded propositions, identities and relationship evidence from prose locally in Rust and Node.
 
 <br clear="left">
 
@@ -102,7 +102,7 @@ Every candidate carries a confidence score from the extraction rule's pattern st
 
 ### Story history and events
 
-`analyze_document` returns a `timeline` with each statement's span and polarity. Engagement, marriage, widowhood, divorce, friendship, enmity and alliance have state labels. The order follows the text, including when a story recounts earlier events. Explicit phrases such as "no longer Dev's friend" mark the end of a state. The `events` output covers explicit duels, proposals, journeys and deaths with a named or resolved actor, plus a target and location where the sentence supplies them.
+`analyze_document` returns a `timeline` with each statement's span and polarity. Engagement, marriage, widowhood, divorce, friendship, enmity and alliance have state labels. The order follows the text, including when a story recounts earlier events. Explicit phrases such as "no longer Dev's friend" mark the end of a state. The specialized `events` view covers explicit duels, proposals, journeys and deaths. The English `propositions` view localizes open-class predicates and argument phrases with polarity, modality and factuality. `proposition_links` records supported causal, conditional, temporal, and complement links between predicate anchors. [Evidence contract and migration](./docs/INTEGRATION.md#propositions-and-links)
 
 Continuity evidence comes in three lists, each from closed patterns in narration. `locks` records a thing locked or unlocked, with who did it when the text says ("Elena locked the study door", "the drawer was not locked"). `transfers` records an object passing from a giver to a receiver ("Marco gave Nora the key", "Dev took the lamp from Marco"). `attributes` records eye, hair and beard colour, complexion, skin and age ("Elena had grey eyes", "Nora was thirty years old"). Each entry carries the object or value text and its span, so equal strings can be compared without being taken for one object.
 
@@ -137,7 +137,7 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | `find_conflicts(text, &Options)` | Claims a passage makes that cannot both be true: a fact and its denial, or two subjects where the relation admits one |
 | `Conflict { kind, left, right }` | Both sides with their evidence; the crate does not decide which one the manuscript meant |
 | `analyze(text, &Options)` | Candidates, aggregates and conflicts from one pass, as `Analysis { candidates, aggregates, conflicts }` |
-| `analyze_document(text, &Options)` | Relation analysis, linked mentions, character profiles, dialogue, story history, events, and knowledge |
+| `analyze_document(text, &Options)` | Propositions and links, relationships, linked mentions, character profiles, dialogue, events, and knowledge |
 | `Series::update_chapter(position, revision, text)` | Add or replace a chapter and keep its current evidence in `Series::aggregates()` |
 
 </details>

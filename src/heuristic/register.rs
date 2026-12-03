@@ -249,6 +249,15 @@ impl Register {
         self.entries.get(name).and_then(Entry::gender)
     }
 
+    pub(super) fn title_gender(&self, name: &str) -> Option<Gender> {
+        let entry = self.entries.get(name)?;
+        match (entry.masculine_title, entry.feminine_title) {
+            (true, false) => Some(Gender::Masculine),
+            (false, true) => Some(Gender::Feminine),
+            _ => None,
+        }
+    }
+
     pub fn observe_role(&mut self, name: &str, gender: Gender) {
         let entry = self.entries.entry(name.to_string()).or_default();
         entry.established = true;

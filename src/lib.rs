@@ -1,25 +1,34 @@
 mod calibration;
 pub mod error;
+mod evidence;
 pub mod heuristic;
+mod propositions;
 mod series;
+pub mod syntax;
 pub mod types;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
 pub use error::{NarrativeGraphError, Result};
+pub use evidence::{
+    EarlierStateMatch, EvidenceAnchor, EvidenceCoverage, OwnedProposition, OwnedPropositionLink,
+    PropositionEvidence, RelationEvidence, SourcePassage,
+};
 #[cfg(feature = "model")]
 pub use heuristic::model::StudentModel;
 pub use heuristic::{
-    analyze, analyze_document, analyze_document_in, analyze_in, extract_aggregates,
-    extract_aggregates_in, extract_candidate_triples, extract_candidate_triples_in, find_conflicts,
-    find_conflicts_in, Context,
+    analyze, analyze_document, analyze_document_in, analyze_document_with_syntax, analyze_in,
+    extract_aggregates, extract_aggregates_in, extract_candidate_triples,
+    extract_candidate_triples_in, find_conflicts, find_conflicts_in, Context,
 };
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
+pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
     AggregateTriple, Analysis, AttributeEvidence, CastMember, CharacterMention, CharacterProfile,
     Conflict, ConflictKind, Dialogue, DialogueLine, DocumentAnalysis, EventCandidate, EventKind,
-    FactOccurrence, FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language, LockEvidence,
-    LockState, MentionKind, Options, Polarity, Rejection, RelationshipState, TransferEvidence,
-    TripleCandidate,
+    FactOccurrence, Factuality, FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language,
+    LockEvidence, LockState, MentionKind, Modality, Options, Polarity, Proposition,
+    PropositionArgument, PropositionKind, PropositionLink, PropositionLinkKind, PropositionRule,
+    Rejection, RelationshipState, SemanticRole, TransferEvidence, TripleCandidate,
 };
 
 #[cfg(feature = "node-api")]

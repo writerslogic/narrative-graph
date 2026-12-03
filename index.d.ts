@@ -9,6 +9,7 @@ import type {
 export {
   analyzeAsyncNapi,
   analyzeDocumentNapi,
+  analyzeDocumentWithSyntaxNapi,
   analyzeNapi,
   extractAggregatesNapi,
   extractCandidateTriplesNapi,
@@ -34,8 +35,12 @@ export type {
   NapiKnowledgeFact,
   NapiLockEvidence,
   NapiOptions,
+  NapiProposition,
+  NapiPropositionArgument,
+  NapiPropositionLink,
   NapiRejection,
   NapiSeriesAggregate,
+  NapiSyntaxToken,
   NapiTransferEvidence,
   NapiTripleCandidate,
 } from './native.js'

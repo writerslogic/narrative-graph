@@ -13,10 +13,12 @@ use crate::heuristic::{
 };
 use crate::types::{
     AggregateTriple, Analysis, CastMember, CharacterProfile, Conflict, ConflictKind,
-    DocumentAnalysis, EventKind, FactOccurrence, Gender, KnowledgeKind, Language, LockState,
-    MentionKind, Options, Polarity, Rejection, RelationshipState, TripleCandidate,
+    DocumentAnalysis, EventKind, FactOccurrence, Factuality, Gender, KnowledgeKind, Language,
+    LockState, MentionKind, Modality, Options, Polarity, Proposition, PropositionArgument,
+    PropositionKind, PropositionLinkKind, PropositionRule, Rejection, RelationshipState,
+    SemanticRole, TripleCandidate,
 };
-use crate::{ChapterPosition, Series};
+use crate::{analyze_document_with_syntax, ChapterPosition, Series, SyntaxInference, SyntaxToken};
 use std::collections::BTreeMap;
 
 #[napi]
@@ -83,6 +85,86 @@ pub fn analyze_document_napi(
     let offsets = Utf16Offsets::new(&text)?;
     let document = analyze_document(&text, &options).map_err(failure)?;
     Ok(to_napi_document(document, &offsets))
+}
+
+/// A source token with a UTF-16 range and an index into the same token array.
+#[napi(object)]
+pub struct NapiSyntaxToken {
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<f64>,
+    pub head: f64,
+    #[napi(ts_type = "import('./bindings/SyntaxKind.js').SyntaxKind")]
+    pub kind: String,
+    #[napi(ts_type = "import('./bindings/Dependency.js').Dependency")]
+    pub dependency: String,
+}
+
+/// Extract propositions with optional caller-predicted grammatical evidence.
+#[napi]
+pub fn analyze_document_with_syntax_napi(
+    text: String,
+    syntax: Vec<NapiSyntaxToken>,
+    opts: Option<NapiOptions>,
+) -> napi::Result<NapiDocumentAnalysis> {
+    let options = to_options(opts)?;
+    let offsets = Utf16Offsets::new(&text)?;
+    let tokens = syntax_from_utf16(&text, syntax)?;
+    let document = analyze_document_with_syntax(&text, &options, &tokens, SyntaxInference::Joint)
+        .map_err(failure)?;
+    Ok(to_napi_document(document, &offsets))
+}
+
+fn syntax_from_utf16(text: &str, syntax: Vec<NapiSyntaxToken>) -> napi::Result<Vec<SyntaxToken>> {
+    let mut offsets = text
+        .char_indices()
+        .map(|(byte, ch)| (byte, ch.len_utf16()))
+        .chain(std::iter::once((text.len(), 0)))
+        .scan(0, |units, (byte, width)| {
+            let at = *units;
+            *units += width;
+            Some((at, byte))
+        })
+        .peekable();
+    let index = |value: f64| {
+        (value >= 0.0 && value <= f64::from(u32::MAX) && value.fract() == 0.0)
+            .then_some(value as usize)
+    };
+    let mut byte_at = |units| {
+        let units = index(units)?;
+        while offsets.peek().is_some_and(|&(at, _)| at < units) {
+            offsets.next();
+        }
+        offsets
+            .peek()
+            .filter(|&&(at, _)| at == units)
+            .map(|&(_, byte)| byte)
+    };
+    syntax
+        .into_iter()
+        .enumerate()
+        .map(|(i, token)| {
+            let invalid = || {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("Invalid syntax token at index {i}"),
+                )
+            };
+            let [start, end] = token.span.as_slice() else {
+                return Err(invalid());
+            };
+            Ok(SyntaxToken {
+                span: [
+                    byte_at(*start).ok_or_else(invalid)?,
+                    byte_at(*end).ok_or_else(invalid)?,
+                ],
+                head: index(token.head).ok_or_else(invalid)?,
+                kind: serde_json::from_value(serde_json::Value::String(token.kind))
+                    .map_err(|_| invalid())?,
+                dependency: serde_json::from_value(serde_json::Value::String(token.dependency))
+                    .map_err(|_| invalid())?,
+            })
+        })
+        .collect()
 }
 
 /// `analyzeNapi` on the libuv worker pool, so a long manuscript does not block
@@ -179,6 +261,8 @@ impl Utf16Offsets {
             locks,
             transfers,
             attributes,
+            propositions,
+            proposition_links,
         } = document;
         let offsets = timeline
             .iter()
@@ -193,6 +277,7 @@ impl Utf16Offsets {
                 line.spoken_spans
                     .iter()
                     .copied()
+                    .chain([line.span])
                     .chain(line.tag_span)
                     .flatten()
             }))
@@ -215,6 +300,18 @@ impl Utf16Offsets {
                 attributes
                     .iter()
                     .flat_map(|a| [a.value_span, a.span].into_iter().flatten()),
+            )
+            .chain(propositions.iter().flat_map(|p| {
+                [p.span, p.predicate]
+                    .into_iter()
+                    .chain(p.utterance)
+                    .chain(p.arguments.iter().map(|a| a.span))
+                    .flatten()
+            }))
+            .chain(
+                proposition_links
+                    .iter()
+                    .flat_map(|l| [l.from, l.to, l.cue].into_iter().flatten()),
             );
         Self::Sparse(offsets.map(|byte| (byte, table[byte])).collect())
     }
@@ -436,6 +533,59 @@ pub struct NapiDocumentAnalysis {
     pub locks: Vec<NapiLockEvidence>,
     pub transfers: Vec<NapiTransferEvidence>,
     pub attributes: Vec<NapiAttributeEvidence>,
+    pub propositions: Vec<NapiProposition>,
+    pub proposition_links: Vec<NapiPropositionLink>,
+}
+
+#[napi(object)]
+pub struct NapiProposition {
+    #[napi(ts_type = "import('./bindings/PropositionKind.js').PropositionKind")]
+    pub kind: String,
+    #[napi(ts_type = "import('./bindings/PropositionRule.js').PropositionRule")]
+    pub rule: String,
+    /// Source clause in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<u32>,
+    /// Predicate anchor in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub predicate: Vec<u32>,
+    pub arguments: Vec<NapiPropositionArgument>,
+    #[napi(ts_type = "import('./bindings/Polarity.js').Polarity")]
+    pub polarity: String,
+    #[napi(ts_type = "import('./bindings/Factuality.js').Factuality")]
+    pub factuality: String,
+    #[napi(ts_type = "import('./bindings/Modality.js').Modality")]
+    pub modality: String,
+    pub speaker: Option<String>,
+    pub listener: Option<String>,
+    /// Associated utterance in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub utterance: Option<Vec<u32>>,
+}
+
+#[napi(object)]
+pub struct NapiPropositionArgument {
+    #[napi(ts_type = "import('./bindings/SemanticRole.js').SemanticRole")]
+    pub role: String,
+    /// Argument phrase in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<u32>,
+    pub entity: Option<String>,
+}
+
+#[napi(object)]
+pub struct NapiPropositionLink {
+    #[napi(ts_type = "import('./bindings/PropositionLinkKind.js').PropositionLinkKind")]
+    pub kind: String,
+    /// Source predicate anchor in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub from: Vec<u32>,
+    /// Target predicate anchor in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub to: Vec<u32>,
+    /// Link cue in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub cue: Vec<u32>,
 }
 
 #[napi(object)]
@@ -580,6 +730,8 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
         locks,
         transfers,
         attributes,
+        propositions,
+        proposition_links,
     } = document;
     NapiDocumentAnalysis {
         analysis: convert_analysis(analysis, offsets),
@@ -688,6 +840,120 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
                 span: offsets.span(a.span),
             })
             .collect(),
+        propositions: propositions
+            .into_iter()
+            .map(|p| to_napi_proposition(p, offsets))
+            .collect(),
+        proposition_links: proposition_links
+            .into_iter()
+            .map(|l| NapiPropositionLink {
+                kind: match l.kind {
+                    PropositionLinkKind::Cause => "cause",
+                    PropositionLinkKind::Condition => "condition",
+                    PropositionLinkKind::Prerequisite => "prerequisite",
+                    PropositionLinkKind::Before => "before",
+                    PropositionLinkKind::Overlap => "overlap",
+                    PropositionLinkKind::Content => "content",
+                    PropositionLinkKind::Purpose => "purpose",
+                }
+                .into(),
+                from: offsets.span(l.from),
+                to: offsets.span(l.to),
+                cue: offsets.span(l.cue),
+            })
+            .collect(),
+    }
+}
+
+fn to_napi_proposition(proposition: Proposition, offsets: &Utf16Offsets) -> NapiProposition {
+    let Proposition {
+        kind,
+        rule,
+        span,
+        predicate,
+        arguments,
+        polarity: predicate_polarity,
+        factuality,
+        modality,
+        speaker,
+        listener,
+        utterance,
+    } = proposition;
+    NapiProposition {
+        kind: match kind {
+            PropositionKind::Action => "action",
+            PropositionKind::State => "state",
+            PropositionKind::StateChange => "state_change",
+            PropositionKind::Communication => "communication",
+            PropositionKind::Knowledge => "knowledge",
+            PropositionKind::Belief => "belief",
+            PropositionKind::Intention => "intention",
+            PropositionKind::Goal => "goal",
+            PropositionKind::Commitment => "commitment",
+            PropositionKind::Resolution => "resolution",
+        }
+        .into(),
+        rule: match rule {
+            PropositionRule::Finite => "finite",
+            PropositionRule::Auxiliary => "auxiliary",
+            PropositionRule::Copular => "copular",
+            PropositionRule::Coordinated => "coordinated",
+            PropositionRule::Complement => "complement",
+            PropositionRule::Inverted => "inverted",
+            PropositionRule::Imperative => "imperative",
+            PropositionRule::SpeechTag => "speech_tag",
+        }
+        .into(),
+        span: offsets.span(span),
+        predicate: offsets.span(predicate),
+        arguments: arguments
+            .into_iter()
+            .map(
+                |PropositionArgument { role, span, entity }| NapiPropositionArgument {
+                    role: match role {
+                        SemanticRole::Agent => "agent",
+                        SemanticRole::Patient => "patient",
+                        SemanticRole::Theme => "theme",
+                        SemanticRole::Experiencer => "experiencer",
+                        SemanticRole::Speaker => "speaker",
+                        SemanticRole::Recipient => "recipient",
+                        SemanticRole::Instrument => "instrument",
+                        SemanticRole::Source => "source",
+                        SemanticRole::Destination => "destination",
+                        SemanticRole::Location => "location",
+                        SemanticRole::Time => "time",
+                        SemanticRole::Content => "content",
+                        SemanticRole::State => "state",
+                        SemanticRole::Subject => "subject",
+                    }
+                    .into(),
+                    span: offsets.span(span),
+                    entity,
+                },
+            )
+            .collect(),
+        polarity: polarity(predicate_polarity),
+        factuality: match factuality {
+            Factuality::Asserted => "asserted",
+            Factuality::Reported => "reported",
+            Factuality::Embedded => "embedded",
+            Factuality::Hypothetical => "hypothetical",
+            Factuality::Question => "question",
+            Factuality::Directive => "directive",
+        }
+        .into(),
+        modality: match modality {
+            Modality::Actual => "actual",
+            Modality::Possible => "possible",
+            Modality::Necessary => "necessary",
+            Modality::Future => "future",
+            Modality::Conditional => "conditional",
+            Modality::Intended => "intended",
+        }
+        .into(),
+        speaker,
+        listener,
+        utterance: utterance.map(|span| offsets.span(span)),
     }
 }
 

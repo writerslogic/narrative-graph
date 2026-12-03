@@ -9,5 +9,6 @@ export const findConflictsNapi = binding.findConflictsNapi
 export const analyzeNapi = binding.analyzeNapi
 export const analyzeAsyncNapi = binding.analyzeAsyncNapi
 export const analyzeDocumentNapi = binding.analyzeDocumentNapi
+export const analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 export const NarrativeSeries = binding.NarrativeSeries
 export default binding

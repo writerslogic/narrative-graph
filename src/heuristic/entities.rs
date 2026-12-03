@@ -530,6 +530,15 @@ pub(super) fn first_person_mentions(
     narrator: &str,
     quotes: &QuoteMap,
 ) -> Vec<EntityCandidate> {
+    personal_mentions(text, pack.first_person_pronouns, narrator, quotes)
+}
+
+pub(super) fn personal_mentions(
+    text: &str,
+    forms: &[&str],
+    identity: &str,
+    quotes: &QuoteMap,
+) -> Vec<EntityCandidate> {
     let mut found = Vec::new();
     let mut word_start: Option<usize> = None;
     let sentinel = std::iter::once((text.len(), ' '));
@@ -546,15 +555,10 @@ pub(super) fn first_person_mentions(
         // continues past an apostrophe into letters is not a lone "i" only when
         // it is something else ("ill" never reaches here: the walk is by
         // alphabetic run).
-        if pack
-            .first_person_pronouns
-            .iter()
-            .any(|p| word.eq_ignore_ascii_case(p))
-            && !quotes.inside(start)
-        {
+        if forms.iter().any(|p| word.eq_ignore_ascii_case(p)) && !quotes.inside(start) {
             found.push(EntityCandidate {
                 text: word.to_string(),
-                normalized: narrator.to_string(),
+                normalized: identity.to_string(),
                 start,
                 end: byte_pos,
                 pronoun: true,

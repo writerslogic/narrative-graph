@@ -1,4 +1,18 @@
-import { analyzeDocumentNapi, extractCandidateTriplesNapi, NarrativeSeries, NapiOptions, NapiTripleCandidate } from '../../index.js'
+import binding, {
+  analyzeDocumentNapi,
+  analyzeDocumentWithSyntaxNapi,
+  extractCandidateTriplesNapi,
+  NarrativeSeries,
+  type NapiOptions,
+  type NapiProposition,
+  type NapiPropositionArgument,
+  type NapiPropositionLink,
+  type NapiSyntaxToken,
+  type NapiTripleCandidate,
+} from 'narrative-graph'
+
+const defaultExport: typeof analyzeDocumentNapi = binding.analyzeDocumentNapi
+void defaultExport
 
 // Minimal call must type-check with no options.
 const bare: NapiTripleCandidate[] = extractCandidateTriplesNapi('Elena is Marco\'s sister.')
@@ -38,6 +52,9 @@ const badOpts: NapiOptions = { minConfidence: 'high' }
 void badOpts
 
 const document = analyzeDocumentNapi('Cass met Nora.')
+const syntax: NapiSyntaxToken[] = [{ span: [5, 8], head: 0, kind: 'verb', dependency: 'root' }]
+const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.', syntax)
+void decoded
 const confidence: number | undefined = document.timeline[0]?.calibratedConfidence
 const unattributed: number = document.dialogue.unattributed
 const speaker: string | undefined = document.dialogue.lines[0]?.speaker
@@ -46,8 +63,13 @@ const tagSpan: number[] | undefined | null = document.dialogue.lines[0]?.tagSpan
 const lockState: string | undefined = document.locks[0]?.state
 const receiver: string | undefined = document.transfers[0]?.receiver
 const value: string | undefined = document.attributes[0]?.value
+const proposition: NapiProposition | undefined = document.propositions[0]
+const predicate: [number, number] | undefined = proposition?.predicate
+const argument: NapiPropositionArgument | undefined = proposition?.arguments[0]
+const link: NapiPropositionLink | undefined = document.propositionLinks[0]
+const cause: NapiPropositionLink['kind'] = 'cause'
 const cast: NapiOptions = { cast: [{ id: 'nora', aliases: ['Nora'] }], separate: [['Dev', 'Nora']] }
-void [tagSpan, lockState, receiver, value, cast]
+void [tagSpan, lockState, receiver, value, predicate, argument, link, cause, cast]
 const series = new NarrativeSeries(opts)
 const updated: boolean = series.updateChapter(1, 1, 1, 'Cass met Nora.')
 const span: number[] | undefined = series.aggregates()[0]?.spans[0]?.span

@@ -173,6 +173,26 @@ fn keeps_apart(a: &BTreeSet<String>, b: &BTreeSet<String>, separate: &[[String; 
         .any(|[x, y]| a.contains(x) && b.contains(y) || a.contains(y) && b.contains(x))
 }
 
+pub(super) fn can_reassign(
+    surface: &str,
+    id: &str,
+    target: &crate::CharacterProfile,
+    opts: &Options,
+) -> bool {
+    if target.id != id && opts.cast.iter().any(|member| member.id == id) {
+        return false;
+    }
+    if opts.separate.is_empty() || target.id == id {
+        return true;
+    }
+    let own = BTreeSet::from([form(surface), form(id)]);
+    let other = std::iter::once(&target.id)
+        .chain(&target.aliases)
+        .map(|name| form(name))
+        .collect();
+    !keeps_apart(&own, &other, &separations(opts))
+}
+
 fn titled(form: &str, titles: &[&str]) -> bool {
     form.split(' ').any(|word| titles.contains(&word))
 }
@@ -313,7 +333,10 @@ pub(super) fn constrain_redirects(
 /// reference to a joined profile after the group's cast member, or else its
 /// shortest id, so that one group takes one id whichever chapter it is read
 /// in. No group holds two cast members or two names a separation keeps apart.
-pub(crate) fn join_identities(document: &mut DocumentAnalysis, opts: &Options) {
+pub(crate) fn join_identities(
+    document: &mut DocumentAnalysis,
+    opts: &Options,
+) -> BTreeMap<String, String> {
     let separate = separations(opts);
     let cast: BTreeSet<&str> = opts.cast.iter().map(|m| m.id.as_str()).collect();
     let reduced: Vec<Option<Reduced>> = document
@@ -411,7 +434,7 @@ pub(crate) fn join_identities(document: &mut DocumentAnalysis, opts: &Options) {
         heads.push((head, members.clone()));
     }
     if rename.is_empty() {
-        return;
+        return rename;
     }
     for (head, members) in heads {
         let mut aliases = BTreeSet::new();
@@ -455,6 +478,13 @@ pub(crate) fn join_identities(document: &mut DocumentAnalysis, opts: &Options) {
             renamed(target);
         }
     }
+    for proposition in &mut document.propositions {
+        for argument in &mut proposition.arguments {
+            if let Some(entity) = &mut argument.entity {
+                renamed(entity);
+            }
+        }
+    }
     for fact in &mut document.knowledge {
         renamed(&mut fact.actor);
         if let Some(recipient) = &mut fact.recipient {
@@ -486,6 +516,7 @@ pub(crate) fn join_identities(document: &mut DocumentAnalysis, opts: &Options) {
         }
     }
     document.dialogue = Dialogue::from_lines(lines);
+    rename
 }
 
 /// Leaves unknown each speaker and listener of `document` outside `cast`.

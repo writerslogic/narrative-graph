@@ -17,22 +17,28 @@ pub mod pack;
 mod quotes;
 mod register;
 mod relations;
+mod resolver;
 mod segment;
 
 use crate::types::{
     AggregateTriple, Analysis, AttributeEvidence, CharacterMention, CharacterProfile, Conflict,
     Dialogue, DocumentAnalysis, EventCandidate, FactOccurrence, KnowledgeFact, Language,
-    LockEvidence, MentionKind, Options, Polarity, RelationshipState, TransferEvidence,
-    TripleCandidate,
+    LockEvidence, MentionKind, Options, Polarity, Proposition, PropositionLink, RelationshipState,
+    TransferEvidence, TripleCandidate,
 };
-use crate::Result;
+use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
+pub(crate) use events::calendar_relation;
 use pack::LanguagePack;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use context::Context;
+#[doc(hidden)]
+#[doc(hidden)]
+pub use dialogue::QuoteMerging;
 pub use entities::extract_entities;
 pub use relations::normalize_relation;
+pub use resolver::{Resolution, ResolutionTrace};
 
 /// Extract candidate (subject, relation, object) triples from prose.
 /// Runs the heuristic pipeline: entity detection, relation labeling, co-occurrence scoring, and confidence calculation.
@@ -131,7 +137,98 @@ pub fn analyze_document_in(
     opts: &Options,
     context: &Context,
 ) -> Result<DocumentAnalysis> {
-    let mut evidence = DocumentEvidence::default();
+    analyze_document_inner(
+        text,
+        opts,
+        context,
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        None,
+    )
+}
+
+/// Run the document reader with a fixed identity decoder for comparison.
+#[doc(hidden)]
+pub fn analyze_document_with_resolution(
+    text: &str,
+    opts: &Options,
+    resolution: Resolution,
+    merging: QuoteMerging,
+) -> Result<DocumentAnalysis> {
+    analyze_document_inner(
+        text,
+        opts,
+        &Context::default(),
+        None,
+        resolution,
+        merging,
+        None,
+    )
+}
+
+/// Read the document and report the candidate identities inspected at each quotation.
+#[doc(hidden)]
+pub fn analyze_document_with_hypotheses(
+    text: &str,
+    opts: &Options,
+    resolution: Resolution,
+    merging: QuoteMerging,
+) -> Result<(DocumentAnalysis, ResolutionTrace)> {
+    let mut hypotheses = ResolutionTrace::default();
+    let result = analyze_document_inner(
+        text,
+        opts,
+        &Context::default(),
+        None,
+        resolution,
+        merging,
+        Some(&mut hypotheses),
+    )?;
+    Ok((result, hypotheses))
+}
+
+/// Analyze English prose with an optional caller-provided dependency forest.
+///
+/// # Errors
+///
+/// Returns an error for invalid source offsets, governor indices, cycles, or a non-English language.
+pub fn analyze_document_with_syntax(
+    text: &str,
+    opts: &Options,
+    syntax: &[SyntaxToken],
+    inference: SyntaxInference,
+) -> Result<DocumentAnalysis> {
+    if opts.language != Language::English {
+        return Err(NarrativeGraphError::UnsupportedSyntaxLanguage);
+    }
+    let forest = events::DependencyForest::new(text, syntax)?;
+    analyze_document_inner(
+        text,
+        opts,
+        &Context::default(),
+        Some((forest, inference)),
+        Resolution::default(),
+        QuoteMerging::default(),
+        None,
+    )
+}
+
+fn analyze_document_inner(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+    syntax: Option<(events::DependencyForest<'_>, SyntaxInference)>,
+    resolution: Resolution,
+    merging: QuoteMerging,
+    trace: Option<&mut ResolutionTrace>,
+) -> Result<DocumentAnalysis> {
+    let mut evidence = DocumentEvidence {
+        resolution,
+        merging,
+        hypotheses: trace.is_some().then(ResolutionTrace::default),
+        ..DocumentEvidence::default()
+    };
     let emitted = collect_candidates(text, opts, context, Some(&mut evidence))?;
     let mut timeline: Vec<_> = emitted
         .iter()
@@ -153,22 +250,65 @@ pub fn analyze_document_in(
         mentions: evidence.mentions,
         timeline,
         events: evidence.events,
+        propositions: evidence.propositions,
+        proposition_links: evidence.proposition_links,
         knowledge: evidence.knowledge,
-        dialogue: if opts.language == Language::English {
-            Dialogue::from_lines(dialogue::merge_interrupted(
-                text,
-                evidence.dialogue.lines,
-                &pack::ENGLISH,
-            ))
-        } else {
-            evidence.dialogue
-        },
+        dialogue: evidence.dialogue,
         locks: evidence.locks,
         transfers: evidence.transfers,
         attributes: evidence.attributes,
     };
-    identities::join_identities(&mut document, opts);
+    let renames = identities::join_identities(&mut document, opts);
+    if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
+        for id in hypotheses
+            .quotes
+            .iter_mut()
+            .flat_map(|row| &mut row.candidates)
+            .filter_map(|(id, _)| id.as_mut())
+        {
+            if let Some(rename) = renames.get(id.as_str()) {
+                id.clone_from(rename);
+            }
+        }
+        *out = hypotheses;
+    }
     identities::attribute_within_cast(&mut document, &opts.cast);
+    let joint_syntax = syntax
+        .as_ref()
+        .is_some_and(|(_, inference)| *inference == SyntaxInference::Joint);
+    if let Some((forest, inference)) = syntax {
+        forest.decode(&mut document, inference);
+    }
+    document.propositions.sort_by_key(|p| p.predicate);
+    document.propositions.dedup_by_key(|p| p.predicate);
+    events::attribute(
+        text,
+        &mut document.propositions,
+        &mut document.proposition_links,
+        &document.dialogue,
+    );
+    if joint_syntax {
+        events::ground_syntax_attribution(
+            text,
+            &mut document.propositions,
+            &document.proposition_links,
+        );
+    }
+    if !document.proposition_links.is_empty() {
+        let exists = |span| {
+            document
+                .propositions
+                .binary_search_by_key(&span, |p| p.predicate)
+                .is_ok()
+        };
+        document
+            .proposition_links
+            .retain(|link| link.from != link.to && exists(link.from) && exists(link.to));
+    }
+    document
+        .proposition_links
+        .sort_by_key(|link| (link.cue, link.from, link.to, link.kind));
+    document.proposition_links.dedup();
     Ok(document)
 }
 
@@ -219,7 +359,10 @@ fn collect_candidates(
         return Ok(emit(found, opts, min_confidence));
     }
     let pack = &pack::ENGLISH;
-    let document = coreference::Document::read(text, opts, pack, context);
+    let revised = evidence
+        .as_ref()
+        .is_some_and(|e| e.resolution != Resolution::Legacy);
+    let document = coreference::Document::read(text, opts, pack, context, revised);
     let found = collect_document(text, opts, pack, &document, evidence);
     Ok(emit(found, opts, min_confidence))
 }
@@ -237,9 +380,14 @@ fn confidence_threshold(opts: &Options) -> Result<f32> {
 
 #[derive(Default)]
 struct DocumentEvidence {
+    resolution: Resolution,
+    merging: QuoteMerging,
+    hypotheses: Option<ResolutionTrace>,
     characters: Vec<CharacterProfile>,
     mentions: Vec<CharacterMention>,
     events: Vec<EventCandidate>,
+    propositions: Vec<Proposition>,
+    proposition_links: Vec<PropositionLink>,
     knowledge: Vec<KnowledgeFact>,
     dialogue: Dialogue,
     locks: Vec<LockEvidence>,
@@ -257,17 +405,16 @@ fn collect_document(
     let mut recent = coreference::Recent::default();
     let register = &document.register;
     let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
+    let mut spoken = Vec::new();
     let mut found = Vec::new();
-
-    for sentence in &document.sentences {
+    let read = |sentence: &coreference::Sentence<'_>,
+                turn: &mut dialogue::Turn,
+                recent: &mut coreference::Recent,
+                spoken: &mut Vec<relations::RelationCandidate>| {
         if sentence.paragraph_start {
-            found.extend(
-                turn.finish(&opts.ontology, register, pack, false)
-                    .into_iter()
-                    .map(|r| (r, 0)),
-            );
+            spoken.extend(turn.finish(&opts.ontology, register, pack, false));
         }
-        let entities = document.mentions(sentence, &mut recent, pack);
+        let entities = document.mentions(sentence, recent, pack);
         turn.observe(
             sentence.text,
             sentence.start,
@@ -276,21 +423,101 @@ fn collect_document(
             sentence.opened,
             pack,
         );
+        entities
+    };
 
+    let revised = evidence
+        .as_ref()
+        .is_some_and(|e| e.resolution != Resolution::Legacy);
+    let mut proposed = revised.then(|| {
+        document
+            .sentences
+            .iter()
+            .map(|sentence| read(sentence, &mut turn, &mut recent, &mut spoken))
+            .collect::<Vec<_>>()
+    });
+    if let (Some(evidence), Some(mentions)) = (evidence.as_deref_mut(), &mut proposed) {
+        let baseline = close_dialogue(
+            text,
+            opts,
+            pack,
+            register,
+            std::mem::take(&mut turn),
+            &mut spoken,
+        );
+        evidence.characters = document.characters();
+        evidence.dialogue = Dialogue::from_lines(dialogue::merge_interrupted(
+            text,
+            baseline.lines,
+            pack,
+            evidence.merging,
+        ));
+        resolver::resolve(text, document, opts, mentions, evidence);
+        let lines = &evidence.dialogue.lines;
+        let mut last_end = 0;
+        let ends: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                last_end = last_end.max(line.span[1]);
+                last_end
+            })
+            .collect();
+        spoken.retain(|relation| {
+            let [a, b] = relation.span;
+            let first = ends.partition_point(|&end| end <= a);
+            lines[first..]
+                .iter()
+                .take_while(|line| line.span[0] < b)
+                .any(|line| {
+                    line.span[1] > a
+                        && line.speaker.as_deref() == Some(&relation.subject)
+                        && line.listener.as_deref() == Some(&relation.object)
+                })
+        });
+    }
+
+    let recovered: Vec<_> = evidence
+        .as_ref()
+        .into_iter()
+        .flat_map(|e| &e.dialogue.lines)
+        .flat_map(|line| &line.spoken_spans)
+        .copied()
+        .filter(|&[a, b]| text[a..b].starts_with('‘') && text[a..b].ends_with('’'))
+        .collect();
+    let mut propositions = events::Reader::new(&recovered);
+    for (i, sentence) in document.sentences.iter().enumerate() {
+        let original;
+        let entities = if let Some(mentions) = &proposed {
+            &mentions[i]
+        } else {
+            original = read(sentence, &mut turn, &mut recent, &mut spoken);
+            &original
+        };
+        if sentence.paragraph_start {
+            propositions.break_paragraph();
+        }
         // Look for relations between entity pairs in the same clause
         let scope = relations::Scope {
             register,
             quotes: &sentence.quotes,
         };
         if let Some(evidence) = evidence.as_deref_mut() {
+            propositions.extract(
+                sentence.text,
+                sentence.start,
+                entities,
+                &sentence.quotes,
+                &mut evidence.propositions,
+                &mut evidence.proposition_links,
+            );
             // A stated lock needs no character: "The door was locked."
-            let objects = objects::extract(sentence.text, sentence.start, &entities, pack, &scope);
+            let objects = objects::extract(sentence.text, sentence.start, entities, pack, &scope);
             evidence.locks.extend(objects.locks);
             evidence.transfers.extend(objects.transfers);
             evidence.attributes.extend(attributes::extract(
                 sentence.text,
                 sentence.start,
-                &entities,
+                entities,
                 pack,
                 &scope,
             ));
@@ -332,16 +559,16 @@ fn collect_document(
                             })
                         }),
                 );
-            evidence.events.extend(events::extract(
+            evidence.events.extend(events::legacy::extract(
                 sentence.text,
                 sentence.start,
-                &entities,
+                entities,
                 pack,
                 &scope,
             ));
         }
         found.extend(
-            relations::extract_relations(sentence.text, &entities, &opts.ontology, pack, &scope)
+            relations::extract_relations(sentence.text, entities, &opts.ontology, pack, &scope)
                 .into_iter()
                 .map(|r| (r, sentence.start)),
         );
@@ -349,7 +576,7 @@ fn collect_document(
             knowledge::extract(
                 sentence.text,
                 sentence.start,
-                &entities,
+                entities,
                 pack,
                 &scope,
                 &opts.ontology,
@@ -359,35 +586,54 @@ fn collect_document(
             .map(|r| (r, sentence.start)),
         );
     }
-    found.extend(
-        turn.finish(&opts.ontology, register, pack, true)
-            .into_iter()
-            .map(|r| (r, 0)),
-    );
-    let common = dialogue::common_words(
-        text,
-        found
-            .iter()
-            .filter(|(r, _)| dialogue::is_rule(&r.rule))
-            .flat_map(|(r, _)| [r.subject.as_str(), r.object.as_str()])
-            .chain(turn.line_names()),
-    );
-    found.retain(|(r, _)| {
-        !dialogue::is_rule(&r.rule)
-            || (dialogue::is_voice(&r.subject, 2, &turn, register)
-                && dialogue::is_voice(&r.object, 1, &turn, register)
-                && ![&r.subject, &r.object]
-                    .iter()
-                    .any(|n| common.contains(*n) || pack.sentence_openers.contains(&n.as_str())))
-    });
-    if let Some(evidence) = evidence {
-        evidence.characters = document.characters();
-        evidence.dialogue = turn.into_dialogue(&common, register, pack, &opts.aliases);
+    if !revised {
+        let baseline = close_dialogue(text, opts, pack, register, turn, &mut spoken);
+        if let Some(evidence) = evidence {
+            evidence.characters = document.characters();
+            evidence.dialogue = Dialogue::from_lines(dialogue::merge_interrupted(
+                text,
+                baseline.lines,
+                pack,
+                QuoteMerging::Frozen,
+            ));
+        }
     }
-
-    found.sort_by_key(|(r, offset)| [offset + r.span[0], offset + r.span[1]]);
+    found.extend(spoken.into_iter().map(|row| (row, 0)));
+    found.sort_by_key(|(r, offset)| {
+        [
+            offset + r.span[0],
+            offset + r.span[1],
+            usize::from(dialogue::is_rule(&r.rule)),
+        ]
+    });
 
     found
+}
+
+fn close_dialogue(
+    text: &str,
+    opts: &Options,
+    pack: &LanguagePack,
+    register: &register::Register,
+    mut turn: dialogue::Turn,
+    spoken: &mut Vec<relations::RelationCandidate>,
+) -> Dialogue {
+    spoken.extend(turn.finish(&opts.ontology, register, pack, true));
+    let common = dialogue::common_words(
+        text,
+        spoken
+            .iter()
+            .flat_map(|r| [r.subject.as_str(), r.object.as_str()])
+            .chain(turn.line_names()),
+    );
+    spoken.retain(|r| {
+        dialogue::is_voice(&r.subject, 2, &turn, register)
+            && dialogue::is_voice(&r.object, 1, &turn, register)
+            && ![&r.subject, &r.object]
+                .iter()
+                .any(|n| common.contains(*n) || pack.sentence_openers.contains(&n.as_str()))
+    });
+    turn.into_dialogue(&common, register, pack, &opts.aliases)
 }
 
 /// Score, filter and convert what the readers found.

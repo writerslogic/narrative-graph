@@ -15,7 +15,7 @@ pub(super) struct Sentence<'a> {
     pub quotes: QuoteMap,
     pub opened: bool,
     pub paragraph_start: bool,
-    blank_line: bool,
+    pub(super) blank_line: bool,
     named: Vec<EntityCandidate>,
     definitions: Vec<[usize; 2]>,
     descriptions: Vec<EntityCandidate>,
@@ -33,7 +33,13 @@ pub(super) struct Document<'a> {
 }
 
 impl<'a> Document<'a> {
-    pub fn read(text: &'a str, opts: &Options, pack: &LanguagePack, context: &Context) -> Self {
+    pub fn read(
+        text: &'a str,
+        opts: &Options,
+        pack: &LanguagePack,
+        context: &Context,
+        revise_identities: bool,
+    ) -> Self {
         let aliases = &opts.aliases;
         let mut document = Self {
             sentences: Vec::new(),
@@ -71,6 +77,9 @@ impl<'a> Document<'a> {
         }
         document.observe_names(pack);
         let mut redirects = name_aliases(&document.sentences, &document.register, aliases, pack);
+        if revise_identities {
+            super::resolver::asserted_aliases(&document.sentences, &mut redirects, opts);
+        }
         if !opts.cast.is_empty() || !opts.separate.is_empty() {
             let mut forms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
             for m in document.sentences.iter().flat_map(|s| &s.named) {
@@ -90,8 +99,22 @@ impl<'a> Document<'a> {
             document.observe_names(pack);
         }
         if document.narrator.is_none() {
-            document.narrator = explicit_narrator(&document.sentences)
-                .or_else(|| dialogue::infer_narrator(&document.sentences, pack));
+            let introduced = narrator_introductions(&document.sentences);
+            document.narrator = unique(introduced.iter().copied())
+                .map(str::to_string)
+                .or_else(|| dialogue::infer_narrator(&document.sentences, pack))
+                .or_else(|| {
+                    (revise_identities
+                        && opts.cast.is_empty()
+                        && introduced.is_empty()
+                        && !document
+                            .sentences
+                            .iter()
+                            .flat_map(|s| &s.named)
+                            .any(|m| m.normalized == "narrator")
+                        && dialogue::has_unnamed_narrator(&document.sentences, pack))
+                    .then(|| "narrator".to_string())
+                });
         }
         document.learn_descriptions(pack);
         document
@@ -338,6 +361,27 @@ impl<'a> Document<'a> {
             }
         }
         profiles.into_values().collect()
+    }
+
+    pub(super) fn narrator(&self) -> Option<&str> {
+        self.narrator.as_deref()
+    }
+
+    pub(super) fn description_options<'s>(
+        &'s self,
+        sentence: &Sentence<'_>,
+        pack: &LanguagePack,
+    ) -> impl Iterator<Item = ([usize; 2], &'s BTreeSet<String>)> + 's {
+        person_descriptions(sentence.text, pack, false)
+            .into_iter()
+            .filter_map(move |(start, end, key, _)| {
+                let owners = self.descriptions.get(&key)?;
+                (owners.len() > 1).then_some(([start, end], owners))
+            })
+    }
+
+    pub(super) fn has_ambiguous_descriptions(&self) -> bool {
+        self.descriptions.values().any(|owners| owners.len() > 1)
     }
 
     pub fn mentions(
@@ -614,8 +658,8 @@ impl Sentence<'_> {
     }
 }
 
-fn explicit_narrator(sentences: &[Sentence<'_>]) -> Option<String> {
-    let names: BTreeSet<_> = sentences
+fn narrator_introductions<'a>(sentences: &'a [Sentence<'_>]) -> BTreeSet<&'a str> {
+    sentences
         .iter()
         .flat_map(|sentence| {
             sentence.named.iter().filter_map(|m| {
@@ -629,8 +673,7 @@ fn explicit_narrator(sentences: &[Sentence<'_>]) -> Option<String> {
                 .then_some(m.normalized.as_str())
             })
         })
-        .collect();
-    unique(names.into_iter()).map(str::to_string)
+        .collect()
 }
 
 fn unique<T>(mut values: impl Iterator<Item = T>) -> Option<T> {

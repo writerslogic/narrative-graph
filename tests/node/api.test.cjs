@@ -112,6 +112,79 @@ test('chapter views map tag spans, cast attribution and continuity evidence to U
   assert.throws(() => analyzeDocumentNapi(text, { separate: [['Dev']] }), /two characters/)
 })
 
+test('dependency input validates source boundaries and preserves UTF-16 output', async () => {
+  const { analyzeDocumentWithSyntaxNapi } = await import('../../index.mjs')
+  const text = '🦊 Éva ordered Luc to leave.'
+  const token = (word, head, kind, dependency) => {
+    const start = text.indexOf(word)
+    return { span: [start, start + word.length], head, kind, dependency }
+  }
+  const syntax = [
+    token('Éva', 1, 'nominal', 'subject'),
+    token('ordered', 1, 'verb', 'root'),
+    token('Luc', 1, 'nominal', 'object'),
+    token('to', 4, 'other', 'auxiliary'),
+    token('leave', 1, 'infinitive', 'open_complement'),
+  ]
+  const doc = analyzeDocumentWithSyntaxNapi(text, syntax)
+  const proposition = doc.propositions.find(p => text.slice(...p.predicate) === 'leave')
+  assert.equal(proposition.factuality, 'embedded')
+  assert.equal(text.slice(...proposition.arguments[0].span), 'Luc')
+  assert.throws(() => analyzeDocumentWithSyntaxNapi(text, [
+    { ...syntax[0], span: [1, 2] }, ...syntax.slice(1),
+  ]), /Invalid syntax token/)
+  assert.throws(() => analyzeDocumentWithSyntaxNapi(text, [
+    { ...syntax[0], head: 1.5 }, ...syntax.slice(1),
+  ]), /Invalid syntax token/)
+})
+
+test('document and cached chapter map nested proposition evidence to UTF-16', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text =
+    '🦊. “Nora recalibrated the dial because the battery failed,” said Elena. Nora did not replace the spring.'
+  const opts = { aliases: { Nora: 'operator', Elena: 'observer' } }
+  const series = new NarrativeSeries(opts)
+  series.updateChapter(1, 1, 1, text)
+  for (const view of [analyzeDocumentNapi(text, opts), series.chapter(1, 1)]) {
+    const proposition = view.propositions.find(({ predicate }) => text.slice(...predicate) === 'recalibrated')
+    assert.ok(proposition)
+    assert.match(text.slice(...proposition.span), /^Nora recalibrated the dial/)
+    assert.equal(proposition.polarity, 'asserted')
+    assert.equal(proposition.factuality, 'reported')
+    assert.equal(proposition.speaker, 'observer')
+    assert.equal(text.slice(...proposition.utterance), '“Nora recalibrated the dial because the battery failed,”')
+    assert.ok(proposition.arguments.some(({ entity, span }) => entity === 'operator' && text.slice(...span) === 'Nora'))
+    assert.ok(proposition.arguments.some(({ span }) => text.slice(...span) === 'the dial'))
+    const cause = view.propositionLinks.find(({ kind }) => kind === 'cause')
+    assert.ok(cause)
+    assert.deepEqual([cause.from, cause.to, cause.cue].map((span) => text.slice(...span)), [
+      'failed',
+      'recalibrated',
+      'because',
+    ])
+    const denial = view.propositions.find(({ predicate }) => text.slice(...predicate) === 'replace')
+    assert.equal(denial?.polarity, 'denied')
+  }
+})
+
+test('document and cached chapter preserve exact temporal endpoints and cues', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '🦊. Alice went to London; then Robert went to Paris.\n\nIn 1904, Alice opened the gate.\n\nOn 1901-03-04, Robert inspected the gate.'
+  const series = new NarrativeSeries()
+  series.updateChapter(1, 1, 1, text)
+  for (const document of [analyzeDocumentNapi(text), series.chapter(1, 1)]) {
+    const links = document.propositionLinks.filter(link => link.kind === 'before')
+    assert.deepEqual(links.map(({ from, to, cue }) => [from, to, cue].map(span => text.slice(...span))), [
+      ['went', 'went', 'then'],
+      ['inspected', 'opened', 'On 1901-03-04'],
+    ])
+    const secondJourney = document.propositions.find(p => p.predicate[0] === links[0].to[0])
+    assert.equal(text.slice(...secondJourney.span), 'Robert went to Paris')
+    assert.equal(secondJourney.factuality, 'asserted')
+    assert.equal(secondJourney.modality, 'actual')
+  }
+})
+
 test('series instances keep separate chapter state across entry points', async () => {
   const { NarrativeSeries: ESMSeries } = await import('narrative-graph')
   const first = new NarrativeSeries()

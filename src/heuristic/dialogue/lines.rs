@@ -12,6 +12,7 @@ pub(super) struct Line {
     /// tag's byte range.
     speakers: BTreeMap<String, [usize; 2]>,
     listeners: BTreeSet<String>,
+    reported: bool,
 }
 
 impl Line {
@@ -112,7 +113,8 @@ pub(super) fn observe(
         {
             continue;
         }
-        let Some(mut tag) = speech_tag_span(sentence, mention, quotes, pack) else {
+        let Some(mut tag) = speech_tag_span(sentence, [mention.start, mention.end], quotes, pack)
+        else {
             continue;
         };
         let recipient = mentions[index + 1..]
@@ -137,6 +139,23 @@ pub(super) fn observe(
             }
         }
     }
+    for (word, start) in super::words(sentence) {
+        let end = start + word.len();
+        if quotes.inside(start)
+            || !(word.eq_ignore_ascii_case("i")
+                || pack
+                    .subject_pronouns
+                    .iter()
+                    .any(|p| word.eq_ignore_ascii_case(p)))
+        {
+            continue;
+        }
+        if let Some((fragment, _)) = speech_tag_span(sentence, [start, end], quotes, pack)
+            .and_then(|tag| attaches_to(sentence, ranges, tag))
+        {
+            fragments[fragment].reported = true;
+        }
+    }
     for (i, ((start, end), mut line)) in ranges.iter().copied().zip(fragments).enumerate() {
         let continuous = i == 0 && open;
         let spoken = &sentence[start..end];
@@ -154,13 +173,17 @@ pub(super) fn observe(
             || start == 0
             || previous
             || introduced
+            || line.reported
             || resumes[i]
             || !line.speakers.is_empty())
         {
             continue;
         }
         line.spoken.push([offset + start, offset + end]);
-        if let Some(previous) = lines.last_mut().filter(|_| continuous || resumes[i]) {
+        if let Some(previous) = lines
+            .last_mut()
+            .filter(|previous| continuous || resumes[i] && !different_tags(previous, &line))
+        {
             previous.append(line, continuous);
         } else if spoken
             .chars()
@@ -171,13 +194,19 @@ pub(super) fn observe(
     }
 }
 
+fn different_tags(previous: &Line, next: &Line) -> bool {
+    previous.speakers.len() == 1
+        && next.speakers.len() == 1
+        && previous.speakers.keys().next() != next.speakers.keys().next()
+}
+
 fn is_address(sentence: &str, mention: &EntityCandidate, quotes: &QuoteMap) -> bool {
     let final_address = sentence[..mention.start].trim_end().ends_with(',')
         && sentence[mention.end..].trim_start().starts_with('.');
     (is_vocative(sentence, mention) || final_address) && !interrupted(sentence, mention, quotes)
 }
 
-fn attaches_to(
+pub(super) fn attaches_to(
     sentence: &str,
     ranges: &[(usize, usize)],
     [start, end]: [usize; 2],

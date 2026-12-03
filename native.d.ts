@@ -2,14 +2,6 @@
 /* eslint-disable */
 
 /**
- * Which binding artifact the generated loader actually loaded: `'native'` for
- * a native addon, otherwise the `platformArchABI` of the WASI flavor. Every
- * flavor napi-rs can build is listed, because `NAPI_RS_NATIVE_LIBRARY_PATH`
- * can point the loader at a WASI artifact this package does not build itself.
- */
-export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
-
-/**
  * `analyzeNapi` on the libuv worker pool, so a long manuscript does not block
  * the calling JavaScript thread. Options are validated before the task is
  * queued.
@@ -17,6 +9,9 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 export declare function analyzeAsyncNapi(text: string, opts?: NapiOptions | undefined | null): Promise<NapiAnalysis>
 
 export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null): NapiDocumentAnalysis
+
+/** Extract propositions with optional caller-predicted grammatical evidence. */
+export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null): NapiDocumentAnalysis
 
 /** Candidates, aggregates and conflicts from one pass over the text. */
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
@@ -132,6 +127,8 @@ export interface NapiDocumentAnalysis {
   locks: Array<NapiLockEvidence>
   transfers: Array<NapiTransferEvidence>
   attributes: Array<NapiAttributeEvidence>
+  propositions: Array<NapiProposition>
+  propositionLinks: Array<NapiPropositionLink>
 }
 
 export interface NapiEventCandidate {
@@ -193,6 +190,40 @@ export interface NapiOptions {
   separate?: Array<Array<string>>
 }
 
+export interface NapiProposition {
+  kind: import('./bindings/PropositionKind.js').PropositionKind
+  rule: import('./bindings/PropositionRule.js').PropositionRule
+  /** Source clause in UTF-16 code units. */
+  span: [number, number]
+  /** Predicate anchor in UTF-16 code units. */
+  predicate: [number, number]
+  arguments: Array<NapiPropositionArgument>
+  polarity: import('./bindings/Polarity.js').Polarity
+  factuality: import('./bindings/Factuality.js').Factuality
+  modality: import('./bindings/Modality.js').Modality
+  speaker?: string
+  listener?: string
+  /** Associated utterance in UTF-16 code units. */
+  utterance?: [number, number]
+}
+
+export interface NapiPropositionArgument {
+  role: import('./bindings/SemanticRole.js').SemanticRole
+  /** Argument phrase in UTF-16 code units. */
+  span: [number, number]
+  entity?: string
+}
+
+export interface NapiPropositionLink {
+  kind: import('./bindings/PropositionLinkKind.js').PropositionLinkKind
+  /** Source predicate anchor in UTF-16 code units. */
+  from: [number, number]
+  /** Target predicate anchor in UTF-16 code units. */
+  to: [number, number]
+  /** Link cue in UTF-16 code units. */
+  cue: [number, number]
+}
+
 export interface NapiRejection {
   subject: string
   relation: string
@@ -207,6 +238,14 @@ export interface NapiSeriesAggregate {
   confidence: number
   spans: Array<NapiChapterSpan>
   rules: Array<string>
+}
+
+/** A source token with a UTF-16 range and an index into the same token array. */
+export interface NapiSyntaxToken {
+  span: [number, number]
+  head: number
+  kind: import('./bindings/SyntaxKind.js').SyntaxKind
+  dependency: import('./bindings/Dependency.js').Dependency
 }
 
 export interface NapiTransferEvidence {

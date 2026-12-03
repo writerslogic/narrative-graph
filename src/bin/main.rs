@@ -1,8 +1,14 @@
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
-use narrative_graph::{extract_candidate_triples, Language, Options};
+use narrative_graph::heuristic::{
+    analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
+};
+use narrative_graph::{
+    analyze_document, analyze_document_with_syntax, extract_candidate_triples, Language, Options,
+    SourcePassage, SyntaxInference, SyntaxToken,
+};
 use std::fs;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -16,6 +22,37 @@ struct Args {
 
 #[derive(Parser, Debug)]
 enum Command {
+    /// Analyze a document and write its source evidence as JSON
+    Document {
+        /// Input file (or - for stdin)
+        #[arg(value_name = "FILE")]
+        input: PathBuf,
+
+        /// Language of the text
+        #[arg(long, value_enum, default_value_t = Lang::English)]
+        language: Lang,
+
+        /// JSON dependency tokens with half-open UTF-8 byte offsets
+        #[arg(long, value_name = "FILE")]
+        syntax: Option<PathBuf>,
+
+        /// Emit proposition evidence with owners from a JSON array of source passages
+        #[arg(long, value_name = "FILE")]
+        passages: Option<PathBuf>,
+
+        /// Dependency decoding strategy
+        #[arg(long, value_enum, default_value_t = SyntaxMode::Joint, requires = "syntax", hide = true)]
+        syntax_mode: SyntaxMode,
+
+        #[arg(long, value_enum, hide = true, conflicts_with = "syntax")]
+        resolution: Option<ResolutionMode>,
+
+        #[arg(long, value_enum, hide = true, requires = "resolution")]
+        quote_merge: Option<MergeMode>,
+
+        #[arg(long, hide = true, conflicts_with_all = ["syntax", "passages"])]
+        speaker_candidates: bool,
+    },
     /// Extract candidate triples from a file
     Extract {
         /// Input file (or - for stdin)
@@ -53,7 +90,114 @@ enum Format {
     Text,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum SyntaxMode {
+    Independent,
+    Shared,
+    Joint,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ResolutionMode {
+    Contextual,
+    Tracker,
+    Local,
+    Legacy,
+}
+
+impl From<ResolutionMode> for Resolution {
+    fn from(mode: ResolutionMode) -> Self {
+        match mode {
+            ResolutionMode::Contextual => Self::Contextual,
+            ResolutionMode::Tracker => Self::Tracker,
+            ResolutionMode::Local => Self::Local,
+            ResolutionMode::Legacy => Self::Legacy,
+        }
+    }
+}
+
+impl From<SyntaxMode> for SyntaxInference {
+    fn from(mode: SyntaxMode) -> Self {
+        match mode {
+            SyntaxMode::Independent => Self::Independent,
+            SyntaxMode::Shared => Self::Shared,
+            SyntaxMode::Joint => Self::Joint,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum MergeMode {
+    Frozen,
+    V4e,
+    Continuation,
+}
+
+impl From<MergeMode> for QuoteMerging {
+    fn from(mode: MergeMode) -> Self {
+        match mode {
+            MergeMode::Frozen => Self::Frozen,
+            MergeMode::V4e => Self::V4e,
+            MergeMode::Continuation => Self::Continuation,
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
+    let command = Args::parse().command;
+    if let Command::Document {
+        input,
+        language,
+        syntax,
+        passages,
+        syntax_mode,
+        resolution,
+        quote_merge,
+        speaker_candidates,
+    } = command
+    {
+        let text = read_input(&input)?;
+        let options = Options {
+            language: language.into(),
+            ..Options::default()
+        };
+        let mut out = BufWriter::new(io::stdout().lock());
+        let merging = quote_merge.map(QuoteMerging::from).unwrap_or_default();
+        if speaker_candidates {
+            let analysis = analyze_document_with_hypotheses(
+                &text,
+                &options,
+                resolution.map(Resolution::from).unwrap_or_default(),
+                merging,
+            )?;
+            serde_json::to_writer(&mut out, &analysis)?;
+            return output_result(out.flush());
+        }
+        let document = if let Some(path) = syntax {
+            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
+            let tokens: Vec<SyntaxToken> = serde_json::from_reader(BufReader::new(file))
+                .with_context(|| format!("Read dependency tokens from {}", path.display()))?;
+            analyze_document_with_syntax(&text, &options, &tokens, syntax_mode.into())?
+        } else if let Some(mode) = resolution {
+            analyze_document_with_resolution(&text, &options, mode.into(), merging)?
+        } else {
+            analyze_document(&text, &options)?
+        };
+        let encoded = if let Some(path) = passages {
+            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
+            let passages: Vec<SourcePassage> = serde_json::from_reader(BufReader::new(file))
+                .with_context(|| format!("Read source passages from {}", path.display()))?;
+            let evidence = document.proposition_evidence(&text, &passages)?;
+            serde_json::to_writer(&mut out, &evidence)
+        } else {
+            serde_json::to_writer(&mut out, &document)
+        };
+        let result = encoded.map_err(io::Error::from).and_then(|()| {
+            writeln!(out)?;
+            out.flush()
+        });
+        return output_result(result);
+    }
     let Command::Extract {
         input,
         min_confidence,
@@ -61,27 +205,18 @@ fn main() -> anyhow::Result<()> {
         language,
         #[cfg(feature = "model")]
         model,
-    } = Args::parse().command;
-
-    let text = if input.as_os_str() == "-" {
-        let mut buffer = String::new();
-        io::stdin()
-            .read_to_string(&mut buffer)
-            .context("failed to read stdin")?;
-        buffer
-    } else {
-        fs::read_to_string(&input).with_context(|| format!("failed to read {}", input.display()))?
+    } = command
+    else {
+        unreachable!();
     };
+    let text = read_input(&input)?;
 
     let opts = Options {
         aliases: Default::default(),
         min_confidence: Some(min_confidence),
         rejections: Default::default(),
         ontology: Default::default(),
-        language: match language {
-            Lang::English => Language::English,
-            Lang::Chinese => Language::Chinese,
-        },
+        language: language.into(),
         ..Options::default()
     };
     #[cfg(feature = "model")]
@@ -94,7 +229,32 @@ fn main() -> anyhow::Result<()> {
     #[cfg(not(feature = "model"))]
     let candidates = extract_candidate_triples(&text, &opts)?;
 
-    match write_candidates(&candidates, format) {
+    output_result(write_candidates(&candidates, format))
+}
+
+impl From<Lang> for Language {
+    fn from(value: Lang) -> Self {
+        match value {
+            Lang::English => Self::English,
+            Lang::Chinese => Self::Chinese,
+        }
+    }
+}
+
+fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
+    if input.as_os_str() == "-" {
+        let mut buffer = String::new();
+        io::stdin()
+            .read_to_string(&mut buffer)
+            .context("failed to read stdin")?;
+        Ok(buffer)
+    } else {
+        fs::read_to_string(input).with_context(|| format!("failed to read {}", input.display()))
+    }
+}
+
+fn output_result(result: io::Result<()>) -> anyhow::Result<()> {
+    match result {
         // A closed pipe (`| head`) is the reader finishing, not a failure.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         other => other.context("failed to write output"),

@@ -60,9 +60,37 @@ one of two collapses      (src/heuristic/mod.rs, src/heuristic/aggregate.rs)
   v
 Vec<TripleCandidate>  /  Vec<AggregateTriple>  ->  find_conflicts
 
-analyze_document also exposes the profiles, linked mentions, individual facts,
-events, and knowledge statements.
+analyze_document also exposes profiles, linked mentions, specialized facts,
+and source-grounded propositions.
 ```
+
+## Proposition extraction
+
+The English document path shares the sentence boundaries, quote ranges,
+mention register and recent coreference context with relation extraction.
+The clause reader reuses a bounded token buffer, locates predicates from
+finite morphology, auxiliaries and construction, and uses a compact
+semantic vocabulary to refine only supported predicate classes. Unseen
+predicates can still produce action or state candidates. Exact source
+ranges anchor argument phrases and links.
+
+Clause boundaries, predicate heads, inherited arguments, and stance are
+resolved together. The reader checks both sides of explicit connectives
+before emitting a link, can discard tentative parses, and caps sentence
+token count and subordinate depth. An overt causal continuation can consult
+one unambiguous prior assertion across a paragraph boundary. Final identity
+joining updates resolved arguments, and the dialogue pass grounds first-
+and second-person arguments from the finalized speaker and listener.
+
+The optional dependency decoder validates an independently predicted forest
+against the source and indexes its grammatical attachments. Joint decoding
+shares participants across controlled and coordinated clauses, propagates
+assertion scope, and reconciles native evidence by the predicate anchor.
+Raw dialogue, the mention register and legacy evidence still come from the
+established reader. Predicted dependency attachments can ground an
+unattributed quotation in the proposition view.
+
+The optional ONNX student separately scores relationship pairs.
 
 ## Language pack (`src/heuristic/pack.rs`)
 
