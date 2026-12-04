@@ -76,7 +76,12 @@ impl<'a> Document<'a> {
                 .filter(|&c| c == b'\n')
                 .count();
             let paragraph_start = breaks >= paragraph_break;
-            let opened = open && !paragraph_start;
+            // A quote left open continues onto a new line unless that line opens with its own mark.
+            let opened = open
+                && (!paragraph_start
+                    || !sentence
+                        .trim_start()
+                        .starts_with(|c: char| super::quotes::is_speech_mark(c)));
             let quotes = QuoteMap::scan_carrying(sentence, opened, single);
             open = quotes.open_at_end;
             single = quotes.single_at_end;

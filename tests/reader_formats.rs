@@ -86,3 +86,14 @@ fn an_untagged_two_party_exchange_alternates_between_its_speakers() {
         [Some("marco"), Some("nora"), Some("marco"), Some("nora")]
     );
 }
+
+#[test]
+fn a_quote_continues_over_a_line_break_that_does_not_open_a_new_mark() {
+    let text = "\"You do not live anywhere.\nYou are extinct, as a family.\"\n\"That is bad.\"\n\"Yes, it is.\"\n";
+    let found = lines(text);
+    let quoted: Vec<_> = found.iter().map(|l| l.0.as_str()).collect();
+    // The continued speech is read as quoted, so every turn is a line and no mark pairs backwards.
+    assert_eq!(quoted.len(), 4, "{quoted:?}");
+    assert_eq!(quoted[1], "You are extinct, as a family.\"");
+    assert_eq!(quoted[2], "\"That is bad.\"");
+}

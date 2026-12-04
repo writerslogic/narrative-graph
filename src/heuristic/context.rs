@@ -49,7 +49,11 @@ pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguageP
     let mut previous_end = 0usize;
     let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
-        if text[previous_end..sent_start].matches('\n').count() >= paragraph_break {
+        if text[previous_end..sent_start].matches('\n').count() >= paragraph_break
+            && sent_text
+                .trim_start()
+                .starts_with(super::quotes::is_speech_mark)
+        {
             open = false;
         }
         previous_end = sent_start + sent_text.len();
