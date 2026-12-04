@@ -3,6 +3,9 @@ heathcliff	speaks_to	hareton	Asserted	1	23421	dialogue-vocative
 catherine	speaks_to	heathcliff	Asserted	33	80558	dialogue-vocative,dialogue-turn
 mr_hindley	speaks_to	heathcliff	Asserted	1	98922	dialogue-vocative
 mr_earnshaw	speaks_to	heathcliff	Asserted	1	99720	dialogue-vocative
+mr_heathcliff	speaks_to	mrs_linton	Asserted	4	99812	dialogue-turn
+mrs_linton	speaks_to	mr_heathcliff	Asserted	5	100016	dialogue-turn
+mr_heathcliff	speaks_to	heathcliff	Asserted	4	102755	dialogue-turn
 heathcliff	speaks_to	miss_cathy	Asserted	8	130073	dialogue-vocative,dialogue-turn
 heathcliff	speaks_to	catherine	Asserted	44	132087	dialogue-turn,dialogue-vocative
 catherine	speaks_to	miss_nelly	Asserted	3	133463	dialogue-vocative

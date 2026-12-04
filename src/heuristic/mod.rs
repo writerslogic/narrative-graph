@@ -10,6 +10,7 @@ mod events;
 mod identities;
 mod kinds;
 mod knowledge;
+mod listeners;
 #[cfg(feature = "model")]
 pub mod model;
 mod names;
@@ -251,6 +252,7 @@ fn analyze_document_inner(
     if opts.language == Language::English {
         script::apply(text, &mut document);
         names::drop_sentence_openers(text, &mut document);
+        listeners::fill_from_turns(text, &mut document);
     }
     let joint_syntax = syntax
         .as_ref()

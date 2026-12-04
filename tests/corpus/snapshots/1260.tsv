@@ -48,7 +48,7 @@ jane	speaks_to	miss_georgiana	Asserted	1	521932	dialogue-turn
 miss_georgiana	speaks_to	mrs_reed	Asserted	3	522086	dialogue-turn
 jane	meets	bessie_leaven	Asserted	1	523570	phrase-meet
 jane	meets	miss_adèle	Asserted	1	588987	phrase-meet
-jane	speaks_to	mrs_rochester	Asserted	2	627360	dialogue-vocative
+jane	speaks_to	mrs_rochester	Asserted	4	627360	dialogue-vocative,dialogue-turn
 jane	kissed	miss_adèle	Asserted	1	654120	phrase-kiss
 bertha_antoinetta_mason	daughter_of	jonas_mason	Asserted	1	662632	of-genitive-daughter-pattern
 mr_rochester	speaks_to	john	Asserted	1	667961	dialogue-vocative
@@ -64,8 +64,8 @@ jane	speaks_to	st_john	Asserted	23	776225	dialogue-turn,dialogue-vocative
 st_john	speaks_to	jane	Asserted	26	776609	dialogue-turn,dialogue-vocative
 diana	speaks_to	st_john	Asserted	6	795667	dialogue-vocative,dialogue-turn
 mary	speaks_to	st_john	Asserted	1	796201	dialogue-vocative
-jane	speaks_to	diana	Asserted	10	796333	dialogue-turn
-diana	speaks_to	jane	Asserted	12	796441	dialogue-turn,dialogue-vocative
+jane	speaks_to	diana	Asserted	8	796333	dialogue-turn
+diana	speaks_to	jane	Asserted	10	796441	dialogue-turn,dialogue-vocative
 jane	speaks_to	st_john_rivers	Asserted	37	798247	dialogue-vocative,dialogue-turn
 st_john	speaks_to	diana	Asserted	4	801425	dialogue-turn
 st_john	speaks_to	miss_oliver	Asserted	10	815605	dialogue-turn

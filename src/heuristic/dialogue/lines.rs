@@ -119,7 +119,7 @@ pub(super) fn observe(
         let recipient = mentions[index + 1..]
             .iter()
             .find(|m| m.start >= tag[1])
-            .filter(|m| !m.quoted && sentence[tag[1]..m.start].trim().eq_ignore_ascii_case("to"));
+            .filter(|m| !m.quoted && !m.pronoun && takes_recipient(sentence, tag, m));
         if let Some(name) = recipient {
             tag[1] = name.end;
         }
@@ -189,6 +189,26 @@ pub(super) fn observe(
             lines.push(line);
         }
     }
+}
+
+/// Verbs whose object is the person addressed: `Anna asked Tom`, `Tom told Anna`.
+const OBJECT_VERBS: [&str; 12] = [
+    "asked", "asks", "told", "tells", "warned", "warns", "assured", "begged", "reminded", "urged",
+    "ordered", "thanked",
+];
+
+fn takes_recipient(sentence: &str, tag: [usize; 2], m: &EntityCandidate) -> bool {
+    let gap = sentence[tag[1]..m.start].trim();
+    if gap.eq_ignore_ascii_case("to") {
+        return true;
+    }
+    let verb = sentence[tag[0]..tag[1]]
+        .rsplit(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or("");
+    gap.is_empty()
+        && OBJECT_VERBS.iter().any(|v| verb.eq_ignore_ascii_case(v))
+        && !sentence[m.end..].starts_with(['\u{2019}', '\''])
 }
 
 fn is_address(sentence: &str, mention: &EntityCandidate, quotes: &QuoteMap) -> bool {

@@ -1,0 +1,60 @@
+//! Speech in formats other than straight double quotes, and who is addressed.
+
+use narrative_graph::{analyze_document, Options};
+
+fn lines(text: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    analyze_document(text, &Options::default())
+        .unwrap()
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| {
+            (
+                text[l.span[0]..l.span[1]].to_string(),
+                l.speaker.clone(),
+                l.listener.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_script_gives_each_turn_its_name_and_the_other_party() {
+    let text = "WARDEN 2ND: We hold until dawn.\n\nMIRA [to the WARDEN]: Then we hold.\n\nWARDEN 2ND: Agreed.\n";
+    let found = lines(text);
+    let speakers: Vec<_> = found.iter().map(|l| l.1.as_deref()).collect();
+    assert_eq!(
+        speakers,
+        [Some("warden_2nd"), Some("mira"), Some("warden_2nd")]
+    );
+    assert_eq!(found[1].2.as_deref(), Some("warden_2nd"));
+    assert_eq!(found[1].0, "Then we hold.");
+}
+
+#[test]
+fn curly_single_quotes_carry_speech_and_apostrophes_do_not() {
+    let text = "Nora looked up. \u{2018}Where did Marco go?\u{2019} she asked Piet.\n\n\u{2018}He didn\u{2019}t say,\u{2019} said Piet.";
+    let found = lines(text);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[1].0, "\u{2018}He didn\u{2019}t say,\u{2019}");
+    assert_eq!(found[1].1.as_deref(), Some("piet"));
+}
+
+#[test]
+fn the_object_of_asked_and_told_is_the_listener() {
+    let text = "\u{201C}Where is the key?\u{201D} Anna asked Tom.\n\n\u{201C}On the shelf,\u{201D} Tom told Anna.";
+    let found = lines(text);
+    assert_eq!(found[0].1.as_deref(), Some("anna"));
+    assert_eq!(found[0].2.as_deref(), Some("tom"));
+    assert_eq!(found[1].1.as_deref(), Some("tom"));
+    assert_eq!(found[1].2.as_deref(), Some("anna"));
+}
+
+#[test]
+fn an_untagged_reply_is_addressed_to_the_previous_speaker() {
+    let text = "\u{201C}Where is the key?\u{201D} Anna asked Tom.\n\n\u{201C}On the shelf,\u{201D} said Tom.\n\n\u{201C}Thanks.\u{201D}";
+    let found = lines(text);
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert_eq!(found[2].1.as_deref(), Some("anna"));
+    assert_eq!(found[2].2.as_deref(), Some("tom"));
+}

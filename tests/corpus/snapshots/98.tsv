@@ -18,8 +18,8 @@ jarvis_lorry	speaks_to	charles_darnay	Asserted	32	161129	dialogue-turn,dialogue-
 mr_stryver	speaks_to	sydney	Asserted	5	174433	dialogue-vocative,dialogue-turn
 stryver	speaks_to	sydney	Asserted	17	174908	dialogue-turn,dialogue-vocative
 sydney	speaks_to	stryver	Asserted	10	175152	dialogue-turn
-carton	speaks_to	stryver	Asserted	17	176329	dialogue-turn
-stryver	speaks_to	carton	Asserted	13	176832	dialogue-turn
+carton	speaks_to	stryver	Asserted	19	176329	dialogue-turn
+stryver	speaks_to	carton	Asserted	16	176832	dialogue-turn
 jarvis_lorry	speaks_to	miss_pross	Asserted	17	185600	dialogue-turn,dialogue-vocative
 miss_pross	speaks_to	jarvis_lorry	Asserted	14	185726	dialogue-turn
 jarvis_lorry	knows	miss_pross	Asserted	2	188472	phrase-know
@@ -37,7 +37,6 @@ monseigneur	speaks_to	mr_carton	Asserted	1	205681	dialogue-vocative
 professors	brother_of	chief_justice	Asserted	1	215454	kin-prefix-brother-pattern
 doctor_manette	knows	lucie	Asserted	1	262103	phrase-know
 darnay	speaks_to	doctor_manette	Asserted	2	266232	dialogue-vocative
-stryver	speaks_to	sydney_carton	Asserted	3	277789	dialogue-turn
 sydney_carton	speaks_to	stryver	Asserted	1	278074	dialogue-turn
 sydney_carton	speaks_to	mr_stryver	Asserted	2	279688	dialogue-turn
 mr_stryver	speaks_to	miss_manette	Asserted	2	286716	dialogue-turn,dialogue-vocative
