@@ -58,3 +58,17 @@ fn an_untagged_reply_is_addressed_to_the_previous_speaker() {
     assert_eq!(found[2].1.as_deref(), Some("anna"));
     assert_eq!(found[2].2.as_deref(), Some("tom"));
 }
+
+#[test]
+fn a_double_hyphen_ends_a_name_and_a_stray_lead_word_is_not_part_of_it() {
+    let text = "Mara met Ines--and Mara waved. Ines laughed, and Ines wept. Mara hugged Ines. \
+                A poor thing sat, as poor folk do, and a poor man left, poor and tired, with poor luck. \
+                Poor Ines slept. Mara smiled at Ines.";
+    let document = analyze_document(text, &Options::default()).unwrap();
+    let ids: Vec<_> = document.characters.iter().map(|c| c.id.as_str()).collect();
+    assert!(ids.contains(&"ines"), "{ids:?}");
+    assert!(
+        !ids.iter().any(|id| id.contains("--") || *id == "poor_ines"),
+        "{ids:?}"
+    );
+}

@@ -11,7 +11,7 @@ monseigneur	speaks_to	jerry_cruncher	Asserted	8	118185	dialogue-turn
 carton	speaks_to	charles_darnay	Asserted	7	153250	dialogue-vocative,dialogue-turn
 jarvis_lorry	speaks_to	mr_stryver	Asserted	19	157428	dialogue-turn,dialogue-vocative
 mr_stryver	speaks_to	jarvis_lorry	Asserted	11	157613	dialogue-turn
-stryver	speaks_to	jarvis_lorry	Asserted	32	158095	dialogue-turn,dialogue-vocative
+stryver	speaks_to	jarvis_lorry	Asserted	33	158095	dialogue-turn,dialogue-vocative
 jarvis_lorry	speaks_to	stryver	Asserted	12	158208	dialogue-turn
 mr_carton	speaks_to	jarvis_lorry	Asserted	1	161070	dialogue-turn
 jarvis_lorry	speaks_to	charles_darnay	Asserted	32	161129	dialogue-turn,dialogue-vocative
@@ -40,6 +40,7 @@ darnay	speaks_to	doctor_manette	Asserted	2	266232	dialogue-vocative
 sydney_carton	speaks_to	stryver	Asserted	1	278074	dialogue-turn
 sydney_carton	speaks_to	mr_stryver	Asserted	2	279688	dialogue-turn
 mr_stryver	speaks_to	miss_manette	Asserted	2	286716	dialogue-turn,dialogue-vocative
+monseigneur	speaks_to	stryver	Asserted	2	287219	dialogue-turn
 stryver	speaks_to	mr_stryver	Asserted	2	293454	dialogue-turn
 mr_stryver	speaks_to	stryver	Asserted	1	294339	dialogue-turn
 young_jerry	speaks_to	mr_cruncher	Asserted	3	309162	dialogue-turn
@@ -55,7 +56,8 @@ jarvis_lorry	speaks_to	doctor_manette	Asserted	26	407558	dialogue-turn
 doctor_manette	speaks_to	jarvis_lorry	Asserted	30	407714	dialogue-turn
 carton	speaks_to	darnay	Asserted	2	418323	dialogue-turn
 darnay	speaks_to	carton	Asserted	1	418603	dialogue-turn
-jarvis_lorry	speaks_to	darnay--	Asserted	5	431032	dialogue-turn
+jarvis_lorry	speaks_to	darnay	Asserted	5	431032	dialogue-turn
+darnay	speaks_to	jarvis_lorry	Asserted	4	431519	dialogue-turn
 defarge	speaks_to	jacques_three	Asserted	1	435214	dialogue-vocative
 monseigneur	speaks_to	defarge	Asserted	2	439447	dialogue-turn
 charles_darnay	speaks_to	jarvis_lorry	Asserted	10	478068	dialogue-turn

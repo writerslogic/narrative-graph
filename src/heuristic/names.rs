@@ -27,6 +27,42 @@ fn lowercase_uses(text: &str, word: &str) -> usize {
         .count()
 }
 
+/// A word that is more often lowercase than this character is mentioned is not part of a name.
+fn common_prefix(text: &str, word: &str, mentions: usize) -> bool {
+    lowercase_uses(text, word) >= 2 * mentions.max(1)
+}
+
+/// Pairs `[variant, name]`: `Poor Jane` or `Had Elizabeth` beside `Jane` or `Elizabeth`,
+/// where the first word is an ordinary lowercase word and the rest is another character.
+pub(super) fn prefixed_variants(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
+    let mut pairs = Vec::new();
+    for character in &document.characters {
+        let [alias] = character.aliases.as_slice() else {
+            continue;
+        };
+        let Some((first, rest)) = alias.split_once(' ') else {
+            continue;
+        };
+        // Only mentions written with the lead word count; later bare names may be resolved to it.
+        let mentions = document
+            .mentions
+            .iter()
+            .filter(|m| m.id == character.id && text[m.span[0]..m.span[1]].starts_with(first))
+            .count();
+        if !common_prefix(text, first, mentions) {
+            continue;
+        }
+        let target = document
+            .characters
+            .iter()
+            .find(|c| c.id != character.id && c.aliases.iter().any(|a| a == rest));
+        if let Some(target) = target {
+            pairs.push([character.id.clone(), target.id.clone()]);
+        }
+    }
+    pairs
+}
+
 pub(super) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis) {
     let mut junk = BTreeSet::new();
     for character in &document.characters {

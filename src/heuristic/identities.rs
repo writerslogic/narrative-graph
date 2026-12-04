@@ -302,9 +302,19 @@ pub(super) fn constrain_redirects(
 }
 
 // Use the cast member's ID or the shortest ID to keep the merged identity stable across chapters.
+#[cfg(test)]
 pub(crate) fn join_identities(
     document: &mut DocumentAnalysis,
     opts: &Options,
+) -> BTreeMap<String, String> {
+    join_forcing(document, opts, &[])
+}
+
+/// As `join_identities`, also joining each `[from, to]` pair of character ids the caller has shown to be one person.
+pub(crate) fn join_forcing(
+    document: &mut DocumentAnalysis,
+    opts: &Options,
+    forced: &[[String; 2]],
 ) -> BTreeMap<String, String> {
     let separate = separations(opts);
     let cast: BTreeSet<&str> = opts.cast.iter().map(|m| m.id.as_str()).collect();
@@ -351,6 +361,12 @@ pub(crate) fn join_identities(
             fixed[a] |= fixed[b];
         }
     };
+    for [from, to] in forced {
+        let index = |id: &String| document.characters.iter().position(|p| &p.id == id);
+        if let (Some(a), Some(b)) = (index(to), index(from)) {
+            join(&[a, b]);
+        }
+    }
     let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let mut by_full: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, r) in reduced.iter().enumerate() {

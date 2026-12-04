@@ -164,6 +164,7 @@ fn is_hard_break(c: char) -> bool {
             | '?'
             | ';'
             | ':'
+            | '\u{2013}'
             | '\u{2014}'
             | '\''
             | '\u{2019}'
@@ -188,7 +189,10 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
     let mut pending_particles = String::new();
 
     for (byte_pos, c) in text.char_indices() {
-        let is_sep = c.is_whitespace() || (is_separator(c) && !joins_name(text, byte_pos, c));
+        let dash =
+            c == '-' && (text[..byte_pos].ends_with('-') || text[byte_pos + 1..].starts_with('-'));
+        let is_sep =
+            c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c));
 
         if is_sep {
             if !current_word.is_empty() {
@@ -233,7 +237,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                 }
                 current_word.clear();
             }
-            if is_hard_break(c) && !current_entity.is_empty() {
+            if (is_hard_break(c) || dash) && !current_entity.is_empty() {
                 push_entity(
                     &mut entities,
                     text,
