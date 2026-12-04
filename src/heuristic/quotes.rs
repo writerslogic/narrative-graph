@@ -51,6 +51,7 @@ impl QuoteMap {
         &self.ranges
     }
 
+    #[cfg(test)]
     pub fn scan(text: &str, open: bool) -> Self {
         Self::scan_carrying(text, open, false)
     }
