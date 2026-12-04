@@ -68,6 +68,7 @@ impl<'a> Document<'a> {
         };
         let mut previous_end = 0;
         let mut open = false;
+        let mut single = false;
         let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
         for (sentence, start) in segment::split_sentences(text, pack) {
             let breaks = text[previous_end..start]
@@ -76,8 +77,9 @@ impl<'a> Document<'a> {
                 .count();
             let paragraph_start = breaks >= paragraph_break;
             let opened = open && !paragraph_start;
-            let quotes = QuoteMap::scan(sentence, opened);
+            let quotes = QuoteMap::scan_carrying(sentence, opened, single);
             open = quotes.open_at_end;
+            single = quotes.single_at_end;
             previous_end = start + sentence.len();
             document.sentences.push(Sentence {
                 text: sentence,

@@ -3,6 +3,8 @@ pub struct QuoteMap {
     /// Byte ranges `[open, close)` of spoken text, quote marks included.
     ranges: Vec<(usize, usize)>,
     pub open_at_end: bool,
+    /// The quote still open at the end began with a curly single mark.
+    pub single_at_end: bool,
 }
 
 const OPENERS: [char; 4] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{300C}'];
@@ -11,7 +13,12 @@ const CLOSERS: [char; 3] = ['\u{201D}', '\u{00BB}', '\u{300D}'];
 const SINGLE_CLOSER: char = '\u{2019}';
 
 pub fn is_quote_mark(c: char) -> bool {
-    c == '"' || c == SINGLE_OPENER || OPENERS.contains(&c) || CLOSERS.contains(&c)
+    c == '"' || OPENERS.contains(&c) || CLOSERS.contains(&c)
+}
+
+/// A mark that can open speech, including the curly single quote that a nested quotation also uses.
+pub fn is_speech_mark(c: char) -> bool {
+    c == SINGLE_OPENER || is_quote_mark(c)
 }
 
 const REPORTING: [&str; 8] = [
@@ -45,10 +52,14 @@ impl QuoteMap {
     }
 
     pub fn scan(text: &str, open: bool) -> Self {
+        Self::scan_carrying(text, open, false)
+    }
+
+    /// `single` says whether a quote left open by the previous sentence began with a single mark.
+    pub fn scan_carrying(text: &str, open: bool, single: bool) -> Self {
         let mut ranges = Vec::new();
         let mut open_from = open.then_some(0usize);
-        // Whether the open quote began with a single mark; unknown when carried in from a prior sentence.
-        let mut single: Option<bool> = None;
+        let mut single: Option<bool> = open.then_some(single);
         let mut nested = 0usize;
 
         let mut chars = text.char_indices().peekable();
@@ -115,12 +126,14 @@ impl QuoteMap {
         }
 
         let open_at_end = open_from.is_some();
+        let single_at_end = open_at_end && single == Some(true);
         if let Some(from) = open_from {
             ranges.push((from, text.len()));
         }
         Self {
             ranges,
             open_at_end,
+            single_at_end,
         }
     }
 
@@ -199,5 +212,21 @@ mod single_quote_tests {
         let map = QuoteMap::scan(text, false);
         assert!(!map.inside(text.find("Indian").unwrap()));
         assert!(map.inside(text.find("Why").unwrap()));
+    }
+
+    #[test]
+    fn a_quote_carried_in_from_a_double_mark_is_not_closed_by_a_possessive() {
+        let text = "the Coles\u{2019} dinner was long.\u{201D} she said.";
+        let map = QuoteMap::scan_carrying(text, true, false);
+        assert!(map.inside(text.find("dinner").unwrap()));
+        assert!(!map.inside(text.find("she").unwrap()));
+    }
+
+    #[test]
+    fn a_nested_single_quote_does_not_end_the_double_quote() {
+        let text = "\u{201C}He said \u{2018}go\u{2019} and left,\u{201D} said Ana.";
+        let map = QuoteMap::scan(text, false);
+        assert!(map.inside(text.find("left").unwrap()));
+        assert!(!map.inside(text.find("Ana").unwrap()));
     }
 }

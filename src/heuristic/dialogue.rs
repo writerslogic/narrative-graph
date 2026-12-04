@@ -1,7 +1,7 @@
 use super::coreference::Sentence;
 use super::entities::EntityCandidate;
 use super::pack::LanguagePack;
-use super::quotes::{is_quote_mark, QuoteMap};
+use super::quotes::{is_quote_mark, is_speech_mark, QuoteMap};
 use super::register::Register;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use crate::types::{CastMember, Dialogue, DialogueLine};
@@ -62,12 +62,12 @@ impl Turn {
         open: bool,
         pack: &LanguagePack,
     ) {
-        if !open && !sentence.chars().any(is_quote_mark) {
+        if !open && !sentence.chars().any(is_speech_mark) {
             return;
         }
         let para = &mut self.current;
         if para.speech.is_empty() {
-            para.opens_quoted = sentence.trim_start().starts_with(is_quote_mark);
+            para.opens_quoted = sentence.trim_start().starts_with(is_speech_mark);
         }
         para.speech.push([start, start + sentence.len()]);
         para.open_end = quotes.open_at_end;

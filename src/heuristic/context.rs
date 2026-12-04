@@ -45,6 +45,7 @@ impl Context {
 // Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
     let mut open = false;
+    let mut single = false;
     let mut previous_end = 0usize;
     let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
@@ -52,8 +53,9 @@ pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguageP
             open = false;
         }
         previous_end = sent_start + sent_text.len();
-        let quotes = QuoteMap::scan(sent_text, open);
+        let quotes = QuoteMap::scan_carrying(sent_text, open, single);
         open = quotes.open_at_end;
+        single = quotes.single_at_end;
 
         let named = entities::mentions_for_register(sent_text, pack);
         let mentions: Vec<_> = named.iter().filter(|m| !quotes.inside(m.start)).collect();
