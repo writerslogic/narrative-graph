@@ -1,6 +1,8 @@
 //! Speech written as a script: `NAME: words` or `NAME [direction]: words`, one turn per line.
 
-use crate::types::{CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis, MentionKind};
+use crate::types::{
+    CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis, MentionKind,
+};
 
 const MIN_TURNS: usize = 3;
 const MIN_SPEAKERS: usize = 2;
@@ -54,7 +56,7 @@ fn turns(text: &str) -> Vec<Turn> {
         // A direction before the colon must be a single bracketed group.
         let direction = body[end..colon].trim();
         if !direction.is_empty()
-            && !(direction.starts_with(['[', '(']) && direction.ends_with([']', ')']))
+            && (!direction.starts_with(['[', '(']) || !direction.ends_with([']', ')']))
         {
             continue;
         }
@@ -92,7 +94,11 @@ pub(super) fn apply(text: &str, document: &mut DocumentAnalysis) {
     document.mentions.retain(|m| !inside(m.span[0], m.span[1]));
     for (n, t) in turns.iter().enumerate() {
         // The listener of a turn is the previous different speaker, as in a two-party exchange.
-        let listener = turns[..n].iter().rev().find(|p| p.id != t.id).map(|p| p.id.clone());
+        let listener = turns[..n]
+            .iter()
+            .rev()
+            .find(|p| p.id != t.id)
+            .map(|p| p.id.clone());
         lines.push(DialogueLine {
             speaker: Some(t.id.clone()),
             listener,
@@ -127,7 +133,10 @@ mod tests {
     fn reads_names_directions_and_ignores_prose() {
         let text = "WARDEN 2ND: We hold until dawn.\n\nMIRA [to the WARDEN]: Then we hold.\nNot a turn: lower case.\nWARDEN 2ND: Agreed.\n";
         let t = turns(text);
-        assert_eq!(t.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["warden_2nd", "mira", "warden_2nd"]);
+        assert_eq!(
+            t.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["warden_2nd", "mira", "warden_2nd"]
+        );
         assert_eq!(&text[t[1].spoken[0]..t[1].spoken[1]], "Then we hold.");
         assert_eq!(&text[t[0].tag[0]..t[0].tag[1]], "WARDEN 2ND");
     }

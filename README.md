@@ -135,7 +135,7 @@ A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpa
 
 Pass `cast` when the characters are known: each member's id and the names the text uses for them. Every alias resolves to the member, names that match a member by title or diminutive join it ("Mr. Voss" joins an alias "Voss", "Ned" joins "Edward"), and speakers and listeners outside the cast are left unknown. Pass `separate` with pairs of names, taken from the ids and aliases the output shows, to keep two people apart that the reader joined. `aliases` and `cast` merge names; `separate` splits them.
 
-The English reader uses speech tags, direct addresses and two-person turn-taking. The Chinese reader uses speech tags and direct addresses with names from caller aliases or recognized titles. Character coreference, events and knowledge extraction use the English reader.
+The English reader uses speech tags, direct addresses and two-person turn-taking. The Chinese reader uses speech tags and direct addresses with names from caller aliases or recognized titles. It can also resolve singular first- and second-person pronouns within explicit role claims in attributed quotations, such as `我父親是林先生`. Document-wide character coreference, events and knowledge extraction use the English reader.
 
 ### Chapters and series
 

@@ -15,7 +15,14 @@ pub fn is_quote_mark(c: char) -> bool {
 }
 
 const REPORTING: [&str; 8] = [
-    "said", "says", "asked", "replied", "cried", "whispered", "shouted", "answered",
+    "said",
+    "says",
+    "asked",
+    "replied",
+    "cried",
+    "whispered",
+    "shouted",
+    "answered",
 ];
 
 /// A single-quoted phrase is speech after punctuation, a dash, a line start or a reporting verb;

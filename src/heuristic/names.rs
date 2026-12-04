@@ -5,10 +5,14 @@ use std::collections::BTreeSet;
 
 fn starts_clause(text: &str, at: usize) -> bool {
     text[..at]
-        .trim_end_matches(|c: char| c.is_whitespace() || "\"'\u{201C}\u{2018}([\u{2014}-".contains(c))
+        .trim_end_matches(|c: char| {
+            c.is_whitespace() || "\"'\u{201C}\u{2018}([\u{2014}-".contains(c)
+        })
         .chars()
         .last()
-        .is_none_or(|c| matches!(c, '.' | '!' | '?' | ':' | ';' | '\u{2026}') || c == '\n')
+        .map_or(true, |c| {
+            matches!(c, '.' | '!' | '?' | ':' | ';' | '\u{2026}' | '\n')
+        })
         || text[..at].ends_with(['"', '\u{201C}', '\u{2018}', '\u{2014}', '\n'])
 }
 
@@ -26,7 +30,9 @@ fn lowercase_uses(text: &str, word: &str) -> usize {
 pub(super) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis) {
     let mut junk = BTreeSet::new();
     for character in &document.characters {
-        let [alias] = character.aliases.as_slice() else { continue };
+        let [alias] = character.aliases.as_slice() else {
+            continue;
+        };
         if alias.split_whitespace().count() != 1 {
             continue;
         }

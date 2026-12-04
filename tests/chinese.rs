@@ -2,8 +2,8 @@
 //! domain), hard wraps and fullwidth stops kept as the edition prints them.
 
 use narrative_graph::{
-    analyze, analyze_document, extract_aggregates, extract_candidate_triples, Language, Options,
-    Polarity, RelationshipState, TripleCandidate,
+    analyze, analyze_document, extract_aggregates, extract_candidate_triples, Language,
+    MentionKind, Options, Polarity, RelationshipState, TripleCandidate,
 };
 
 fn chinese(cast: &[(&str, &str)]) -> Options {
@@ -65,6 +65,104 @@ fn document_analysis_keeps_chinese_relations_and_tracks_individual_quotes() {
         ]
     );
     assert!(doc.characters.iter().any(|c| c.id == "baoyu"));
+}
+
+#[test]
+fn a_named_speaker_can_state_a_role_later_in_the_same_quote() {
+    // 西遊記, Project Gutenberg #23962.
+    let text = concat!(
+        "木叉道：「我把你個肉眼凡胎\n",
+        "的潑物！我是南海菩薩的徒弟。這是我師父拋來的蓮花，你也不認得哩！」\n\n"
+    );
+    let cast = [("木叉", "muchā"), ("南海菩薩", "guanyin")];
+    let doc = analyze_document(text, &chinese(&cast)).unwrap();
+    let found = &doc.analysis.candidates;
+    assert_eq!(triples(found), [("muchā", "student_of", "guanyin")]);
+    assert_eq!(triples(found), triples(&extract(text, &cast)));
+    let [start, end] = found[0].span;
+    assert_eq!(&text[start..end], "我是南海菩薩的徒弟");
+    assert_eq!(
+        doc.mentions
+            .iter()
+            .filter(|m| m.kind == MentionKind::Pronoun)
+            .map(|m| (m.id.as_str(), &text[m.span[0]..m.span[1]]))
+            .collect::<Vec<_>>(),
+        [("muchā", "我")]
+    );
+}
+
+#[test]
+fn a_speaker_can_name_their_parent_without_the_genitive_marker() {
+    let text = "周岚说道：“我父亲是青阳王。”";
+    let cast = [("周岚", "zhou_lan"), ("青阳王", "qingyang")];
+    assert_eq!(
+        triples(&extract(text, &cast)),
+        [("qingyang", "father_of", "zhou_lan")]
+    );
+}
+
+#[test]
+fn a_direct_address_can_ground_both_pronouns_in_a_denied_role() {
+    let text = "王先生对林姑娘说：「我不是您的老师。」";
+    let doc = analyze_document(text, &chinese(&[])).unwrap();
+    assert_eq!(
+        triples(&doc.analysis.candidates),
+        [("王先生", "speaks_to", "林姑娘")]
+    );
+    let [_, denied] = doc.timeline.as_slice() else {
+        panic!("expected one speech event and one denied role");
+    };
+    assert_eq!(denied.polarity, Polarity::Denied);
+    assert_eq!(
+        triples(std::slice::from_ref(&denied.candidate)),
+        [("王先生", "teacher_of", "林姑娘")]
+    );
+    assert_eq!(
+        doc.mentions
+            .iter()
+            .filter(|m| m.kind == MentionKind::Pronoun)
+            .map(|m| (m.id.as_str(), &text[m.span[0]..m.span[1]]))
+            .collect::<Vec<_>>(),
+        [("王先生", "我"), ("林姑娘", "您")]
+    );
+}
+
+#[test]
+fn an_opening_vocative_can_ground_a_second_person_role() {
+    let text = "王先生道：「林姑娘，你是我學生。」";
+    assert_eq!(
+        triples(&extract(text, &[])),
+        [
+            ("林姑娘", "student_of", "王先生"),
+            ("王先生", "speaks_to", "林姑娘"),
+        ]
+    );
+}
+
+#[test]
+fn role_pronouns_do_not_bind_without_an_unambiguous_address() {
+    let text = concat!(
+        "王先生對林姑娘說：「好了。」",
+        "林姑娘說：「你是我的老師。」",
+        "王先生陪林姑娘道：「我的老師是陳先生。」",
+        "王先生對林姑娘說：「李先生，你是我的學生。」",
+        "王先生叫他道：「我的老師是陳先生。」",
+        "王先生和林姑娘說：「我父親是陳先生。」",
+    );
+    assert!(extract(text, &[]).iter().all(|c| c.relation == "speaks_to"));
+}
+
+#[test]
+fn a_role_clause_must_be_complete_and_asserted_in_the_current_quote() {
+    let text = concat!(
+        "王先生說：「我的老師是陳先生的妹妹。我們的老師是陳先生。",
+        "我的老師是陳先生？如果我的老師是陳先生。」",
+        "王先生說：「『我的老師是陳先生。』」",
+        "「我的老師是陳先生。」",
+    );
+    let doc = analyze_document(text, &chinese(&[])).unwrap();
+    assert!(doc.timeline.is_empty());
+    assert!(doc.mentions.iter().all(|m| m.kind == MentionKind::Name));
 }
 
 #[test]
