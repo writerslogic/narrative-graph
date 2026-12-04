@@ -12,12 +12,14 @@ mod kinds;
 mod knowledge;
 #[cfg(feature = "model")]
 pub mod model;
+mod names;
 mod objects;
 pub mod pack;
 mod quotes;
 mod register;
 mod relations;
 mod resolver;
+mod script;
 mod segment;
 
 use crate::types::{
@@ -246,6 +248,10 @@ fn analyze_document_inner(
         *out = hypotheses;
     }
     identities::attribute_within_cast(&mut document, &opts.cast);
+    if opts.language == Language::English {
+        script::apply(text, &mut document);
+        names::drop_sentence_openers(text, &mut document);
+    }
     let joint_syntax = syntax
         .as_ref()
         .is_some_and(|(_, inference)| *inference == SyntaxInference::Joint);

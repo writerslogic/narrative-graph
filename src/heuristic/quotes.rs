@@ -6,10 +6,30 @@ pub struct QuoteMap {
 }
 
 const OPENERS: [char; 4] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{300C}'];
+const SINGLE_OPENER: char = '\u{2018}';
 const CLOSERS: [char; 3] = ['\u{201D}', '\u{00BB}', '\u{300D}'];
+const SINGLE_CLOSER: char = '\u{2019}';
 
 pub fn is_quote_mark(c: char) -> bool {
-    c == '"' || OPENERS.contains(&c) || CLOSERS.contains(&c)
+    c == '"' || c == SINGLE_OPENER || OPENERS.contains(&c) || CLOSERS.contains(&c)
+}
+
+const REPORTING: [&str; 8] = [
+    "said", "says", "asked", "replied", "cried", "whispered", "shouted", "answered",
+];
+
+/// A single-quoted phrase is speech after punctuation, a dash, a line start or a reporting verb;
+/// after any other word it is a title or scare quote.
+fn opens_speech(before: &str) -> bool {
+    let before = before.trim_end();
+    match before.chars().last() {
+        None => true,
+        Some(c) if !c.is_alphanumeric() => true,
+        _ => before
+            .rsplit(|c: char| !c.is_alphabetic())
+            .next()
+            .is_some_and(|w| REPORTING.contains(&w.to_lowercase().as_str())),
+    }
 }
 
 impl QuoteMap {
@@ -20,18 +40,69 @@ impl QuoteMap {
     pub fn scan(text: &str, open: bool) -> Self {
         let mut ranges = Vec::new();
         let mut open_from = open.then_some(0usize);
+        // Whether the open quote began with a single mark; unknown when carried in from a prior sentence.
+        let mut single: Option<bool> = None;
+        let mut nested = 0usize;
 
-        for (pos, c) in text.char_indices() {
-            if c == '"' {
+        let mut chars = text.char_indices().peekable();
+        let mut before = None::<char>;
+        while let Some((pos, c)) = chars.next() {
+            let after = chars.peek().map(|&(_, n)| n);
+            let apostrophe = before.is_some_and(char::is_alphanumeric)
+                && after.is_some_and(char::is_alphanumeric);
+            before = Some(c);
+            if c == SINGLE_CLOSER {
+                if open_from.is_none() || single == Some(false) || apostrophe {
+                    continue;
+                }
+                // A plural possessive (`James’ bags`) shares the mark with the closing quote after it.
+                let possessive = text[..pos].ends_with('s')
+                    && after.is_some_and(char::is_whitespace)
+                    && text[pos + c.len_utf8()..]
+                        .split('\n')
+                        .next()
+                        .is_some_and(|rest| rest.contains(SINGLE_CLOSER));
+                if possessive {
+                    continue;
+                }
+                if nested > 0 {
+                    nested -= 1;
+                } else if let Some(from) = open_from.take() {
+                    ranges.push((from, pos + c.len_utf8()));
+                    single = None;
+                }
+            } else if c == SINGLE_OPENER {
+                if open_from.is_none() && !opens_speech(&text[..pos]) {
+                    continue;
+                }
+                match open_from {
+                    None => {
+                        open_from = Some(pos);
+                        single = Some(true);
+                    }
+                    Some(_) if single != Some(false) => nested += 1,
+                    Some(_) => {}
+                }
+            } else if c == '"' {
                 match open_from.take() {
                     Some(from) => ranges.push((from, pos + 1)),
-                    None => open_from = Some(pos),
+                    None => {
+                        open_from = Some(pos);
+                        single = Some(false);
+                        nested = 0;
+                    }
                 }
             } else if OPENERS.contains(&c) {
+                if open_from.is_none() {
+                    single = Some(false);
+                    nested = 0;
+                }
                 open_from.get_or_insert(pos);
             } else if CLOSERS.contains(&c) {
                 if let Some(from) = open_from.take() {
                     ranges.push((from, pos + c.len_utf8()));
+                    single = None;
+                    nested = 0;
                 }
             }
         }
@@ -97,5 +168,29 @@ mod tests {
         let map = QuoteMap::scan(text, false);
         assert!(!map.contains_span(text, 1, text.find("Nora").unwrap() + 4));
         assert!(map.contains_span(text, 1, 5));
+    }
+}
+
+#[cfg(test)]
+mod single_quote_tests {
+    use super::QuoteMap;
+
+    #[test]
+    fn curly_single_quotes_mark_speech_but_apostrophes_do_not() {
+        let text = "I said it\u{2019}s fine, \u{2018}Don\u{2019}t go,\u{2019} cried Ana.";
+        let map = QuoteMap::scan(text, false);
+        let open = text.find('\u{2018}').unwrap();
+        assert!(map.inside(open + 3));
+        assert!(!map.inside(text.find("cried").unwrap()));
+        assert!(!map.inside(text.find("it").unwrap()));
+        assert!(!map.open_at_end);
+    }
+
+    #[test]
+    fn a_single_quoted_title_is_not_speech() {
+        let text = "Ana called \u{2018}Indian Summer\u{2019} her best book. \u{2018}Why?\u{2019} she said.";
+        let map = QuoteMap::scan(text, false);
+        assert!(!map.inside(text.find("Indian").unwrap()));
+        assert!(map.inside(text.find("Why").unwrap()));
     }
 }
