@@ -673,8 +673,7 @@ and `speaks_to` is the most frequent relation.
   feature. It scores candidate pairs and resolves described mentions.
   A linear model cannot reach
   the target: most labels need coreference or a speaker carried across turns.
-  The rule pipeline stays the dependency-free default and supplies features. Training text for shipped weights is public domain plus the
-  author's own writing, not the commercial novels.
+  The rule pipeline stays the dependency-free default and supplies features. Training text for shipped weights is limited to sources whose licences allow it.
 - Target: recall of at least 0.7 over all tiers on the held-out half, with
   precision of at least 0.8 once extractions are numerous enough to measure.
   1.0 is not a meaningful goal: annotators disagree on fiction relations, and
