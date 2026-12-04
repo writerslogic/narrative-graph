@@ -51,8 +51,8 @@
     "test:types": "tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.cts tests/node/types.test.mts"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.7.4",
-    "@types/node": "^26.6.3",
+    "@napi-rs/cli": "^3.11.1",
+    "@types/node": "^26.6.11",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
