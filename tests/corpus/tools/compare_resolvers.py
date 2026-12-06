@@ -32,10 +32,18 @@ def normalize(name):
 
 def aliases(profiles, identities):
     owners = defaultdict(set)
+    tokens = defaultdict(set)
     for identity, surfaces in identities.items():
-        for alias in surfaces:
+        for alias in [identity, *surfaces]:
             if alias := normalize(alias):
                 owners[alias].add(identity)
+        parts = normalize(identity).split()
+        if len(parts) > 1 and "+" not in identity and "s" not in parts:
+            for part in parts:
+                tokens[part].add(identity)
+    for part, found in tokens.items():
+        if len(found) == 1 and part not in owners:
+            owners[part] |= found
     mapping = {}
     for profile in profiles:
         evidence = [owners[key] for surface in profile["aliases"]
