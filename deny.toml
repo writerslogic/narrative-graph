@@ -2,6 +2,9 @@
 version = 2
 unmaintained = "all"
 yanked = "warn"
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "tokenizers 0.23 (model feature) requires the archived paste proc-macro; the advisory is informational and has no patched release. Reassess when the tokenizers dependency changes." },
+]
 
 [licenses]
 allow = [

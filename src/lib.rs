@@ -2,6 +2,8 @@ mod calibration;
 pub mod error;
 mod evidence;
 pub mod heuristic;
+#[cfg(feature = "model")]
+pub mod narrative_model;
 mod propositions;
 mod series;
 pub mod syntax;
@@ -20,6 +22,8 @@ pub use heuristic::{
     extract_aggregates, extract_aggregates_in, extract_candidate_triples,
     extract_candidate_triples_in, find_conflicts, find_conflicts_in, Context,
 };
+#[cfg(feature = "model")]
+pub use narrative_model::NarrativeModel;
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
