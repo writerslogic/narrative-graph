@@ -5,7 +5,8 @@ use super::manifest::{
 };
 use super::window::{self, LabelOrder, WindowOutputs};
 use super::{
-    analyze_with, NarrativeAnalysis, NarrativeModelError, NarrativeWindow, SPAN_LIMIT, TEXT_LIMIT,
+    analyze_with, validate_spans, NarrativeAnalysis, NarrativeModelError, NarrativeWindow,
+    TEXT_LIMIT,
 };
 use std::fs::File;
 use std::io::Read;
@@ -286,38 +287,4 @@ fn validate_graph(model: &TypedModel) -> Result<(Vec<String>, [usize; 4]), Failu
         }
     }
     Ok((input_names, output_index))
-}
-
-fn validate_spans(text: &str, spans: &[(usize, usize)], code: &str) -> Result<(), Failure> {
-    if spans.len() > SPAN_LIMIT {
-        return Err(Failure::execution("narrative_span_limit"));
-    }
-    let mut previous = (0usize, 0usize);
-    for &(start, end) in spans {
-        if start >= end
-            || end > text.len()
-            || !text.is_char_boundary(start)
-            || !text.is_char_boundary(end)
-            || (start, end) < previous
-        {
-            return Err(Failure::execution(code));
-        }
-        previous = (start, end);
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn span_validation_rejects_unsorted_empty_and_split_character_spans() {
-        let text = "Ané met Bo";
-        assert!(validate_spans(text, &[(0, 4), (9, 11)], "x").is_ok());
-        assert!(validate_spans(text, &[(9, 11), (0, 4)], "x").is_err());
-        assert!(validate_spans(text, &[(2, 2)], "x").is_err());
-        assert!(validate_spans(text, &[(0, 3)], "x").is_err());
-        assert!(validate_spans(text, &[(0, 12)], "x").is_err());
-    }
 }

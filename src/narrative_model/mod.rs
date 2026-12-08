@@ -239,6 +239,98 @@ fn pronoun_spans(text: &str) -> Vec<(usize, usize)> {
     spans
 }
 
+/// Byte spans must be non-empty, on character boundaries, inside `text`, and
+/// sorted by `(start, end)`.
+pub(crate) fn validate_spans(
+    text: &str,
+    spans: &[(usize, usize)],
+    code: &str,
+) -> Result<(), Failure> {
+    if spans.len() > SPAN_LIMIT {
+        return Err(Failure::execution("narrative_span_limit"));
+    }
+    let mut previous = (0usize, 0usize);
+    for &(start, end) in spans {
+        if start >= end
+            || end > text.len()
+            || !text.is_char_boundary(start)
+            || !text.is_char_boundary(end)
+            || (start, end) < previous
+        {
+            return Err(Failure::execution(code));
+        }
+        previous = (start, end);
+    }
+    Ok(())
+}
+
+fn valid_indices(indices: &[usize], spans: &[(usize, usize)], window: (usize, usize)) -> bool {
+    indices.len() <= WINDOW_SPAN_LIMIT
+        && indices.windows(2).all(|pair| pair[0] < pair[1])
+        && indices.iter().all(|&index| {
+            spans
+                .get(index)
+                .is_some_and(|&(start, end)| start < window.1 && end > window.0)
+        })
+}
+
+/// Check one pass's windows before decoding them: ranges, entity and nominal
+/// spans, request indices, and the shape and finiteness of both score matrices.
+fn validate_windows(
+    text: &str,
+    mentions: &[(usize, usize)],
+    quotes: &[(usize, usize)],
+    windows: &[NarrativeWindow],
+) -> Result<(), Failure> {
+    let mut previous_start = 0usize;
+    for window in windows {
+        if window.start < previous_start
+            || window.start > window.end
+            || window.end > text.len()
+            || !text.is_char_boundary(window.start)
+            || !text.is_char_boundary(window.end)
+        {
+            return Err(Failure::incompatible("narrative_window_range"));
+        }
+        previous_start = window.start;
+        for (surface, label, start, end) in &window.entities {
+            if start >= end
+                || text.get(*start..*end) != Some(surface.as_str())
+                || !matches!(label.as_str(), "MISC" | "PER" | "ORG" | "LOC")
+            {
+                return Err(Failure::incompatible("ner_invalid_span_or_label"));
+            }
+        }
+        if window.nominals.iter().any(|&(start, end)| {
+            start >= end
+                || text
+                    .get(start..end)
+                    .map_or(true, |span| span.trim().is_empty())
+        }) {
+            return Err(Failure::incompatible("narrative_invalid_nominal_span"));
+        }
+        let bounds = (window.start, window.end);
+        if !valid_indices(&window.mentions, mentions, bounds)
+            || !valid_indices(&window.quotes, quotes, bounds)
+        {
+            return Err(Failure::incompatible("narrative_window_indices"));
+        }
+        let columns = window.mentions.len() + 1;
+        let valid_matrix = |matrix: &[Vec<f32>], rows: usize| {
+            matrix.len() == rows
+                && matrix
+                    .iter()
+                    .all(|row| row.len() == columns && row.iter().all(|v| v.is_finite()))
+        };
+        if !valid_matrix(&window.antecedents, window.mentions.len())
+            || !valid_matrix(&window.speakers, window.quotes.len())
+        {
+            return Err(Failure::incompatible("narrative_matrix_shape"));
+        }
+    }
+    Ok(())
+}
+
 /// The analysis [`NarrativeModel::analyze`] performs, over any window source:
 /// `run(text, mentions, quotes)` must behave like [`NarrativeModel::windows`].
 /// Hosts use it to drive the decoding with a scripted or remote model.
@@ -254,6 +346,12 @@ pub fn analyze_with(
     let mut order: Vec<usize> = (0..quotes.len()).collect();
     order.sort_by_key(|&index| quotes[index]);
     let sorted_quotes: Vec<_> = order.iter().map(|&index| quotes[index]).collect();
+    validate_spans(text, &sorted_quotes, "narrative_quote_spans")?;
+    let mut run = |text: &str, mentions: &[(usize, usize)], quotes: &[(usize, usize)]| {
+        let windows = run(text, mentions, quotes)?;
+        validate_windows(text, mentions, quotes, &windows)?;
+        Ok::<_, Failure>(windows)
+    };
 
     let first = run(text, &[], &[])?;
     let mut entities = Vec::new();
@@ -688,5 +786,53 @@ mod tests {
             .map(|(start, end)| &text[start..end])
             .collect();
         assert_eq!(found, ["He", "HER", "himself", "they"]);
+    }
+
+    #[test]
+    fn span_validation_rejects_unsorted_empty_and_split_character_spans() {
+        let text = "Ané met Bo";
+        assert!(validate_spans(text, &[(0, 4), (9, 11)], "x").is_ok());
+        assert!(validate_spans(text, &[(9, 11), (0, 4)], "x").is_err());
+        assert!(validate_spans(text, &[(2, 2)], "x").is_err());
+        assert!(validate_spans(text, &[(0, 3)], "x").is_err());
+        assert!(validate_spans(text, &[(0, 12)], "x").is_err());
+    }
+
+    #[test]
+    fn malformed_windows_are_errors_not_panics() {
+        let text = "Alice smiled. She left.";
+        let alice = (0, 5);
+        let model = Scripted {
+            entities: vec![("Alice".into(), "PER".into(), alice.0, alice.1)],
+            nominals: vec![],
+            splits: vec![],
+        };
+        let broken = |edit: fn(&mut NarrativeWindow)| {
+            analyze_with(text, &[(14, 17)], |text, mentions, quotes| {
+                let mut windows = model.run(text, mentions, quotes)?;
+                if !mentions.is_empty() {
+                    edit(&mut windows[0]);
+                }
+                Ok(windows)
+            })
+            .unwrap_err()
+            .code
+        };
+        assert_eq!(
+            broken(|w| w.antecedents[1].pop().map(drop).unwrap()),
+            "narrative_matrix_shape"
+        );
+        assert_eq!(broken(|w| w.mentions[1] = 99), "narrative_window_indices");
+        assert_eq!(
+            broken(|w| w.speakers[0][0] = f32::NAN),
+            "narrative_matrix_shape"
+        );
+        assert_eq!(broken(|w| w.end = 999), "narrative_window_range");
+        assert_eq!(
+            broken(|w| w.entities.push(("x".into(), "PER".into(), 3, 1))),
+            "ner_invalid_span_or_label"
+        );
+        let unsorted = analyze_with(text, &[(0, 99)], |text, m, q| model.run(text, m, q));
+        assert_eq!(unsorted.unwrap_err().code, "narrative_quote_spans");
     }
 }

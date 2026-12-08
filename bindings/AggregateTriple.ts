@@ -4,7 +4,7 @@ import type { Polarity } from "./Polarity";
 /**
  * Retains all supporting spans for a triple and polarity. Assertions and denials form separate aggregates.
  */
-export type AggregateTriple = { subject: string, relation: string, object: string, polarity: Polarity,
+export type AggregateTriple = { subject: string, relation: string, object: string, polarity: Polarity, 
 /**
  * Maximum supporting confidence. Repetition is recorded in `spans`.
  */
