@@ -86,7 +86,7 @@ Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64, arm64; glibc and mu
 | `bindings` | TypeScript declarations via `ts-rs` | `serde`, `ts-rs` |
 | `node-api` | The Node addon | `napi`, `napi-derive`, `napi-build` |
 | `cli` | The `narrative-graph` binary | `clap`, `anyhow` |
-| `model` | Local DeBERTa relation extraction | Tract, SentencePiece |
+| `model` | Local DeBERTa relation extraction and the narrative coreference model | Tract, SentencePiece, tokenizers, sha2 |
 
 ## What It Extracts
 
@@ -180,6 +180,12 @@ cargo run --release --features cli,model -- extract chapter.txt --model /path/to
 ```
 
 In Rust, load the checkpoint once with `StudentModel::load` and call `extract_candidate_triples` or `extract_aggregates` on it. Both run locally on the CPU.
+
+The same feature runs the narrative multi-task model ([`Writerslogic/narrative-multitask`](https://huggingface.co/Writerslogic/narrative-multitask), revision `v2`). It finds proper and nominal person mentions, links pronouns and aliases into character clusters, and names a speaker for each quotation. `NarrativeModel::load` checks `model.onnx` and `tokenizer.json` against the SHA-256 digests in the export's `manifest.json` and refuses a mismatch. `NarrativeModel::analyze(text, quotes)` returns the clusters with a confidence for every link.
+
+```bash
+cargo run --release --features model --example narrative_model -- /path/to/export chapter.txt
+```
 
 </details>
 

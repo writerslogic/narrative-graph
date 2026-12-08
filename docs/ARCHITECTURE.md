@@ -24,7 +24,7 @@ Each dependency belongs to an opt-in feature.
 | `bindings` | `serde`, `ts-rs` | TypeScript declarations generated from the Rust types |
 | `node-api` | `napi`, `napi-derive`, `napi-build` (+ `bindings`, `json`) | The Node addon |
 | `cli` | `clap`, `anyhow` (+ `json`) | The `narrative-graph` binary |
-| `model` | Tract and SentencePiece (+ `json`) | Local DeBERTa inference |
+| `model` | Tract, SentencePiece, tokenizers, sha2 (+ `json`) | Local DeBERTa inference and the narrative coreference model (`src/narrative_model/`) |
 
 A Rust caller consuming `Vec<TripleCandidate>` directly never compiles any
 of them.

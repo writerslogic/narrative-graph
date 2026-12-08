@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-07
+
+### Added
+
+- `narrative_model::NarrativeModel` (feature `model`) runs the narrative
+  multi-task export locally with tract: person mentions, pronoun and alias
+  coreference clusters, and quotation speakers. The model and tokenizer are
+  checked against the manifest digests before loading. This moves the model
+  from Narrative Lens into Graph, which owns extraction.
+
 ## [0.4.0] - 2026-12-06
 
 This release contains no learned speaker model. Speaker attribution uses the
