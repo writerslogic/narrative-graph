@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Release candidate 0.4.0. Registry publication remains gated on evaluation
-and verification.
+## [0.4.0] - 2026-12-06
+
+This release contains no learned speaker model. Speaker attribution uses the
+built-in rule-based engine; the joint-attribution model remains unpublished.
 
 ### Added
 
