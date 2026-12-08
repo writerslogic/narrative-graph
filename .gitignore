@@ -28,3 +28,16 @@ __pycache__/
 .claude/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# Private training data and labels: never commit
+*.jsonl
+*.pt
+*.safetensors
+*.ckpt
+labeling/
+Training-Texts/
+out/training/
+heldout/
+eval_hard/
+ng-multihead/
+NarrativeGraph-Review/
