@@ -161,7 +161,7 @@ jobs:
         consumer_dir="$(mktemp -d)"
         trap 'rm -rf "$consumer_dir"' EXIT
         cp tests/node/types.test.{cts,mts} "$consumer_dir/"
-        npm --prefix "$consumer_dir" install --offline --ignore-scripts --omit=optional --no-audit --no-fund dist/*.tgz
+        npm --prefix "$consumer_dir" install --offline --ignore-scripts --omit=optional --no-audit --no-fund "$PWD"/dist/*.tgz
         ./node_modules/.bin/tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes \
           --target es2022 --module nodenext --moduleResolution nodenext --types node \
           --typeRoots "$PWD/node_modules/@types" "$consumer_dir/types.test.cts" "$consumer_dir/types.test.mts"
