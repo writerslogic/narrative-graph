@@ -2,7 +2,6 @@ mod calibration;
 pub mod error;
 mod evidence;
 pub mod heuristic;
-#[cfg(feature = "model")]
 pub mod narrative_model;
 mod propositions;
 mod series;

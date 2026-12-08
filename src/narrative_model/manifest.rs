@@ -2,6 +2,7 @@
 //! binds the model and tokenizer bytes to it. Verification establishes which
 //! artifact runs, not how accurate it is.
 
+use super::NarrativeModelError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -31,55 +32,6 @@ pub const DEFAULT_WINDOW_TOKENS: usize = 400;
 const MODEL_BYTES_LIMIT: usize = 1024 * 1024 * 1024;
 const TOKENIZER_BYTES_LIMIT: usize = 64 * 1024 * 1024;
 const MANIFEST_BYTES_LIMIT: usize = 16 * 1024;
-
-/// Why a narrative-model call produced no result. `code` is a stable,
-/// machine-readable reason; callers report the result as unassessed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NarrativeModelError {
-    pub kind: NarrativeFailureKind,
-    pub code: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NarrativeFailureKind {
-    /// No model, or a missing artifact file.
-    Unavailable,
-    /// The artifacts do not match the manifest or the supported profile.
-    Incompatible,
-    /// The request exceeded a limit or the runtime failed.
-    Execution,
-}
-
-impl NarrativeModelError {
-    pub fn unavailable(code: &str) -> Self {
-        Self {
-            kind: NarrativeFailureKind::Unavailable,
-            code: code.into(),
-        }
-    }
-    pub fn incompatible(code: &str) -> Self {
-        Self {
-            kind: NarrativeFailureKind::Incompatible,
-            code: code.into(),
-        }
-    }
-    pub fn execution(code: &str) -> Self {
-        Self {
-            kind: NarrativeFailureKind::Execution,
-            code: code.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for NarrativeModelError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.code)
-    }
-}
-
-impl std::error::Error for NarrativeModelError {}
 
 /// `manifest.json` of a `narrative_multitask_v1` export. The model has six int64
 /// inputs and four float outputs over one window wrapped in `[CLS]`/`[SEP]`

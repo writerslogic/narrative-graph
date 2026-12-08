@@ -3,13 +3,8 @@
 //! tokenizer's offsets and the raw output buffers, so it is unit-tested without
 //! a model.
 
-use super::manifest::{NarrativeModelError, NER_LABEL_NAMES, NOMINAL_LABEL_NAMES};
-
-/// Mentions or quotations one window may carry; the pair matrices are quadratic in it.
-pub const WINDOW_SPAN_LIMIT: usize = 512;
-
-/// `(text, label, start, end)` for one entity-head span.
-pub type EntitySpan = (String, String, usize, usize);
+use super::manifest::{NER_LABEL_NAMES, NOMINAL_LABEL_NAMES};
+use super::{EntitySpan, NarrativeModelError, NarrativeWindow, WINDOW_SPAN_LIMIT};
 
 /// The whole request text tokenized once without special tokens.
 pub(super) struct Tokens {
@@ -42,28 +37,6 @@ pub(super) struct WindowInputs {
     pub mention_ends: Vec<i64>,
     pub quote_starts: Vec<i64>,
     pub quote_ends: Vec<i64>,
-}
-
-/// One decoded window. Windows advance by half a window, so consecutive
-/// windows overlap and a mention may appear in two.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct NarrativeWindow {
-    /// Byte range the window's tokens cover; starts are non-decreasing.
-    pub start: usize,
-    pub end: usize,
-    pub entities: Vec<EntitySpan>,
-    /// Nominal person-mention byte spans ("her mother").
-    pub nominals: Vec<(usize, usize)>,
-    /// Indices into the request's mentions whose tokens lie inside this window, ascending.
-    pub mentions: Vec<usize>,
-    /// Indices into the request's quotes whose tokens lie inside this window, ascending.
-    pub quotes: Vec<usize>,
-    /// `antecedents[i][0]` scores "no antecedent" (always 0); `antecedents[i][j + 1]`
-    /// scores window mention `j` as the antecedent of window mention `i` (`j < i`).
-    pub antecedents: Vec<Vec<f32>>,
-    /// `speakers[q][0]` scores "speaker outside the window"; `speakers[q][j + 1]`
-    /// scores window mention `j` as the speaker of window quote `q`.
-    pub speakers: Vec<Vec<f32>>,
 }
 
 /// Raw output buffers of one window run, already shape-checked: `entity` is
