@@ -143,8 +143,26 @@ pub struct NarrativeQuote {
     pub end: usize,
     /// Index into [`NarrativeAnalysis::mentions`] of the chosen speaker mention.
     pub speaker: Option<usize>,
-    /// Softmax probability of the chosen speaker (or of "speaker outside the window").
+    /// Softmax probability of the model's choice: its speaker, or "speaker
+    /// outside the window" when `speaker_source` is not `Model`.
     pub confidence: f64,
+    pub speaker_source: SpeakerSource,
+}
+
+/// How a quotation's speaker was chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SpeakerSource {
+    /// The attribution head, or no speaker at all.
+    Model,
+    /// The previous quotation, joined to this one by a short unpunctuated tag
+    /// (`"Yes," she said, "now."`).
+    Continued,
+    /// The quotation two back, in an exchange between two speakers.
+    Alternated,
+    /// The nearest preceding character mention outside any quotation.
+    Nearest,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -404,6 +422,7 @@ pub fn analyze_with(
             end,
             speaker: None,
             confidence: 1.0,
+            speaker_source: SpeakerSource::Model,
         })
         .collect();
     // Overlapping windows score a mention twice; the decision from the window
@@ -536,6 +555,7 @@ pub fn analyze_with(
                 .map(|(surface, _)| (*surface).to_string())
         })
         .collect();
+    infer_missing_speakers(text, &mentions, &mut quote_results);
     let mut quotes_out: Vec<Option<NarrativeQuote>> = vec![None; quotes.len()];
     for (sorted_index, &original) in order.iter().enumerate() {
         quotes_out[original] = Some(quote_results[sorted_index].clone());
@@ -550,6 +570,98 @@ pub fn analyze_with(
         cluster_names,
         windows: second.len(),
     })
+}
+
+/// Quotation spans for [`analyze_with`] and `NarrativeModel::analyze`: the
+/// spoken spans of `dialogue` (from [`crate::analyze_document`] on the same
+/// text), plus double-quoted spans it does not overlap, sorted and without
+/// overlaps.
+pub fn quotations(text: &str, dialogue: &crate::types::Dialogue) -> Vec<(usize, usize)> {
+    let mut spans: Vec<(usize, usize)> = dialogue
+        .lines
+        .iter()
+        .flat_map(|line| line.spoken_spans.iter().map(|&[start, end]| (start, end)))
+        .filter(|&(start, end)| start < end && end <= text.len())
+        .collect();
+    let spoken = spans.len();
+    let mut open: Option<(usize, char)> = None;
+    for (index, ch) in text.char_indices() {
+        match (open, ch) {
+            (None, '"') => open = Some((index, '"')),
+            (None, '\u{201c}') => open = Some((index, '\u{201d}')),
+            (Some((start, close)), ch) if ch == close => {
+                let end = index + ch.len_utf8();
+                if !spans[..spoken].iter().any(|&(a, b)| start < b && a < end) {
+                    spans.push((start, end));
+                }
+                open = None;
+            }
+            _ => {}
+        }
+    }
+    spans.sort_unstable();
+    spans.dedup();
+    let mut kept: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for span in spans {
+        if kept.last().map_or(true, |last| span.0 >= last.1) {
+            kept.push(span);
+        }
+    }
+    kept
+}
+
+/// Bytes of narration a speaker rule may look across.
+const SPEAKER_GAP: usize = 120;
+
+/// Fills speakers the attribution head left outside its window, in text order,
+/// from the neighbouring quotations or the nearest preceding mention.
+fn infer_missing_speakers(
+    text: &str,
+    mentions: &[NarrativeMention],
+    quotes: &mut [NarrativeQuote],
+) {
+    let cluster = |quote: &NarrativeQuote| quote.speaker.map(|mention| mentions[mention].cluster);
+    for index in 0..quotes.len() {
+        if quotes[index].speaker.is_some() {
+            continue;
+        }
+        let gap = |before: usize, after: usize| {
+            &text[quotes[before].end.min(quotes[after].start)..quotes[after].start]
+        };
+        let inferred = if index >= 1
+            && quotes[index - 1].speaker.is_some()
+            && gap(index - 1, index).len() <= SPEAKER_GAP
+            && !gap(index - 1, index).contains(['.', '!', '?'])
+        {
+            Some((quotes[index - 1].speaker, SpeakerSource::Continued))
+        } else if index >= 2
+            && cluster(&quotes[index - 1]).is_some()
+            && cluster(&quotes[index - 2]).is_some()
+            && cluster(&quotes[index - 1]) != cluster(&quotes[index - 2])
+            && gap(index - 1, index).len() <= SPEAKER_GAP
+            && gap(index - 2, index - 1).len() <= 4 * SPEAKER_GAP
+        {
+            Some((quotes[index - 2].speaker, SpeakerSource::Alternated))
+        } else {
+            let start = quotes[index].start;
+            mentions
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, mention)| mention.end <= start)
+                .take_while(|(_, mention)| start - mention.end <= SPEAKER_GAP)
+                .find(|(_, mention)| {
+                    !quotes
+                        .iter()
+                        .any(|quote| quote.start <= mention.start && mention.end <= quote.end)
+                })
+                .map(|(mention, _)| (Some(mention), SpeakerSource::Nearest))
+        };
+        if let Some((speaker, source)) = inferred {
+            quotes[index].speaker = speaker;
+            quotes[index].speaker_source = source;
+        }
+    }
 }
 
 /// The best valid column and its softmax probability among the valid columns.
@@ -834,5 +946,113 @@ mod tests {
         );
         let unsorted = analyze_with(text, &[(0, 99)], |text, m, q| model.run(text, m, q));
         assert_eq!(unsorted.unwrap_err().code, "narrative_quote_spans");
+    }
+
+    fn mention(text: &str, needle: &str, cluster: usize) -> NarrativeMention {
+        let (start, end) = at(text, needle, 0);
+        NarrativeMention {
+            start,
+            end,
+            kind: NarrativeMentionKind::Proper,
+            cluster,
+            antecedent: None,
+            confidence: 1.0,
+        }
+    }
+
+    fn quote(span: (usize, usize), speaker: Option<usize>) -> NarrativeQuote {
+        NarrativeQuote {
+            start: span.0,
+            end: span.1,
+            speaker,
+            confidence: 1.0,
+            speaker_source: SpeakerSource::Model,
+        }
+    }
+
+    #[test]
+    fn speakerless_quotes_continue_alternate_or_take_the_nearest_mention() {
+        let text = "Ann said, \"Go,\" and \"now.\" Bo replied, \"No.\" \"Yes.\" \"Why?\" \
+                    Cy frowned. \"Because.\"";
+        let mentions = [
+            mention(text, "Ann", 0),
+            mention(text, "Bo", 1),
+            mention(text, "Cy", 2),
+        ];
+        let mut quotes = [
+            quote(at(text, "\"Go,\"", 0), Some(0)),
+            quote(at(text, "\"now.\"", 0), None),
+            quote(at(text, "\"No.\"", 0), Some(1)),
+            quote(at(text, "\"Yes.\"", 0), None),
+            quote(at(text, "\"Why?\"", 0), None),
+            quote(at(text, "\"Because.\"", 0), None),
+        ];
+        infer_missing_speakers(text, &mentions, &mut quotes);
+        let got: Vec<_> = quotes
+            .iter()
+            .map(|q| (q.speaker, q.speaker_source))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some(0), SpeakerSource::Model),
+                (Some(0), SpeakerSource::Continued),
+                (Some(1), SpeakerSource::Model),
+                (Some(1), SpeakerSource::Continued),
+                (Some(1), SpeakerSource::Continued),
+                (Some(2), SpeakerSource::Nearest),
+            ]
+        );
+    }
+
+    #[test]
+    fn exchanges_alternate_and_distant_mentions_are_not_speakers() {
+        let filler = "x".repeat(SPEAKER_GAP + 1);
+        let text = format!(
+            "Ann and Bo met. \"Hi.\" Bo nodded. \"Hey.\" A pause. \"Well?\" {filler} \"Late.\""
+        );
+        let text = text.as_str();
+        let mentions = [mention(text, "Ann", 0), mention(text, "Bo", 1)];
+        let mut quotes = [
+            quote(at(text, "\"Hi.\"", 0), Some(0)),
+            quote(at(text, "\"Hey.\"", 0), Some(1)),
+            quote(at(text, "\"Well?\"", 0), None),
+            quote(at(text, "\"Late.\"", 0), None),
+        ];
+        infer_missing_speakers(text, &mentions, &mut quotes);
+        assert_eq!(
+            (quotes[2].speaker, quotes[2].speaker_source),
+            (Some(0), SpeakerSource::Alternated)
+        );
+        assert_eq!(
+            (quotes[3].speaker, quotes[3].speaker_source),
+            (None, SpeakerSource::Model)
+        );
+    }
+
+    #[test]
+    fn quotations_join_dialogue_spans_with_unreported_double_quotes() {
+        let text = "\u{2018}Hush,\u{2019} she said. \"Run!\" \u{201c}Now.\u{201d}";
+        let hush = at(text, "\u{2018}Hush,\u{2019}", 0);
+        let run = at(text, "\"Run!\"", 0);
+        let line = |(start, end): (usize, usize)| crate::types::DialogueLine {
+            speaker: None,
+            listener: None,
+            span: [start, end],
+            spoken_spans: vec![[start, end]],
+            tag_span: None,
+        };
+        let dialogue = crate::types::Dialogue {
+            lines: vec![line(hush), line((run.0, run.1 - 1))],
+            ..Default::default()
+        };
+        assert_eq!(
+            quotations(text, &dialogue),
+            [
+                hush,
+                (run.0, run.1 - 1),
+                at(text, "\u{201c}Now.\u{201d}", 0)
+            ]
+        );
     }
 }
