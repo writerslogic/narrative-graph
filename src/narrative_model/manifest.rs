@@ -67,7 +67,7 @@ fn permutation_of(labels: &[String], canonical: &[&str]) -> bool {
         })
 }
 
-fn is_digest(value: &str) -> bool {
+pub(crate) fn is_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -163,7 +163,7 @@ fn order(canonical: &[&str], source: &[String]) -> Vec<usize> {
         .collect()
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .fold(String::with_capacity(64), |mut hex, byte| {

@@ -9,6 +9,8 @@ mod joint;
 pub mod narrative_model;
 mod propositions;
 mod series;
+#[cfg(feature = "model")]
+pub mod speaker_model;
 pub mod syntax;
 pub mod types;
 
