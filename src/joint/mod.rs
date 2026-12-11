@@ -15,6 +15,7 @@ mod constraints;
 mod evidence;
 pub(crate) use evidence::Evidence;
 mod layout;
+mod merge;
 pub(crate) mod nominal;
 mod prior;
 pub(crate) mod scene;
@@ -90,7 +91,7 @@ pub(crate) fn prepare_roster(
             mention
         })
         .collect();
-    document.dialogue = Dialogue::from_lines(crate::heuristic::merge_interrupted(
+    document.dialogue = Dialogue::from_lines(merge::merge_interrupted(
         text,
         passage
             .lines
@@ -103,8 +104,78 @@ pub(crate) fn prepare_roster(
                 line
             })
             .collect(),
-        &crate::heuristic::pack::ENGLISH,
-        crate::heuristic::QuoteMerging::Frozen,
     ));
     Ok(anchors)
+}
+
+#[cfg(test)]
+mod parity {
+    use crate::{Analysis, CharacterMention, CharacterProfile, Dialogue, DocumentAnalysis};
+
+    #[derive(serde::Deserialize)]
+    struct Input {
+        text: String,
+        reader: Reader,
+        #[serde(default)]
+        evidence: super::Evidence,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Reader {
+        characters: Vec<CharacterProfile>,
+        mentions: Vec<CharacterMention>,
+        dialogue: Dialogue,
+    }
+
+    /// Writes `prepare_roster` output for every `*.json` input in `JOINT_ROSTER_IN` to
+    /// `JOINT_ROSTER_OUT`, in the original `prepare_roster` example's format, so the
+    /// preparation can be compared with the build that produced the training data.
+    #[test]
+    #[ignore = "needs JOINT_ROSTER_IN and JOINT_ROSTER_OUT"]
+    fn roster_preparation_matches_the_training_build() {
+        let input = std::path::PathBuf::from(std::env::var_os("JOINT_ROSTER_IN").unwrap());
+        let output = std::path::PathBuf::from(std::env::var_os("JOINT_ROSTER_OUT").unwrap());
+        std::fs::create_dir_all(&output).unwrap();
+        for entry in std::fs::read_dir(&input).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let Input {
+                text,
+                reader,
+                evidence,
+            } = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let mut document = DocumentAnalysis {
+                analysis: Analysis {
+                    candidates: Vec::new(),
+                    aggregates: Vec::new(),
+                    conflicts: Vec::new(),
+                },
+                characters: reader.characters,
+                mentions: reader.mentions,
+                dialogue: reader.dialogue,
+                timeline: Vec::new(),
+                events: Vec::new(),
+                knowledge: Vec::new(),
+                locks: Vec::new(),
+                transfers: Vec::new(),
+                attributes: Vec::new(),
+                propositions: Vec::new(),
+                proposition_links: Vec::new(),
+            };
+            let anchors = super::prepare_roster(&text, &mut document, evidence).unwrap();
+            let result = serde_json::json!({
+                "characters": document.characters,
+                "mentions": document.mentions,
+                "dialogue": document.dialogue,
+                "anchors": anchors,
+            });
+            std::fs::write(
+                output.join(path.file_name().unwrap()),
+                serde_json::to_vec(&result).unwrap(),
+            )
+            .unwrap();
+        }
+    }
 }

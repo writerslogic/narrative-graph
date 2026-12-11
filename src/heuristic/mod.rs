@@ -36,8 +36,6 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use context::Context;
-#[cfg(feature = "model")]
-pub(crate) use dialogue::merge_interrupted;
 #[doc(hidden)]
 #[doc(hidden)]
 pub use dialogue::QuoteMerging;

@@ -531,7 +531,7 @@ impl QuoteMerging {
     }
 }
 
-pub(crate) fn merge_interrupted(
+pub(super) fn merge_interrupted(
     text: &str,
     mut lines: Vec<DialogueLine>,
     pack: &LanguagePack,
