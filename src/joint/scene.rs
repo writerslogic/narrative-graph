@@ -21,7 +21,8 @@ const MAX_MENTIONS: usize = 96;
 
 pub(super) const REPORTING: &str = "said says asked asks cried cries replied replies answered answers exclaimed exclaims shouted shouts called calls whispered whispers continued continues interrupted interrupts inquired inquires demanded demands returned rejoined added adds repeated pronounced hallooed screamed muttered murmured observed remarked retorted sobbed snapped growled laughed began pleaded urged insisted declared resumed saying answering asking remarking responded uttered";
 pub(super) const PRONOUNS: &str = "i me my mine myself you your yours yourself yourselves he him his himself she her hers herself it its itself we us our ours ourselves they them their theirs themselves";
-const HONORIFICS: &str = "mr mrs ms miss mlle mme m dr prof rev captain sir dame lord lady";
+// The titles the training data joined to a following name (scenes.py HONORIFICS).
+const HONORIFICS: &str = "mr mrs ms miss dr prof rev captain sir dame lord lady";
 const NOT_NAMES: &str = "and but for nor yes no oh well please come go stop where who why how whose which here there chapter part volume would should might may can shall let look then now the this that when what have will could some indeed";
 const ROLE_ADJECTIVES: &str = "young little old older younger eldest smallest small tall short thin stout fat elderly lonely poor dear good lovely charming beautiful pretty handsome grave dark fair strange american english french foreign latter former first second third one-eyed blind red under middle-aged";
 pub(super) const ROLES: &str = "artist painter man gentleman woman lady boy girl child lad interlocutor mother father son daughter brother sister wife husband uncle aunt stranger clergyman pastor companion friend soldier detective officer captain servant master maid nurse sailor doctor teacher gentlewoman";
@@ -628,8 +629,16 @@ impl<'a> Passage<'a> {
         stride: usize,
         direct: bool,
         nominal: Option<&Regex>,
+        prepared: Option<&'a [Option<String>]>,
     ) -> Result<Vec<Scene>> {
-        let anchors: Vec<_> = (0..self.lines.len()).map(|i| self.anchor(i)).collect();
+        // Training read each line's anchor from roster preparation, which ran before interrupted
+        // quotations were merged; the list is indexed by the merged lines all the same.
+        let anchors: Vec<Option<&str>> = match prepared {
+            Some(prepared) => (0..self.lines.len())
+                .map(|i| prepared.get(i).and_then(|a| a.as_deref()))
+                .collect(),
+            None => (0..self.lines.len()).map(|i| self.anchor(i)).collect(),
+        };
         let mentions = self.candidates(nominal)?;
         let mut appearances: BTreeMap<&str, usize> =
             self.profiles.keys().map(|id| (id.as_str(), 0)).collect();
@@ -819,6 +828,7 @@ impl<'a> Passage<'a> {
                     global,
                     std::mem::take(&mut required),
                 );
+                let cast = training_order(cast, group.iter().map(|&turn| anchors[turn]));
                 let scene = self.encode(
                     tokenizer,
                     group.to_vec(),
@@ -1087,6 +1097,27 @@ impl<'a> Passage<'a> {
     }
 }
 
+/// The slot order training used: the window's resolved reporting speakers first, in turn order,
+/// then the rest of the cast as selected.
+fn training_order<'b>(
+    cast: Vec<&'b str>,
+    anchors: impl Iterator<Item = Option<&'b str>>,
+) -> Vec<&'b str> {
+    let mut ordered: Vec<&str> = Vec::with_capacity(cast.len());
+    for id in anchors.flatten() {
+        if cast.contains(&id) && !ordered.contains(&id) {
+            ordered.push(id);
+        }
+    }
+    for id in cast {
+        if !ordered.contains(&id) {
+            ordered.push(id);
+        }
+    }
+    ordered.truncate(MAX_CAST);
+    ordered
+}
+
 fn spoken_coverage(lines: &[DialogueLine]) -> Vec<Span> {
     let mut spans: Vec<_> = lines
         .iter()
@@ -1169,7 +1200,7 @@ impl<'a> Geometry<'a> {
     }
 }
 
-pub(super) fn tokenizer(path: &std::path::Path, max_length: usize) -> Result<Tokenizer> {
+pub(crate) fn tokenizer(path: &std::path::Path, max_length: usize) -> Result<Tokenizer> {
     let mut tokenizer =
         Tokenizer::from_file(path).map_err(|e| anyhow!("opening tokenizer: {e}"))?;
     tokenizer

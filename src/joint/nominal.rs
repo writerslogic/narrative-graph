@@ -38,7 +38,7 @@ fn compile(lexicon: Lexicon) -> Result<Regex> {
     ))?)
 }
 
-pub(super) fn open(bundle: &Path) -> Result<Option<Regex>> {
+pub(crate) fn open(bundle: &Path) -> Result<Option<Regex>> {
     let path = bundle.join("nominal-lexicon.json");
     let file = match std::fs::File::open(path) {
         Ok(file) => file,

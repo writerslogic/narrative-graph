@@ -57,7 +57,32 @@ pub(crate) fn prepare_windows<'a>(
     passage.directional_tags = true;
     passage.expand(true);
     prepare_identities(&mut passage, &evidence, &Default::default(), true, true);
-    let scenes = passage.expand_and_encode(tokenizer, scene::LONG_TOKENS, STRIDE, true, nominal)?;
+    let scenes =
+        passage.expand_and_encode(tokenizer, scene::LONG_TOKENS, STRIDE, true, nominal, None)?;
+    Ok((passage, scenes))
+}
+
+/// Windows prepared the way the training data was: roster preparation over the reader's
+/// analysis (whose lines already include recovered quotations), then windows over the merged
+/// lines using the roster's anchors. Returns the passage, its windows and the merged analysis.
+pub(crate) fn training_windows<'a>(
+    source: &'a scene::Source<'a>,
+    document: &mut DocumentAnalysis,
+    anchors: &'a mut Vec<Option<String>>,
+    tokenizer: &Tokenizer,
+    nominal: Option<&Regex>,
+) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
+    *anchors = prepare_roster(source.text, document, Evidence::default())?;
+    let mut passage = scene::Passage::new(source, document)?;
+    passage.directional_tags = true;
+    let scenes = passage.expand_and_encode(
+        tokenizer,
+        scene::LONG_TOKENS,
+        STRIDE,
+        true,
+        nominal,
+        Some(anchors.as_slice()),
+    )?;
     Ok((passage, scenes))
 }
 
@@ -164,6 +189,43 @@ mod parity {
                 propositions: Vec::new(),
                 proposition_links: Vec::new(),
             };
+            if let Some(windows) = std::env::var_os("JOINT_WINDOWS_OUT") {
+                let tokenizer = super::scene::tokenizer(
+                    std::path::Path::new(&std::env::var_os("JOINT_TOKENIZER").unwrap()),
+                    super::scene::LONG_TOKENS,
+                )
+                .unwrap();
+                let nominal = std::env::var_os("JOINT_NOMINAL").and_then(|bundle| {
+                    super::nominal::open(std::path::Path::new(&bundle)).unwrap()
+                });
+                let source = super::scene::Source::new(&text);
+                let mut merged = document.clone();
+                let mut anchors = Vec::new();
+                let (_, scenes) = super::training_windows(
+                    &source,
+                    &mut merged,
+                    &mut anchors,
+                    &tokenizer,
+                    nominal.as_ref(),
+                )
+                .unwrap();
+                let rows: Vec<_> = scenes
+                    .iter()
+                    .map(|scene| {
+                        serde_json::json!({
+                            "ids": scene.ids, "quote": scene.quotes, "name": scene.names,
+                            "mention": scene.mentions, "kind": scene.kind, "linked": scene.linked,
+                            "cue": scene.cue, "roster": scene.roster, "qindex": scene.turns,
+                        })
+                    })
+                    .collect();
+                std::fs::create_dir_all(&windows).unwrap();
+                std::fs::write(
+                    std::path::Path::new(&windows).join(path.file_name().unwrap()),
+                    serde_json::to_vec(&rows).unwrap(),
+                )
+                .unwrap();
+            }
             let anchors = super::prepare_roster(&text, &mut document, evidence).unwrap();
             let result = serde_json::json!({
                 "characters": document.characters,

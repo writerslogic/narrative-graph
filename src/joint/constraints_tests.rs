@@ -371,6 +371,7 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
                 512,
                 false,
                 None,
+                None,
             )
             .unwrap();
         assert_eq!(scenes.len(), count.div_ceil(24));
