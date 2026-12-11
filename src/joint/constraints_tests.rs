@@ -261,7 +261,7 @@ fn narrator_and_reporting_roles_are_bound_before_encoding() {
     passage.expand(true);
     crate::joint::prepare_identities(
         &mut passage,
-        &mut Default::default(),
+        &Default::default(),
         &Default::default(),
         true,
         true,
@@ -359,7 +359,7 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
         let mut passage = passage(&source, characters, mentions, lines);
         crate::joint::prepare_identities(
             &mut passage,
-            &mut Default::default(),
+            &Default::default(),
             &Default::default(),
             true,
             true,

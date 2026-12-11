@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
 
 use anyhow::{anyhow, ensure, Context, Result};
 use regex::Regex;
 use tokenizers::{Tokenizer, TruncationParams};
 
 use crate::{CharacterMention, CharacterProfile, DialogueLine, DocumentAnalysis, MentionKind};
+
+use super::lazy::Lazy;
 
 pub(crate) type Span = [usize; 2];
 
@@ -29,10 +30,10 @@ pub(super) const ROLES: &str = "artist painter man gentleman woman lady boy girl
 pub(super) const NAME_AFFIXES: &str = " \n\r\t,:;—";
 pub(super) const CLUSTER_AFFIXES: &str = " \t\r\n:;,—–.\"'’”‘“()";
 
-pub(super) static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]+").unwrap());
-static PRONOUN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"(?i)\b(?:{})\b", variants(PRONOUNS))).unwrap());
-static DESCRIPTIONS: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static WORD: Lazy<Regex> = Lazy::new(|| Regex::new(r"[\p{L}\p{N}]+").unwrap());
+static PRONOUN: Lazy<Regex> =
+    Lazy::new(|| Regex::new(&format!(r"(?i)\b(?:{})\b", variants(PRONOUNS))).unwrap());
+static DESCRIPTIONS: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(
         r"(?i)\b(?:the|a|an|his|her|my|your|their|our|this|that) +(?:(?:{}) +){{0,4}}(?:{})\b",
         variants(ROLE_ADJECTIVES),
@@ -40,17 +41,14 @@ static DESCRIPTIONS: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
-static PERSON: LazyLock<Regex> = LazyLock::new(|| {
+static PERSON: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)\b(?:the|a|an|this|that)\s+(?:(?:little|young|small|old|thin|tall|elderly|stout|strange|poor|short)\s+){0,3}(?:man|gentleman|woman|lady|girl|boy|child|stranger|officer|clergyman|captain)\b").unwrap()
 });
-static POSSESSIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*['’]\s*s\b").unwrap());
-static IMMEDIATE_POSSESSIVE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^['’]s\b").unwrap());
-pub(super) static PARAGRAPH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\n[ \t\r]*\n").unwrap());
-static SCENE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?im)\n\s*\n\s*\n|^\s*(?:chapter\s+[\w .]+|(?:\*\s*){3})$").unwrap()
-});
+static POSSESSIVE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^\s*['’]\s*s\b").unwrap());
+static IMMEDIATE_POSSESSIVE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^['’]s\b").unwrap());
+pub(super) static PARAGRAPH: Lazy<Regex> = Lazy::new(|| Regex::new(r"\n[ \t\r]*\n").unwrap());
+static SCENE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?im)\n\s*\n\s*\n|^\s*(?:chapter\s+[\w .]+|(?:\*\s*){3})$").unwrap());
 
 fn variants(words: &str) -> String {
     words.replace(' ', "|")
@@ -147,7 +145,7 @@ pub(crate) struct Passage<'a> {
 }
 
 #[derive(Clone)]
-pub(super) struct Mention {
+pub(crate) struct Mention {
     pub span: Span,
     pub identity: Option<String>,
     pub kind: MentionKind,
@@ -163,16 +161,15 @@ pub(crate) struct Scene {
     pub cue: Vec<bool>,
     pub roster: Vec<String>,
     pub turns: Vec<usize>,
+    /// The window's mention candidates, in the order of `mentions`.
     pub references: Vec<Mention>,
-    pub context: Vec<bool>,
-    pub owner: Span,
+    /// Token span of the whole passage after the roster prefix (`[0, 1]` when it projects to none).
+    pub passage: [i64; 2],
 }
 
 struct EncodingMode {
     body: Span,
     long: bool,
-    direct: bool,
-    owner: Span,
 }
 
 impl<'a> Passage<'a> {
@@ -458,6 +455,21 @@ impl<'a> Passage<'a> {
     }
 
     pub fn expand(&mut self, screen: bool) {
+        self.recover_quotations();
+        super::layout::recover(self.source, &mut self.lines, &mut self.native);
+        self.spoken = spoken_coverage(&self.lines);
+        if screen {
+            self.lines.retain(|line| {
+                self.native.contains(&line.span)
+                    || super::layout::plausible_supplement(self.source, line.span)
+            });
+        }
+        self.lines.sort_by_key(|line| line.span);
+    }
+
+    /// Adds each balanced quotation holding a word that no reader line covers, as an
+    /// unattributed line (the quotation recovery the training data was prepared with).
+    pub fn recover_quotations(&mut self) {
         let mut ends = Vec::with_capacity(self.spoken.len());
         for &[_, end] in &self.spoken {
             ends.push(end.max(ends.last().copied().unwrap_or(0)));
@@ -502,15 +514,6 @@ impl<'a> Passage<'a> {
                 tag_span: None,
             });
         }
-        super::layout::recover(self.source, &mut self.lines, &mut self.native);
-        self.spoken = spoken_coverage(&self.lines);
-        if screen {
-            self.lines.retain(|line| {
-                self.native.contains(&line.span)
-                    || super::layout::plausible_supplement(self.source, line.span)
-            });
-        }
-        self.lines.sort_by_key(|line| line.span);
     }
 
     fn candidates(&self, nominal: Option<&Regex>) -> Result<Vec<Mention>> {
@@ -715,8 +718,6 @@ impl<'a> Passage<'a> {
                 EncodingMode {
                     body: [start, end],
                     long: false,
-                    direct: false,
-                    owner: [start, end],
                 },
             )?;
             if !encoded.quotes.is_empty() {
@@ -838,8 +839,6 @@ impl<'a> Passage<'a> {
                     EncodingMode {
                         body: [start, end],
                         long: true,
-                        direct,
-                        owner: [owner_start, owner_end],
                     },
                 )?;
                 if !scene.quotes.is_empty() || (direct && !scene.mentions.is_empty()) {
@@ -981,6 +980,9 @@ impl<'a> Passage<'a> {
             .encode_char_offsets(input.text, true)
             .map_err(|e| anyhow!("tokenizing scene: {e}"))?;
         let geometry = Geometry::new(&input, encoding.get_offsets());
+        let passage = geometry
+            .project([offset, offset + (body[1] - body[0])])
+            .unwrap_or([0, 1]);
         let mut roster = Vec::new();
         let mut names = Vec::new();
         for (id, span) in roster_spans {
@@ -1041,29 +1043,6 @@ impl<'a> Passage<'a> {
             candidates.truncate(MAX_MENTIONS);
             candidates.sort_by_key(|row| row.0);
         }
-        let context = if mode.direct {
-            candidates
-                .iter()
-                .flat_map(|row| {
-                    let [a, b] = row.1.span;
-                    let begin = self.spoken.partition_point(|span| span[0] <= a);
-                    let quoted = self.spoken[..begin]
-                        .iter()
-                        .rev()
-                        .take_while(|span| span[0] >= body[0])
-                        .any(|span| b <= span[1])
-                        || (begin > 0 && b <= self.spoken[begin - 1][1]);
-                    let previous = WORD
-                        .find_iter(self.source.part([a.saturating_sub(42).max(body[0]), a]))
-                        .last()
-                        .is_some_and(|w| includes(REPORTING, &w.as_str().to_lowercase()));
-                    let following = tag_head(self.source.part([b, (b + 48).min(body[1])]));
-                    [!quoted && (previous || following), quoted]
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
         Ok(Scene {
             ids: encoding.get_ids().iter().map(|&id| i64::from(id)).collect(),
             quotes,
@@ -1091,8 +1070,7 @@ impl<'a> Passage<'a> {
             turns,
             references: candidates.into_iter().map(|row| row.1.clone()).collect(),
             cue,
-            context,
-            owner: mode.owner,
+            passage,
         })
     }
 }

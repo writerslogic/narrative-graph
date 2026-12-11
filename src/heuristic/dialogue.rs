@@ -632,8 +632,8 @@ pub(super) fn resumes(
             && (!narration.contains(['.', '?', '!'])
                 || super::segment::split_sentences(narration, pack).len() == 1);
         let report = outside_comma.unwrap_or(report);
-        if !single_clause
-            && !(paused
+        if !(single_clause
+            || (paused
                 && next.tag_span.is_none()
                 && compact_report(
                     report,
@@ -641,7 +641,7 @@ pub(super) fn resumes(
                     previous.tag_span,
                     pack,
                     suspended,
-                ))
+                )))
         {
             return false;
         }

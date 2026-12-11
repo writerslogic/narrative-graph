@@ -3,6 +3,8 @@ pub mod error;
 mod evidence;
 pub mod heuristic;
 #[cfg(feature = "model")]
+// Only tests reach the multi-head runtime until a public speaker-model API wraps it.
+#[cfg_attr(not(test), allow(dead_code))]
 mod joint;
 pub mod narrative_model;
 mod propositions;

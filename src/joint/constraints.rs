@@ -4,7 +4,6 @@ use crate::{CharacterProfile, Gender, MentionKind};
 
 use super::prior::FIRST;
 use super::scene::{includes, norm, Passage, Span, WORD};
-use super::Assignments;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Name {
@@ -188,18 +187,6 @@ fn plural_group(surface: &str) -> bool {
             head,
         )
     })
-}
-
-pub(super) fn protected_first_person(passage: &Passage<'_>, assigned: &Assignments) -> Assignments {
-    assigned
-        .iter()
-        .filter_map(|(&span, (id, kind))| {
-            (*kind == MentionKind::Pronoun
-                && includes(FIRST, &norm(passage.source.part(span)))
-                && passage.quote_anchor(span) == Some(id.as_str()))
-            .then(|| (span, (id.clone(), *kind)))
-        })
-        .collect()
 }
 
 pub(super) fn separate_conflicting_clusters(passage: &Passage<'_>, clusters: &mut Vec<Vec<Span>>) {

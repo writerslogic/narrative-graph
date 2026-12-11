@@ -1,25 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::{CharacterMention, CharacterProfile, MentionKind};
 
 use super::evidence::{Clause, Evidence};
+use super::lazy::Lazy;
 use super::scene::{
     includes, norm, tag_head, trim, Passage, Source, Span, CLUSTER_AFFIXES, PARAGRAPH, PRONOUNS,
     REPORTING, WORD,
 };
 
 pub(super) const FIRST: &str = "i my me mine myself";
-pub(super) const SECOND: &str = "you your yours yourself yourselves";
 const THIRD: &str = "he she they his her him their them himself herself themselves";
 const SUBJECTS: &str = "he she i they we";
 const OTHER_TAGS: &str =
     "retort speak exclaim reply explain tell say ask cry whisper continue utter";
 
-static SUBORDINATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:if|as|though|because|that)\s*$").unwrap());
+static SUBORDINATE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(?:if|as|though|because|that)\s*$").unwrap());
 
 struct Links {
     mentions: Vec<(Span, usize, String)>,

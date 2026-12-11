@@ -1,21 +1,21 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::{CharacterMention, CharacterProfile, Gender, MentionKind};
 
+use super::lazy::Lazy;
 use super::prior::{majority, FIRST};
 use super::scene::{includes, norm, Passage, Span, WORD};
 
-static TITLED: LazyLock<Regex> = LazyLock::new(|| {
+static TITLED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"\b(?i:mlle|mademoiselle)\.?\s+(?:(?:de|du|des|d['’])\s*)?\p{Lu}[\p{L}-]+(?:[ \t]+(?:de|du|des)\s+\p{Lu}[\p{L}-]+)?\b").unwrap()
 });
-static ROLES: LazyLock<Regex> = LazyLock::new(|| {
+static ROLES: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)\b(?:the\s+(?:general|commander|colonel|captain|doctor|officer|governor|president|grandmother|grandmamma|grandfather|grandpapa|aunt|uncle|mother|father|nurse|maid|butler|servant|teacher)|general|grandmother|grandmamma|grandfather|grandpapa|mlle|mademoiselle)\b").unwrap()
 });
-static SELF_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:my name is|call me|i am|i['’]m)\s+$").unwrap());
+static SELF_NAME: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(?:my name is|call me|i am|i['’]m)\s+$").unwrap());
 
 pub(super) fn bare_role(surface: &str) -> Option<&'static str> {
     let surface = norm(surface);
@@ -170,7 +170,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
             if passage
                 .profiles
                 .get(role)
-                .is_none_or(|p| role_only(p, role))
+                .map_or(true, |p| role_only(p, role))
             {
                 role.to_owned()
             } else {

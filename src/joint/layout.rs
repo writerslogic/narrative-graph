@@ -1,16 +1,15 @@
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::DialogueLine;
 
+use super::lazy::Lazy;
 use super::scene::{includes, Source, Span, REPORTING, WORD};
 
-static DASH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:—|–)[ \t]*([^\r\n]+)").unwrap());
-static SINGING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:sang|sung|singing|sings|chanted|hummed)\b").unwrap());
+static DASH: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^[ \t]*(?:—|–)[ \t]*([^\r\n]+)").unwrap());
+static SINGING: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\b(?:sang|sung|singing|sings|chanted|hummed)\b").unwrap());
 
 pub(super) fn recover(
     source: &Source<'_>,
