@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `narrative_model::quotations` collects quotation spans for the narrative
+  model from Graph's dialogue spans, which include single-quoted speech, plus
+  any double-quoted spans the dialogue output omits.
+
+### Changed
+
+- The narrative model fills speakers its attribution head leaves outside the
+  window from the previous quotation across a short unpunctuated tag, from the
+  quotation two back in a two-speaker exchange, or from the nearest preceding
+  mention within 120 bytes. `NarrativeQuote::speaker_source` (new field,
+  breaking) records which rule chose the speaker. On the LitBank development
+  works in ModernBookNLP's scorer this raised pooled CoNLL F1 from 61.87 to
+  73.09.
+
 ## [0.4.1] - 2026-12-07
 
 ### Added
