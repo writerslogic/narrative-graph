@@ -242,6 +242,61 @@ mod tests {
         }
     }
 
+    #[test]
+    fn loosely_typed_or_spelled_values_are_rejected() {
+        let good = sha256_hex(MODEL);
+        let mut cases = vec![
+            with("schemaVersion", json!("1")),
+            with("schemaVersion", json!(1.5)),
+            with("maxTokens", json!("2000")),
+            with("maxTokens", json!(2000.5)),
+            with("rosterSlots", json!(24.5)),
+            with("paddingTokenId", json!("50283")),
+            with("kind", json!("Speaker_Multihead")),
+            with("kind", json!("speaker_multihead ")),
+            with("profile", json!(" speaker_multihead_v1")),
+            with("quantization", json!("None")),
+            with("quantization", json!("weight_only_int8 ")),
+            with("modelSha256", json!(format!("0x{}", &good[..62]))),
+            with("tokenizerSha256", json!(format!(" {}", &good[..63]))),
+            with("inputs", json!(INPUTS.iter().rev().collect::<Vec<_>>())),
+        ];
+        let mut upper = valid();
+        upper["inputs"][0] = json!("IDS");
+        cases.push(upper);
+        for case in cases {
+            assert!(
+                SpeakerManifest::from_json(case.to_string().as_bytes()).is_err(),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_keys_and_oversize_input_are_rejected() {
+        let text = valid().to_string();
+        let duplicated = text.replacen('{', "{\"kind\":\"speaker_multihead\",", 1);
+        assert_eq!(
+            SpeakerManifest::from_json(duplicated.as_bytes())
+                .unwrap_err()
+                .code,
+            "speaker_manifest_invalid"
+        );
+        assert_eq!(
+            SpeakerManifest::from_json(b"").unwrap_err().code,
+            "speaker_manifest_size"
+        );
+        let padded = format!("{text}{}", " ".repeat(MANIFEST_BYTES_LIMIT - text.len()));
+        assert!(SpeakerManifest::from_json(padded.as_bytes()).is_ok());
+        let over = format!("{padded} ");
+        assert_eq!(
+            SpeakerManifest::from_json(over.as_bytes())
+                .unwrap_err()
+                .code,
+            "speaker_manifest_size"
+        );
+    }
+
     /// `SPEAKER_MANIFEST_DIR` holds manifest.json and tokenizer.json;
     /// `SPEAKER_MANIFEST_MODEL` is the model file the manifest describes.
     #[test]
