@@ -14,7 +14,7 @@ use super::scene::{Passage, Scene, LONG_TOKENS};
 /// Roster slots of the exported graph; unused slots are masked.
 pub(crate) const MAX_ROSTER: usize = 24;
 /// Token id the windows are padded with up to the graph's fixed length.
-const PAD_ID: i64 = 50283;
+pub(crate) const PAD_ID: i64 = 50283;
 /// Graph inputs, in order.
 pub(crate) const INPUTS: [&str; 12] = [
     "ids", "quote", "name", "mention", "kind", "linked", "cue", "act", "st", "kn", "kn_char", "ctx",
