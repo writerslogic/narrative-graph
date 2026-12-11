@@ -18,6 +18,8 @@ mod runtime;
 mod window;
 
 #[cfg(feature = "model")]
+pub(crate) use manifest::{is_digest, sha256_hex};
+#[cfg(feature = "model")]
 pub use manifest::{NarrativeManifest, DEFAULT_WINDOW_TOKENS};
 #[cfg(feature = "model")]
 pub use runtime::NarrativeModel;
