@@ -2,16 +2,17 @@
 //! that binds the model and tokenizer bytes to it. Verification establishes which
 //! artifact runs, not how accurate it is.
 
-use crate::joint::runtime::INPUTS;
+use crate::joint::runtime::{INPUTS, MAX_ROSTER, PAD_ID};
+use crate::joint::scene::LONG_TOKENS;
 use crate::narrative_model::{is_digest, sha256_hex, NarrativeModelError};
 use serde::{Deserialize, Serialize};
 
 const MANIFEST_BYTES_LIMIT: usize = 16 * 1024;
 const KIND: &str = "speaker_multihead";
 const PROFILE: &str = "speaker_multihead_v1";
-const MAX_TOKENS: usize = 2000;
-const ROSTER_SLOTS: usize = 24;
-const PADDING_TOKEN_ID: i64 = 50283;
+const MAX_TOKENS: usize = LONG_TOKENS;
+const ROSTER_SLOTS: usize = MAX_ROSTER;
+const PADDING_TOKEN_ID: i64 = PAD_ID;
 
 /// How the model weights are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,9 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn constants_match_the_runtime() {
-        assert_eq!(ROSTER_SLOTS, crate::joint::runtime::MAX_ROSTER);
-        assert_eq!(MAX_TOKENS, crate::joint::scene::LONG_TOKENS);
+    fn the_published_format_is_pinned() {
+        let manifest = valid();
+        assert_eq!(manifest["schemaVersion"], 1);
+        assert_eq!(manifest["kind"], "speaker_multihead");
+        assert_eq!(manifest["profile"], "speaker_multihead_v1");
+        assert_eq!(manifest["maxTokens"], 2000);
+        assert_eq!(manifest["rosterSlots"], 24);
+        assert_eq!(manifest["paddingTokenId"], 50283);
+        assert_eq!(manifest["quantization"], "weight_only_int8");
     }
 
     #[test]
