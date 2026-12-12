@@ -44,6 +44,7 @@ impl std::fmt::Debug for SpeakerModel {
 /// [`SpeakerAnalysis::characters`], which [`SpeakerQuote::speaker`] indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct SpeakerCharacter {
     /// The character's identity from roster preparation, unique within one analysis and the
@@ -62,6 +63,7 @@ pub struct SpeakerCharacter {
 /// A quotation and the speaker the model chose for it.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct SpeakerQuote {
     /// UTF-8 byte offset where the quotation starts: the first quoted span, opening mark
@@ -85,6 +87,7 @@ pub struct SpeakerQuote {
 /// The speakers of a text.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct SpeakerAnalysis {
     /// The characters the reader found, ordered by id.

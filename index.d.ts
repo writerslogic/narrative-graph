@@ -5,6 +5,7 @@ import type {
   NapiOptions,
   NapiSeriesAggregate,
 } from './native.js'
+import type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 
 export {
   analyzeAsyncNapi,
@@ -15,6 +16,10 @@ export {
   extractCandidateTriplesNapi,
   findConflictsNapi,
 } from './native.js'
+
+export type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
+export type { SpeakerCharacter } from './bindings/SpeakerCharacter'
+export type { SpeakerQuote } from './bindings/SpeakerQuote'
 
 export type {
   NapiAggregateTriple,
@@ -56,4 +61,19 @@ export declare class NarrativeSeries {
   aggregates(): NapiSeriesAggregate[]
   relationshipHistory(person: string, other: string): NapiChapterFactOccurrence[]
   characters(): NapiCharacterProfile[]
+}
+
+/**
+ * A verified speaker model. Offsets in the analysis are UTF-16 code units into the analysed
+ * text, so `text.slice(quote.start, quote.end)` is the quotation. Failures throw an Error whose
+ * message is the model's stable failure code. Addons built without the model feature throw.
+ */
+export declare class SpeakerModel {
+  #private
+  private constructor()
+  /** Reads manifest.json, model.onnx and tokenizer.json from an export directory. */
+  static load(directory: string): SpeakerModel
+  static fromBytes(manifest: Uint8Array, model: Uint8Array, tokenizer: Uint8Array): SpeakerModel
+  /** Synchronous: it blocks the event loop for the duration of the model run. */
+  analyzeSpeakers(text: string): SpeakerAnalysis
 }
