@@ -20,6 +20,8 @@ struct Entry {
     masculine_title: bool,
     feminine_title: bool,
     neuter: u32,
+    // Name-list class (place or temporal); yields to person evidence.
+    listed: bool,
     locative: bool,
     elsewhere: bool,
 }
@@ -38,6 +40,11 @@ impl Entry {
 
     fn thing(&self) -> u32 {
         self.neuter
+            + if self.listed && self.personal() < 2 * SIGHTING {
+                TITLE
+            } else {
+                0
+            }
             + if self.locative && !self.elsewhere {
                 TITLE
             } else {
@@ -106,7 +113,7 @@ impl Register {
             if pack.temporal_names.contains(&normalized.as_str())
                 || pack.place_names.contains(&normalized.as_str())
             {
-                entry.neuter += TITLE;
+                entry.listed = true;
                 entry.established = true;
             }
             if preceded_by(sentence, mention.start, pack.locative_prepositions) {

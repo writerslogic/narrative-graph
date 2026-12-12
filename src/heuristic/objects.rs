@@ -510,6 +510,7 @@ pub(super) fn extract(
         .locks
         .extend(stated_locks(text, offset, mentions, pack, scope, &narrated));
     evidence.locks.sort_by_key(|lock| lock.span);
+    evidence.transfers.sort_by_key(|transfer| transfer.span);
     evidence
 }
 

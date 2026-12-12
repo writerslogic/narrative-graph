@@ -41,8 +41,13 @@ jobs:
     - name: Run Tests
       run: cargo test --all-features --verbose
 
-    - name: Corpus snapshots and real-text eval
-      run: cargo test --release --test corpus --test real_text_eval -- --include-ignored
+    - name: Corpus snapshots
+      run: cargo test --release --test corpus -- --include-ignored
+
+    # Report-only: real_text_eval has no recall or precision floor and its
+    # labels are draft, so this step cannot fail on score regressions.
+    - name: Real-text eval (report-only)
+      run: cargo test --release --test real_text_eval -- --include-ignored
 
   msrv:
     runs-on: ubuntu-latest

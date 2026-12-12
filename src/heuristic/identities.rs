@@ -1,4 +1,4 @@
-use crate::types::{CastMember, CharacterMention, Dialogue, DocumentAnalysis, Options};
+use crate::types::{CastMember, Dialogue, DocumentAnalysis, Options};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -436,71 +436,7 @@ pub(crate) fn join_forcing(
         profile.family = family;
         profile.gender = gender;
     }
-    let renamed = |id: &mut String| {
-        if let Some(head) = rename.get(id.as_str()) {
-            id.clone_from(head);
-        }
-    };
-    document.characters.retain(|p| !rename.contains_key(&p.id));
-    for profile in &mut document.characters {
-        for link in &mut profile.family {
-            renamed(&mut link.relative);
-        }
-        let own = profile.id.clone();
-        profile.family.retain(|link| link.relative != own);
-        profile
-            .family
-            .sort_by(|a, b| (&a.role, &a.relative).cmp(&(&b.role, &b.relative)));
-        profile.family.dedup();
-    }
-    document
-        .mentions
-        .iter_mut()
-        .for_each(|m: &mut CharacterMention| renamed(&mut m.id));
-    for event in &mut document.events {
-        renamed(&mut event.actor);
-        if let Some(target) = &mut event.target {
-            renamed(target);
-        }
-    }
-    for proposition in &mut document.propositions {
-        for argument in &mut proposition.arguments {
-            if let Some(entity) = &mut argument.entity {
-                renamed(entity);
-            }
-        }
-    }
-    for fact in &mut document.knowledge {
-        renamed(&mut fact.actor);
-        if let Some(recipient) = &mut fact.recipient {
-            renamed(recipient);
-        }
-    }
-    for lock in &mut document.locks {
-        if let Some(actor) = &mut lock.actor {
-            renamed(actor);
-        }
-    }
-    for transfer in &mut document.transfers {
-        renamed(&mut transfer.giver);
-        renamed(&mut transfer.receiver);
-    }
-    for attribute in &mut document.attributes {
-        renamed(&mut attribute.subject);
-    }
-    let mut lines = std::mem::take(&mut document.dialogue.lines);
-    for line in &mut lines {
-        if let Some(speaker) = &mut line.speaker {
-            renamed(speaker);
-        }
-        if let Some(listener) = &mut line.listener {
-            renamed(listener);
-        }
-        if line.listener.is_some() && line.listener == line.speaker {
-            line.listener = None;
-        }
-    }
-    document.dialogue = Dialogue::from_lines(lines);
+    super::ids::rewrite_ids(document, &rename, &BTreeSet::new());
     rename
 }
 

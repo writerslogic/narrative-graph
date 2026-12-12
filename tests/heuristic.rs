@@ -1419,3 +1419,87 @@ fn a_name_running_past_its_closing_quote_does_not_panic() {
     extract_aggregates(&text, &opts).expect("aggregation failed");
     find_conflicts(&text, &opts).expect("conflict search failed");
 }
+
+#[test]
+fn text_over_the_limit_is_rejected_before_analysis() {
+    use narrative_graph::narrative_model::TEXT_LIMIT;
+    use narrative_graph::{analyze, analyze_document, NarrativeGraphError};
+    let text = " ".repeat(TEXT_LIMIT + 1);
+    let opts = Options::default();
+    for error in [
+        extract_aggregates(&text, &opts).unwrap_err(),
+        analyze(&text, &opts).unwrap_err(),
+        analyze_document(&text, &opts).unwrap_err(),
+    ] {
+        assert!(matches!(
+            error,
+            NarrativeGraphError::TextTooLong { length, limit }
+                if length == TEXT_LIMIT + 1 && limit == TEXT_LIMIT
+        ));
+    }
+}
+
+#[test]
+fn only_a_blank_line_ends_a_capitalized_run() {
+    let names = |text: &str| -> Vec<String> {
+        extract_entities(text, &Default::default())
+            .into_iter()
+            .map(|m| m.normalized)
+            .collect()
+    };
+    for newline in ["\n", "\r\n"] {
+        let split = format!("CHAPTER ONE{newline}{newline}Mara walked home.");
+        let found = names(&split);
+        assert!(found.iter().any(|n| n == "mara"), "{found:?}");
+        assert!(
+            !found.iter().any(|n| n.contains("chapter_one_mara")),
+            "{found:?}"
+        );
+
+        let wrapped = format!("Lady{newline}Corwin spoke.");
+        let found = names(&wrapped);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("corwin"), "{found:?}");
+    }
+}
+
+#[test]
+fn person_evidence_overrides_the_name_list_class() {
+    let opts = Options::default();
+    let claims = |text: &str| {
+        extract_aggregates(text, &opts)
+            .expect("extraction failed")
+            .into_iter()
+            .map(|a| (a.subject, a.relation, a.object))
+            .collect::<Vec<_>>()
+    };
+    let married = |a: &str, b: &str| (a.to_string(), "spouse_of".to_string(), b.to_string());
+    // Listed place name used as a person once pronouns say so.
+    let listed =
+        claims("Orlando sang, and he smiled. Orlando ran, and he laughed. Orlando married Dev.");
+    assert!(listed.contains(&married("orlando", "dev")), "{listed:?}");
+    // Without person evidence the list and head classes still hold.
+    assert!(claims("Nora married Orlando.").is_empty());
+}
+
+#[test]
+fn person_evidence_overrides_head_and_lead_classes() {
+    let opts = Options::default();
+    let claims = |text: &str| {
+        extract_aggregates(text, &opts)
+            .expect("extraction failed")
+            .into_iter()
+            .map(|a| (a.subject, a.relation, a.object))
+            .collect::<Vec<_>>()
+    };
+    let found = claims(
+        "Anne Hall sang, and she smiled. Anne Hall ran, and she laughed. \
+         Tom Park sang, and he smiled. Tom Park ran, and he laughed. Anne Hall married Tom Park.",
+    );
+    assert!(
+        found.contains(&("anne_hall".into(), "spouse_of".into(), "tom_park".into())),
+        "{found:?}"
+    );
+    // Without person evidence the head class still holds.
+    assert!(claims("Nora married Hyde Park.").is_empty());
+}

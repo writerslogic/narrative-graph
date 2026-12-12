@@ -32,6 +32,46 @@ fn name_end(line: &str) -> Option<usize> {
     None
 }
 
+const HEADING_WORDS: [&str; 10] = [
+    "CHAPTER", "PART", "BOOK", "VOLUME", "SECTION", "ACT", "SCENE", "EPISODE", "CANTO", "STAGE",
+];
+const NUMBER_WORDS: [&str; 21] = [
+    "ONE",
+    "TWO",
+    "THREE",
+    "FOUR",
+    "FIVE",
+    "SIX",
+    "SEVEN",
+    "EIGHT",
+    "NINE",
+    "TEN",
+    "ELEVEN",
+    "TWELVE",
+    "THIRTEEN",
+    "FOURTEEN",
+    "FIFTEEN",
+    "SIXTEEN",
+    "SEVENTEEN",
+    "EIGHTEEN",
+    "NINETEEN",
+    "TWENTY",
+    "FIRST",
+];
+
+/// `CHAPTER 1`, `PART TWO`, `ACT IV`: a section heading, not a speaker.
+fn is_heading(name: &str) -> bool {
+    let mut words = name.split_whitespace();
+    let (Some(first), Some(number)) = (words.next(), words.next()) else {
+        return false;
+    };
+    let number = number.trim_end_matches('.');
+    HEADING_WORDS.contains(&first)
+        && (number.chars().next().is_some_and(|c| c.is_ascii_digit())
+            || (!number.is_empty() && number.chars().all(|c| "IVXLCDM".contains(c)))
+            || NUMBER_WORDS.contains(&number))
+}
+
 fn id(name: &str) -> String {
     name.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -49,7 +89,7 @@ fn turns(text: &str) -> Vec<Turn> {
         let body = line.trim_end();
         let Some(end) = name_end(body) else { continue };
         let name = body[..end].trim_end();
-        if name.split_whitespace().count() > MAX_NAME_WORDS {
+        if name.split_whitespace().count() > MAX_NAME_WORDS || is_heading(name) {
             continue;
         }
         let Some(colon) = body[end..].find(':').map(|i| end + i) else {
@@ -76,7 +116,8 @@ fn turns(text: &str) -> Vec<Turn> {
     let mut speakers: Vec<&str> = found.iter().map(|t| t.id.as_str()).collect();
     speakers.sort_unstable();
     speakers.dedup();
-    if found.len() < MIN_TURNS || speakers.len() < MIN_SPEAKERS {
+    // A script has someone who speaks more than once; one-off labels are headings or notes.
+    if found.len() < MIN_TURNS || speakers.len() < MIN_SPEAKERS || speakers.len() == found.len() {
         found.clear();
     }
     found
@@ -176,6 +217,17 @@ mod tests {
     fn one_speaker_or_two_lines_is_not_a_script() {
         assert!(turns("NOTE: remember this.\nNOTE: and this.\nNOTE: and that.\n").is_empty());
         assert!(turns("A: one.\nB: two.\n").is_empty());
+    }
+
+    #[test]
+    fn section_headings_are_not_a_script() {
+        let headings = "CHAPTER 1: THE ARRIVAL\nProse.\nCHAPTER 2: THE STORM\nMore.\nPART ONE: DUSK\nACT IV: LATE\n";
+        assert!(turns(headings).is_empty());
+        // Distinct one-off labels with no repeated speaker are not a script either.
+        assert!(turns("NOTE: a.\nWARNING: b.\nSTORM: c.\n").is_empty());
+        // Headings between real turns are skipped without discarding the script.
+        let mixed = "MIRA: Hello.\nCHAPTER 2: THE STORM\nBO: Hi.\nMIRA: Again.\n";
+        assert_eq!(turns(mixed).len(), 3);
     }
 
     use super::{apply, id, TurnSpans};

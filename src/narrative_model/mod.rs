@@ -41,6 +41,7 @@ pub struct NarrativeModelError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum NarrativeFailureKind {
     /// No model, or a missing artifact file.
     Unavailable,
@@ -107,10 +108,10 @@ pub struct NarrativeWindow {
     pub speakers: Vec<Vec<f32>>,
 }
 
-/// Longest text one call accepts.
-pub const TEXT_LIMIT: usize = 1024 * 1024;
-/// Most mention candidates or quotations one call accepts.
-pub const SPAN_LIMIT: usize = 10_000;
+pub use crate::error::TEXT_LIMIT;
+/// Most mention candidates or quotations one call accepts: one per eight bytes
+/// of a maximal text.
+pub const SPAN_LIMIT: usize = TEXT_LIMIT / 8;
 /// Probability the alias pass needs before two proper surfaces merge into one
 /// character; below it the surfaces stay separate clusters.
 pub const ALIAS_MIN_CONFIDENCE: f64 = 0.5;
@@ -148,7 +149,10 @@ pub struct NarrativeQuote {
     /// Index into [`NarrativeAnalysis::mentions`] of the chosen speaker mention.
     pub speaker: Option<usize>,
     /// Softmax probability of the model's choice: its speaker, or "speaker
-    /// outside the window" when `speaker_source` is not `Model`.
+    /// outside the window" when `speaker_source` is `Model`. It is `0.0` when
+    /// the quotation fell in no window and was never scored, including when a
+    /// fallback rule later supplied the speaker; the fallback rules carry no
+    /// probability.
     pub confidence: f64,
     pub speaker_source: SpeakerSource,
 }
@@ -157,9 +161,15 @@ pub struct NarrativeQuote {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum SpeakerSource {
-    /// The attribution head, or no speaker at all.
+    /// The attribution head scored the quotation in at least one window; the
+    /// speaker may be `None` when the head chose "outside the window".
     Model,
+    /// The quotation lies in no model window (it is longer than the window,
+    /// or straddles every window boundary) and was never scored. It has no
+    /// speaker and confidence `0.0` unless a fallback rule below supplies one.
+    Unscored,
     /// The previous quotation, joined to this one by a short unpunctuated tag
     /// (`"Yes," she said, "now."`).
     Continued,
@@ -425,8 +435,8 @@ pub fn analyze_with(
             start,
             end,
             speaker: None,
-            confidence: 1.0,
-            speaker_source: SpeakerSource::Model,
+            confidence: 0.0,
+            speaker_source: SpeakerSource::Unscored,
         })
         .collect();
     // Overlapping windows score a mention twice; the decision from the window
@@ -475,6 +485,7 @@ pub fn analyze_with(
         if let Some((_, speaker, probability)) = choice {
             quote_results[global].speaker = speaker;
             quote_results[global].confidence = probability;
+            quote_results[global].speaker_source = SpeakerSource::Model;
         }
     }
     // Identical proper-name surfaces name one character across windows.
@@ -721,6 +732,20 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn span_validation_accepts_the_span_limit_and_rejects_one_over() {
+        assert_eq!(SPAN_LIMIT, TEXT_LIMIT / 8);
+        let text = "a".repeat(SPAN_LIMIT + 1);
+        for count in [SPAN_LIMIT - 1, SPAN_LIMIT, SPAN_LIMIT + 1] {
+            let spans: Vec<_> = (0..count).map(|i| (i, i + 1)).collect();
+            assert_eq!(
+                validate_spans(&text, &spans, "bad").is_ok(),
+                count <= SPAN_LIMIT,
+                "{count}"
+            );
+        }
+    }
+
     /// Scripted model: pass one (no mentions) reports the given entity and
     /// nominal spans; pass two links every non-proper mention to the latest
     /// proper mention before it in the same window and names the latest proper
@@ -860,6 +885,29 @@ mod tests {
         assert_eq!(analysis.cluster_names, [Some("Alice".to_string())]);
         assert_eq!(analysis.speaker_name(0), Some("Alice"));
         assert_eq!(analysis.quotes[0].speaker, Some(0));
+    }
+
+    #[test]
+    fn a_quotation_in_no_window_is_unscored_not_confident() {
+        let filler = "x".repeat(SPEAKER_GAP + 1);
+        let owned = format!("Ann spoke. \"Go on,\" {filler}. \"then | stay.\"");
+        let text = owned.as_str();
+        let split = text.find('|').unwrap();
+        let ann = at(text, "Ann", 0);
+        let inside = at(text, "\"Go on,\"", 0);
+        let straddling = (text.find("\"then").unwrap(), text.len());
+        let model = Scripted {
+            entities: vec![("Ann".to_string(), "PER".to_string(), ann.0, ann.1)],
+            nominals: vec![],
+            splits: vec![split],
+        };
+        let analysis = model.analyze(text, &[inside, straddling]);
+        let scored = &analysis.quotes[0];
+        assert_eq!(scored.speaker_source, SpeakerSource::Model);
+        assert!(scored.confidence > 0.0);
+        let unscored = &analysis.quotes[1];
+        assert_eq!(unscored.speaker_source, SpeakerSource::Unscored);
+        assert_eq!((unscored.speaker, unscored.confidence), (None, 0.0));
     }
 
     #[test]

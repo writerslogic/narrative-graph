@@ -170,6 +170,16 @@ const KIN: &[(&str, &str)] = &[
 
 const GENITIVES: &[&str] = &["的", "之"];
 
+/// Two-character words ending in a surname character; a title after them
+/// does not make the final character a name.
+const SURNAME_COMPOUNDS: &[&str] = &[
+    "地方", "對方", "对方", "雙方", "双方", "前方", "後方", "后方", "各方", "四方", "多方", "東方",
+    "东方", "西方", "南方", "北方", "遠方", "远方", "官方", "我方", "敵方", "敌方", "男方", "女方",
+];
+
+/// Sentence particles that may follow a complete copular kin term.
+const KIN_TAILS: &[&str] = &["了", "啊", "呀", "呢", "吧", "罢", "罷"];
+
 const APPOSITIVE_FILLERS: &[&str] = &["", "名叫", "叫做", "名", "叫"];
 
 const COPULAS: &[&str] = &["乃是", "便是", "就是", "即是", "是", "乃", "即", "係", "系"];
@@ -466,11 +476,15 @@ impl Sentence<'_> {
         let after = &self.chars[b.end..self.end];
         let after = strip_any(after, GENITIVES)?;
         let (kin, relation) = longest_prefix(after, KIN)?;
-        // A second possessive makes the kinship indirect.
-        if after
-            .get(kin)
-            .is_some_and(|c| GENITIVES.iter().any(|g| equals(&[*c], g)))
-        {
+        // The kin term must end the clause (or be followed by punctuation or
+        // a sentence particle); otherwise 女婿 would read as 女, and a second
+        // possessive makes the kinship indirect.
+        let tail = &after[kin..];
+        let ends = tail.first().map_or(true, |c| !c.is_alphanumeric())
+            || KIN_TAILS.iter().any(|t| {
+                strip(tail, t).is_some_and(|r| r.first().map_or(true, |c| !c.is_alphanumeric()))
+            });
+        if !ends {
             return None;
         }
         Some(Found {
@@ -1007,6 +1021,13 @@ fn mentions(
             continue;
         };
         let after = start + surname.len();
+        let inside_word = start > 0
+            && SURNAME_COMPOUNDS
+                .iter()
+                .any(|w| equals(&chars[start - 1..start + 1], w));
+        if inside_word {
+            continue;
+        }
         if let Some(title) = titles.iter().find(|t| chars[after..].starts_with(t)) {
             let end = after + title.len();
             claim(start, end, chars[start..end].iter().collect(), &mut out);

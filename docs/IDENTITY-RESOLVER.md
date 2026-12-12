@@ -32,7 +32,7 @@ The development change is +3 correct with a paired 95% interval of −0.05 to +0
 
 The archived controlled merge rows use one executable, `merge-selected-cli`, with `--resolution tracker --language english` and the indicated `--quote-merge` value. The three modes share the original model weights, candidate generator, identity mapping and scorer. Frozen mode reproduces `candidate-cli` output byte for byte on all nine development and inspected works. The v4e mode replays the older merge rule on this same base. The earlier package used Tracker/continuation as its ordinary default.
 
-Inputs were the complete pinned UTF-8 documents. Every system used automatic identities. The scorer matched grouped quotation content one-to-one at 0.5 IoU or above, then aligned predicted character aliases to the reference. Every eligible quotation stays in the denominator, including misses and abstentions. Work intervals use 10,000 paired resamples with the frozen seed. [Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus)
+Inputs were the pinned UTF-8 documents. Every system used automatic identities. The scorer matched grouped quotation content one-to-one at 0.5 IoU or above, then aligned predicted character aliases to the reference. Every eligible quotation stays in the denominator, including misses and abstentions. Work intervals use 10,000 paired resamples with the frozen seed. [Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus)
 
 ### Development (8,387 eligible quotations)
 
@@ -103,7 +103,7 @@ The intermediate probes used Tracker on the same learned resolver. The compact r
 
 ## Fresh confirmation (3,074 eligible quotations)
 
-The two additional complete works were absent from the current fit, both merge-development cohorts and the previously opened holdback. They share one author held out of the six current development works. Other works by that author occur in earlier PDNC and LitBank evaluation. The withheld historical forest saw these works. The clean unpublished refit and the frozen 28-feature model exclude them. BookNLP Big has LitBank training exposure to the author. The two-work interval measures variation across these works.
+The two additional works were absent from the current fit, both merge-development cohorts and the previously opened holdback. They share one author held out of the six current development works. Other works by that author occur in earlier PDNC and LitBank evaluation. The withheld historical forest saw these works. The clean unpublished refit and the frozen 28-feature model exclude them. BookNLP Big has LitBank training exposure to the author. The two-work interval measures variation across these works.
 
 All fresh comparisons use the selected snapshot and unchanged scorer. The native ceiling is 180 seconds and 262,144 KiB peak RSS per work. The stock BookNLP Big comparison uses six CPU threads per manuscript with a 1,800-second wall ceiling. Each system receives the same complete raw bytes and automatic identity discovery.
 
@@ -143,7 +143,7 @@ The separate 77-work LitBank attribution replay measures speaker clustering on t
 
 ## Package verification
 
-The public Rust and Node checks exercise chapter replacement, later naming, repeated titles, resumed speech, nested narration and separately reported turns. On three complete inspected works and two fresh works, ordinary CLI and explicit Tracker/continuation output agreed byte for byte. The packed Node package matched the same 5,198 dialogue lines, 14,922 mentions and 24,303 propositions after converting its UTF-16 offsets to UTF-8 byte offsets for comparison. Parity covered dialogue speakers, listeners, tag and spoken spans, identity-bearing mentions, proposition speakers and predicate spans, and argument roles, entities and spans. An independent reviewer checked ordinary-input execution, scoring, hidden inputs and artifact provenance.
+The public Rust and Node checks exercise chapter replacement, later naming, repeated titles, resumed speech, nested narration and separately reported turns. On three inspected works and two fresh works, ordinary CLI and explicit Tracker/continuation output agreed byte for byte. The packed Node package matched the same 5,198 dialogue lines, 14,922 mentions and 24,303 propositions after converting its UTF-16 offsets to UTF-8 byte offsets for comparison. Parity covered dialogue speakers, listeners, tag and spoken spans, identity-bearing mentions, proposition speakers and predicate spans, and argument roles, entities and spans. An independent reviewer checked ordinary-input execution, scoring, hidden inputs and artifact provenance.
 
 The selected snapshot passed 207 Rust all-features tests, formatting, strict Clippy, the Rust 1.77 and dependency-free checks, five public corpus checks, the 85% line coverage gate at 85.73%, 27 Node tests, strict TypeScript checks, and a packed offline CJS/ESM consumer smoke test. The fuzz target completed 34,332 runs in 121 seconds. Four tests of frozen scoring also passed. The pinned supply-chain gate passed its advisory, bans, license and source checks. [CI deny version](https://raw.githubusercontent.com/EmbarkStudios/cargo-deny-action/17aeb3c839e42274e2b8adf721c8c65edfdc74dd/Dockerfile)
 
@@ -171,7 +171,7 @@ BookNLP Big completed both fresh works within the ceiling. The two processes spe
 The local runner verifies the frozen source, binary, model and scorer fingerprints. It accepts `development`, `inspected` or `fresh`, and omits per-work output by default. The fresh comparison verifies and replays the sealed BookNLP Big predictions while rerunning native raw-text extraction.
 
 ```sh
-~/ng-private/resolver-20261202/reproduce-merge.sh fresh
+./reproduce-merge.sh fresh
 ```
 
-The portable evaluator is `tests/corpus/tools/compare_resolvers.py`. The selected source archive, mode wrappers, package and binary receipts, aggregate runs and corpus manifests stay in the private evaluation directory.
+The portable evaluator is `tests/corpus/tools/compare_resolvers.py`. The selected source archive, mode wrappers, package and binary receipts, aggregate runs and corpus manifests are kept privately and are not available to readers.
