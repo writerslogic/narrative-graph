@@ -188,7 +188,7 @@ impl NarrativeModel {
     }
 }
 
-fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, Failure> {
+pub(crate) fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, Failure> {
     let file = File::open(path).map_err(|_| Failure::unavailable("model_file_missing"))?;
     let info = file
         .metadata()

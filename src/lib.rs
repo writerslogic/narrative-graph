@@ -3,7 +3,9 @@ pub mod error;
 mod evidence;
 pub mod heuristic;
 #[cfg(feature = "model")]
-// Only tests reach the multi-head runtime until a public speaker-model API wraps it.
+// The speaker model runs the raw-text path; the preparation that rebuilds the training data
+// (layout recovery, the nominal lexicon, `MultiHead::speakers`) is reached only by the
+// parity tests.
 #[cfg_attr(not(test), allow(dead_code))]
 mod joint;
 pub mod narrative_model;
@@ -30,6 +32,8 @@ pub use heuristic::{
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
+#[cfg(feature = "model")]
+pub use speaker_model::{SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerQuote};
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
     AggregateTriple, Analysis, AttributeEvidence, CastMember, CharacterMention, CharacterProfile,

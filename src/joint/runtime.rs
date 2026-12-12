@@ -21,11 +21,61 @@ pub(crate) const INPUTS: [&str; 12] = [
 ];
 const SPEAKER: usize = 0;
 
+/// The graph's input names are not the ones this runtime feeds.
+#[derive(Debug)]
+pub(crate) struct UnexpectedInputs(pub Vec<String>);
+
+impl std::fmt::Display for UnexpectedInputs {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "unexpected model inputs {:?}", self.0)
+    }
+}
+
+impl std::error::Error for UnexpectedInputs {}
+
+/// A speaker one window chose for one quotation.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WindowChoice {
+    /// Index of the quotation's line in the passage.
+    pub turn: usize,
+    pub speaker: String,
+    pub probability: f32,
+}
+
 /// A quotation's chosen speaker.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SpeakerChoice {
     pub speaker: String,
     pub probability: f32,
+    /// Index, among all the windows given, of the window the choice was kept from.
+    pub window: usize,
+}
+
+/// Each line's speaker over all windows: the choice with the highest probability, kept from the
+/// earliest window where that probability is highest (the rule the model was scored with).
+/// `windows` holds each window's choices in window order.
+pub(crate) fn select<'a>(
+    windows: impl IntoIterator<Item = &'a [WindowChoice]>,
+) -> BTreeMap<usize, SpeakerChoice> {
+    let mut best: BTreeMap<usize, SpeakerChoice> = BTreeMap::new();
+    for (window, choices) in windows.into_iter().enumerate() {
+        for choice in choices {
+            if best
+                .get(&choice.turn)
+                .map_or(true, |kept| choice.probability > kept.probability)
+            {
+                best.insert(
+                    choice.turn,
+                    SpeakerChoice {
+                        speaker: choice.speaker.clone(),
+                        probability: choice.probability,
+                        window,
+                    },
+                );
+            }
+        }
+    }
+    best
 }
 
 pub(crate) struct MultiHead {
@@ -49,7 +99,9 @@ impl MultiHead {
             .iter()
             .map(|outlet| typed.node(outlet.node).name.clone())
             .collect();
-        ensure!(names == INPUTS, "unexpected model inputs {names:?}");
+        if names != INPUTS {
+            return Err(UnexpectedInputs(names).into());
+        }
         let tokens = typed.symbols.sym("tokens");
         let fixed = std::collections::HashMap::from([(tokens, TDim::Val(LONG_TOKENS as i64))]);
         let network = typed
@@ -129,21 +181,26 @@ impl MultiHead {
             "unexpected speaker shape {:?}",
             speaker.shape()
         );
+        ensure!(
+            speaker.iter().all(|value| value.is_finite()),
+            "the model produced a non-finite speaker score"
+        );
         Ok((0..quotes)
             .map(|q| (0..MAX_ROSTER).map(|s| speaker[[0, q, s]]).collect())
             .collect())
     }
 
-    /// Each line's speaker over all windows: the roster slot with the highest probability, kept
-    /// from the window where that probability is highest (the rule the model was scored with).
-    pub fn speakers(&self, scenes: &[Scene]) -> Result<BTreeMap<usize, SpeakerChoice>> {
-        let mut best: BTreeMap<usize, SpeakerChoice> = BTreeMap::new();
-        for scene in scenes.iter().filter(|scene| !scene.quotes.is_empty()) {
-            if scene.roster.is_empty() {
-                continue;
-            }
-            let logits = self.speaker_logits(scene).context("window speakers")?;
-            for (row, &turn) in logits.iter().zip(&scene.turns) {
+    /// The speaker the model picks for each quotation of one window: the roster slot with the
+    /// highest probability. A window without quotations or roster has no choices.
+    pub fn window_choices(&self, scene: &Scene) -> Result<Vec<WindowChoice>> {
+        if scene.quotes.is_empty() || scene.roster.is_empty() {
+            return Ok(Vec::new());
+        }
+        let logits = self.speaker_logits(scene).context("window speakers")?;
+        Ok(logits
+            .iter()
+            .zip(&scene.turns)
+            .map(|(row, &turn)| {
                 let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 let total: f32 = row.iter().map(|value| (value - top).exp()).sum();
                 let (slot, value) = row[..scene.roster.len()].iter().copied().enumerate().fold(
@@ -153,21 +210,22 @@ impl MultiHead {
                 // Rounded to four places as stored, since later windows were compared with the
                 // stored value.
                 let probability = ((value - top).exp() / total * 10_000.).round() / 10_000.;
-                if best
-                    .get(&turn)
-                    .map_or(true, |kept| probability > kept.probability)
-                {
-                    best.insert(
-                        turn,
-                        SpeakerChoice {
-                            speaker: scene.roster[slot].clone(),
-                            probability,
-                        },
-                    );
+                WindowChoice {
+                    turn,
+                    speaker: scene.roster[slot].clone(),
+                    probability,
                 }
-            }
-        }
-        Ok(best)
+            })
+            .collect())
+    }
+
+    /// Each line's speaker over all windows, with the window it was kept from.
+    pub fn speakers(&self, scenes: &[Scene]) -> Result<BTreeMap<usize, SpeakerChoice>> {
+        let choices = scenes
+            .iter()
+            .map(|scene| self.window_choices(scene))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(select(choices.iter().map(Vec::as_slice)))
     }
 }
 

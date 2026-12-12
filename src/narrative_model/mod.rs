@@ -22,6 +22,8 @@ pub(crate) use manifest::{is_digest, sha256_hex};
 #[cfg(feature = "model")]
 pub use manifest::{NarrativeManifest, DEFAULT_WINDOW_TOKENS};
 #[cfg(feature = "model")]
+pub(crate) use runtime::read_file;
+#[cfg(feature = "model")]
 pub use runtime::NarrativeModel;
 
 use std::collections::HashMap;

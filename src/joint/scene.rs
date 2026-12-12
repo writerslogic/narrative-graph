@@ -1129,7 +1129,7 @@ fn kind_order(kind: MentionKind) -> usize {
     }
 }
 
-pub(super) fn hull(spans: &[Span]) -> Span {
+pub(crate) fn hull(spans: &[Span]) -> Span {
     [
         spans.iter().map(|s| s[0]).min().unwrap(),
         spans.iter().map(|s| s[1]).max().unwrap(),
@@ -1179,8 +1179,21 @@ impl<'a> Geometry<'a> {
 }
 
 pub(crate) fn tokenizer(path: &std::path::Path, max_length: usize) -> Result<Tokenizer> {
-    let mut tokenizer =
-        Tokenizer::from_file(path).map_err(|e| anyhow!("opening tokenizer: {e}"))?;
+    truncating(
+        Tokenizer::from_file(path).map_err(|e| anyhow!("opening tokenizer: {e}"))?,
+        max_length,
+    )
+}
+
+/// The tokenizer of an export held in memory, truncating like [`tokenizer`].
+pub(crate) fn tokenizer_from_bytes(bytes: &[u8], max_length: usize) -> Result<Tokenizer> {
+    truncating(
+        Tokenizer::from_bytes(bytes).map_err(|e| anyhow!("reading tokenizer: {e}"))?,
+        max_length,
+    )
+}
+
+fn truncating(mut tokenizer: Tokenizer, max_length: usize) -> Result<Tokenizer> {
     tokenizer
         .with_truncation(Some(TruncationParams {
             max_length,
