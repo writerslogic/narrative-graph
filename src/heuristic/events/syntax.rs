@@ -321,6 +321,11 @@ pub(super) fn open_word(token: Token<'_>) -> bool {
 pub(super) fn participle(token: Token<'_>) -> bool {
     token.entity.is_none()
         && (token.suffix("ed")
+            && !token.in_set(&[
+                "hundred", "kindred", "sacred", "wicked", "naked", "rugged", "crooked", "aged",
+                "beloved", "ragged", "jagged", "wretched", "indeed", "hundred", "thousand", "need",
+                "seed", "weed", "speed", "greed", "heed", "reed", "creed",
+            ])
             || token.in_set(&[
                 "broken", "driven", "eaten", "fallen", "frozen", "given", "taken", "written",
                 "built", "bought", "caught", "held", "left", "made", "put", "read", "sent", "set",
