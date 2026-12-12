@@ -42,12 +42,30 @@ impl Context {
     }
 }
 
+/// True when any line is blank (whitespace only), independent of line-ending style.
+pub(super) fn has_blank_line(text: &str) -> bool {
+    let mut newlines = 0;
+    for c in text.chars() {
+        match c {
+            '\n' => {
+                newlines += 1;
+                if newlines == 2 {
+                    return true;
+                }
+            }
+            c if c.is_whitespace() => {}
+            _ => newlines = 0,
+        }
+    }
+    false
+}
+
 // Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
     let mut open = false;
     let mut single = false;
     let mut previous_end = 0usize;
-    let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
+    let paragraph_break = if has_blank_line(text) { 2 } else { 1 };
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
         if text[previous_end..sent_start].matches('\n').count() >= paragraph_break
             && sent_text

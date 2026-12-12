@@ -38,6 +38,11 @@ pub fn classify(
         return Kind::Person;
     }
 
+    // Pronoun or title evidence outranks name-list and head/lead classes.
+    if register.is_person(&entity.normalized) {
+        return Kind::Person;
+    }
+
     let whole = words.join(" ");
     if pack.place_names.contains(&whole.as_str()) {
         return Kind::Place;
@@ -54,9 +59,6 @@ pub fn classify(
         }
     }
 
-    if register.is_person(&entity.normalized) {
-        return Kind::Person;
-    }
     if register.is_thing(&entity.normalized) {
         return Kind::Thing;
     }

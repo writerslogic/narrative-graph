@@ -184,13 +184,22 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let value = [start, start + len];
     let mut end = value[1];
     if years {
-        for word in ["years", "old"] {
-            let (s, e) = next_word(text, end)?;
-            if !text[s..e].eq_ignore_ascii_case(word) {
-                return None;
-            }
-            end = e;
+        let one = matches!(
+            text[value[0]..value[1]].to_lowercase().as_str(),
+            "one" | "1"
+        );
+        let (s, e) = next_word(text, end)?;
+        let unit = &text[s..e];
+        let plural = unit.eq_ignore_ascii_case("years");
+        if !(plural || one && unit.eq_ignore_ascii_case("year")) {
+            return None;
         }
+        end = e;
+        let (s, e) = next_word(text, end)?;
+        if !text[s..e].eq_ignore_ascii_case("old") {
+            return None;
+        }
+        end = e;
     }
     Some(("age", value, end))
 }

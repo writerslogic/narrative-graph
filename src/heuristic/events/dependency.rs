@@ -179,7 +179,7 @@ impl<'a> DependencyForest<'a> {
         } else if token.is("before") {
             (Link::Before, true)
         } else if token.in_set(&["when", "while"]) {
-            (Link::Overlap, false)
+            (Link::Overlap, true)
         } else {
             return None;
         };

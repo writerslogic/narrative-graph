@@ -8,6 +8,7 @@ mod dialogue;
 mod entities;
 mod events;
 mod identities;
+mod ids;
 mod kinds;
 mod knowledge;
 mod listeners;

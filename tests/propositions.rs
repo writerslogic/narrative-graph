@@ -665,3 +665,20 @@ fn preserves_epistemic_hedges_with_exact_subject_spans() {
     assert_eq!(source(text, subject.span), "Ilya");
     assert_eq!(subject.entity.as_deref(), Some("ilya"));
 }
+
+#[test]
+fn adjectival_ed_words_are_not_predicates_but_participles_still_are() {
+    for (text, verb) in [
+        ("Two hundred men ran.", "ran"),
+        ("The old wicked witch cursed the king.", "cursed"),
+        ("The tired men rested.", "rested"),
+    ] {
+        let doc = read(text);
+        let predicates: Vec<_> = doc
+            .propositions
+            .iter()
+            .map(|p| source(text, p.predicate))
+            .collect();
+        assert_eq!(predicates, [verb], "{text}");
+    }
+}

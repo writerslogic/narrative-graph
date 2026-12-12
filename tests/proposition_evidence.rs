@@ -301,3 +301,40 @@ fn an_unidentified_speakers_causal_claim_keeps_its_passage_and_scope() {
         assert_eq!(p.utterance.as_ref().unwrap().owner, Some(0));
     }
 }
+
+#[test]
+fn overlap_links_run_governing_to_subordinate_on_every_backend() {
+    use Dependency as D;
+    use SyntaxKind as K;
+
+    let text = "Mira waved when Odo arrived.";
+    let token = |word, head, kind, dependency| SyntaxToken {
+        span: span(text, word),
+        head,
+        kind,
+        dependency,
+    };
+    let syntax = [
+        token("Mira", 1, K::Nominal, D::Subject),
+        token("waved", 1, K::Verb, D::Root),
+        token("when", 4, K::Other, D::Marker),
+        token("Odo", 4, K::Nominal, D::Subject),
+        token("arrived", 1, K::Verb, D::Clause),
+        token(".", 1, K::Punctuation, D::Other),
+    ];
+    let options = Options::default();
+    let documents = [
+        analyze_document(text, &options).unwrap(),
+        analyze_document_with_syntax(text, &options, &syntax, SyntaxInference::Shared).unwrap(),
+        analyze_document_with_syntax(text, &options, &syntax, SyntaxInference::Joint).unwrap(),
+    ];
+    for document in &documents {
+        let overlaps: Vec<_> = document
+            .proposition_links
+            .iter()
+            .filter(|l| l.kind == PropositionLinkKind::Overlap)
+            .map(|l| (l.from, l.to))
+            .collect();
+        assert_eq!(overlaps, [(span(text, "waved"), span(text, "arrived"))]);
+    }
+}
