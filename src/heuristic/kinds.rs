@@ -39,6 +39,13 @@ pub fn classify(
     }
 
     let whole = words.join(" ");
+    let listed = pack.place_names.contains(&whole.as_str())
+        || pack.thing_names.contains(&whole.as_str())
+        || pack.temporal_names.contains(&whole.as_str());
+    // Pronoun or title evidence outranks the name-list class.
+    if listed && register.is_person(&entity.normalized) {
+        return Kind::Person;
+    }
     if pack.place_names.contains(&whole.as_str()) {
         return Kind::Place;
     }

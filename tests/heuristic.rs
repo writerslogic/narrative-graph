@@ -1462,3 +1462,22 @@ fn only_a_blank_line_ends_a_capitalized_run() {
         assert!(found[0].contains("corwin"), "{found:?}");
     }
 }
+
+#[test]
+fn person_evidence_overrides_the_name_list_class() {
+    let opts = Options::default();
+    let claims = |text: &str| {
+        extract_aggregates(text, &opts)
+            .expect("extraction failed")
+            .into_iter()
+            .map(|a| (a.subject, a.relation, a.object))
+            .collect::<Vec<_>>()
+    };
+    let married = |a: &str, b: &str| (a.to_string(), "spouse_of".to_string(), b.to_string());
+    // Listed place name used as a person once pronouns say so.
+    let listed =
+        claims("Orlando sang, and he smiled. Orlando ran, and he laughed. Orlando married Dev.");
+    assert!(listed.contains(&married("orlando", "dev")), "{listed:?}");
+    // Without person evidence the list and head classes still hold.
+    assert!(claims("Nora married Orlando.").is_empty());
+}
