@@ -17,6 +17,7 @@ pub(crate) use evidence::Evidence;
 mod layout;
 mod lazy;
 mod merge;
+mod names;
 pub(crate) mod nominal;
 mod prior;
 pub(crate) mod runtime;
@@ -50,6 +51,7 @@ pub(crate) fn document_windows<'a>(
     anchors: &'a mut Vec<Option<String>>,
     tokenizer: &Tokenizer,
 ) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
+    names::clean_ids(document);
     let mut passage = scene::Passage::new(source, document)?;
     passage.recover_quotations();
     let mut lines = std::mem::take(&mut passage.lines);

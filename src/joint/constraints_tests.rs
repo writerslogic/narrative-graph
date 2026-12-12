@@ -396,3 +396,29 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
         }
     }
 }
+
+#[test]
+fn a_salutation_is_not_part_of_the_addressed_name() {
+    let text =
+        "Dear Anne, I hope you are well. Anne Morley wrote back. Dear Clara, Anne Morley writes.";
+    let source = Source::new(text);
+    let mut passage = passage(
+        &source,
+        vec![profile(
+            "anne",
+            &["Anne Morley", "Dear Anne"],
+            Some(Gender::Feminine),
+        )],
+        vec![
+            mention(text, "Dear Anne", 0, "anne"),
+            mention(text, "Anne Morley", 0, "anne"),
+            mention(text, "Anne Morley", 1, "anne"),
+        ],
+        Vec::new(),
+    );
+
+    isolate_named_collisions(&mut passage, &Default::default());
+
+    assert_eq!(passage.profiles.len(), 1);
+    assert_eq!(passage.profiles["anne"].aliases.len(), 2);
+}

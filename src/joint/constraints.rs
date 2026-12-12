@@ -22,6 +22,11 @@ fn title(word: &str) -> &'static str {
     }
 }
 
+/// A salutation opens a letter ("Dear Anne,") and addresses a name without being part of it.
+fn salutation(word: &str) -> bool {
+    includes("dear dearest", &word.to_lowercase())
+}
+
 pub(super) fn role(word: &str) -> bool {
     includes("man woman boy girl child children mother father aunt uncle brother sister doctor nurse officer captain maid servant gentleman lady artist friend wife husband",word)
 }
@@ -32,6 +37,9 @@ impl Name {
             return None;
         }
         let mut words = WORD.find_iter(surface).map(|word| word.as_str()).peekable();
+        if words.peek().is_some_and(|word| salutation(word)) {
+            words.next();
+        }
         let honorific = title(&words.peek()?.to_lowercase());
         if !honorific.is_empty() {
             words.next();
