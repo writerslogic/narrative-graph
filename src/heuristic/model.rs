@@ -342,8 +342,12 @@ mod tests {
 
     fn bundle() -> Result<TestBundle> {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("narrative-student-{}-{nonce}", std::process::id()));
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "narrative-student-{}-{nonce}-{count}",
+            std::process::id()
+        ));
         fs::create_dir(&path)?;
         let bundle = TestBundle(path);
 
@@ -423,6 +427,210 @@ mod tests {
             .extract_candidate_triples(text, &opts)?
             .iter()
             .any(|fact| fact.relation == "helps"));
+        Ok(())
+    }
+
+    fn manifest(version: u32, labels: &[&str], threshold: f32) -> Manifest {
+        Manifest {
+            version,
+            labels: labels.iter().map(|label| (*label).into()).collect(),
+            threshold,
+        }
+    }
+
+    fn rejects(labels: &[&str]) -> bool {
+        manifest(2, labels, 0.5).labels().is_err()
+    }
+
+    #[test]
+    fn manifest_labels_accept_only_the_documented_forms() {
+        let labels = manifest(2, &["admires", "not helps", "a_b"], 1.0)
+            .labels()
+            .unwrap();
+        let parsed: Vec<_> = labels
+            .iter()
+            .map(|label| (label.relation.as_str(), label.polarity))
+            .collect();
+        assert_eq!(
+            parsed,
+            [
+                ("admires", Polarity::Asserted),
+                ("helps", Polarity::Denied),
+                ("a_b", Polarity::Asserted)
+            ]
+        );
+        assert!(manifest(1, &["admires"], 0.5).labels().is_err());
+        assert!(manifest(3, &["admires"], 0.5).labels().is_err());
+        for threshold in [0.0, -0.1, 1.0001, f32::NAN, f32::INFINITY] {
+            assert!(manifest(2, &["admires"], threshold).labels().is_err());
+        }
+        for (valid, labels) in [(false, 0), (true, 1), (true, 256), (false, 257)] {
+            let names: Vec<String> = (0..labels)
+                .map(|i| {
+                    format!(
+                        "r{}{}",
+                        (b'a' + (i / 26) as u8) as char,
+                        (b'a' + (i % 26) as u8) as char
+                    )
+                })
+                .collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            assert_eq!(rejects(&names), !valid, "{labels} labels");
+        }
+        let (long, longer) = ("a".repeat(64), "a".repeat(65));
+        assert!(!rejects(&[&long]));
+        assert!(!rejects(&[&format!("not {long}")]));
+        assert!(rejects(&[&longer]));
+        assert!(rejects(&[&format!("not {longer}")]));
+        for label in [
+            "",
+            "not ",
+            "not not x",
+            "Admires",
+            "admires2",
+            "a-b",
+            "a b",
+            "not  x",
+            " x",
+            "admîres",
+        ] {
+            assert!(rejects(&[label]), "{label:?}");
+        }
+        assert!(rejects(&["admires", "admires"]));
+        assert!(rejects(&["not x", "not x"]));
+        assert!(!rejects(&["x", "not x"]));
+    }
+
+    #[test]
+    fn artifact_readers_enforce_the_size_limit_exactly() -> Result<()> {
+        let bundle = bundle()?;
+        let path = bundle.0.join("artifact");
+        for (size, within) in [(9, true), (10, true), (11, false)] {
+            fs::write(&path, vec![b'x'; size])?;
+            assert_eq!(read_artifact(&path, 10).is_ok(), within, "read {size}");
+            assert_eq!(open_artifact(&path, 10).is_ok(), within, "open {size}");
+        }
+        fs::write(&path, vec![b'x'; 11])?;
+        let mut seen = Vec::new();
+        fs::write(&path, vec![b'x'; 10])?;
+        open_artifact(&path, 10)?.read_to_end(&mut seen)?;
+        assert_eq!(seen.len(), 10);
+        assert!(read_artifact(&bundle.0, 10).is_err(), "a directory");
+        assert!(read_artifact(&bundle.0.join("absent"), 10).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn softmax_scale_rejects_scores_it_cannot_normalise() {
+        let scale = |values: &[f32]| softmax_scale(values.iter().copied());
+        let (max, sum) = scale(&[1.0, 1.0]).unwrap();
+        assert_eq!((max, sum), (1.0, 2.0));
+        for values in [
+            &[f32::NAN, 1.0][..],
+            &[1.0, f32::NAN],
+            &[f32::NAN],
+            &[f32::INFINITY, 1.0],
+            &[f32::NEG_INFINITY, f32::NEG_INFINITY],
+            &[],
+        ] {
+            assert!(scale(values).is_err(), "{values:?}");
+        }
+    }
+
+    fn varint(mut value: u64, out: &mut Vec<u8>) {
+        while value >= 0x80 {
+            out.push(value as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+
+    fn field(tag: u64, value: &[u8], out: &mut Vec<u8>) {
+        varint(tag << 3 | 2, out);
+        varint(value.len() as u64, out);
+        out.extend_from_slice(value);
+    }
+
+    fn number(tag: u64, value: u64, out: &mut Vec<u8>) {
+        varint(tag << 3, out);
+        varint(value, out);
+    }
+
+    fn value_info(name: &str, element: u64, dims: &[usize]) -> Vec<u8> {
+        let mut shape = Vec::new();
+        for &dim in dims {
+            let (mut one, mut wrapped) = (Vec::new(), Vec::new());
+            number(1, dim as u64, &mut one);
+            field(1, &one, &mut wrapped);
+            shape.extend(wrapped);
+        }
+        let (mut tensor, mut kind, mut info) = (Vec::new(), Vec::new(), Vec::new());
+        number(1, element, &mut tensor);
+        field(2, &shape, &mut tensor);
+        field(1, &tensor, &mut kind);
+        field(1, name.as_bytes(), &mut info);
+        field(2, &kind, &mut info);
+        info
+    }
+
+    /// An ONNX graph with four int64 inputs of the given shapes that passes the first through
+    /// as an output of the given element type and shape.
+    fn graph(inputs: [&[usize]; 4], output: (u64, &[usize])) -> Vec<u8> {
+        let mut node = Vec::new();
+        field(1, b"i0", &mut node);
+        field(2, b"out", &mut node);
+        field(4, b"Identity", &mut node);
+        let mut graph = Vec::new();
+        field(1, &node, &mut graph);
+        field(2, b"student", &mut graph);
+        for (index, dims) in inputs.into_iter().enumerate() {
+            field(11, &value_info(&format!("i{index}"), 7, dims), &mut graph);
+        }
+        field(12, &value_info("out", output.0, output.1), &mut graph);
+        let mut opset = Vec::new();
+        number(2, 13, &mut opset);
+        let mut model = Vec::new();
+        number(1, 8, &mut model);
+        field(7, &graph, &mut model);
+        field(8, &opset, &mut model);
+        model
+    }
+
+    #[test]
+    fn a_graph_with_the_wrong_shapes_is_rejected_at_load() -> Result<()> {
+        let bundle = bundle()?;
+        StudentModel::load(&bundle.0)?;
+        let right: [&[usize]; 4] = [
+            &[BATCH, MAX_TOKENS],
+            &[BATCH, MAX_TOKENS],
+            &[BATCH, MAX_NAMES],
+            &[BATCH],
+        ];
+        let tokens = [BATCH, MAX_TOKENS];
+        let (names, wrong) = ([BATCH, MAX_NAMES], [BATCH, MAX_TOKENS - 1]);
+        let cases: [([&[usize]; 4], (u64, &[usize])); 4] = [
+            // Input 0 is one token short.
+            ([&wrong, right[1], right[2], right[3]], (7, &wrong)),
+            // Input 2 has the wrong number of names.
+            (
+                [right[0], right[1], &[BATCH, MAX_NAMES + 1], right[3]],
+                (7, &tokens),
+            ),
+            // The inputs are right but the graph does not give float scores.
+            (right, (7, &tokens)),
+            (right, (1, &names)),
+        ];
+        let reasons = [
+            "invalid student input 0",
+            "invalid student input 2",
+            "invalid student scores shape",
+            "invalid student scores shape",
+        ];
+        for (index, (inputs, output)) in cases.into_iter().enumerate() {
+            fs::write(bundle.0.join("model.onnx"), graph(inputs, output))?;
+            let error = StudentModel::load(&bundle.0).err().expect("case loaded");
+            assert_eq!(error.to_string(), reasons[index], "case {index}");
+        }
         Ok(())
     }
 }
