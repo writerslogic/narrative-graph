@@ -344,12 +344,13 @@ fn collect_candidates(
         _ => &pack::ENGLISH,
     };
     // The contextual resolver is English-only; Spanish uses the original proposals.
-    let evidence = evidence.map(|e| {
-        if opts.language == Language::Spanish {
-            e.resolution = Resolution::Legacy;
-        }
-        e
-    });
+    let mut evidence = evidence;
+    if let Some(e) = evidence
+        .as_mut()
+        .filter(|_| opts.language == Language::Spanish)
+    {
+        e.resolution = Resolution::Legacy;
+    }
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);
