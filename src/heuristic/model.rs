@@ -610,7 +610,8 @@ mod tests {
         ];
         let tokens = [BATCH, MAX_TOKENS];
         let (names, wrong) = ([BATCH, MAX_NAMES], [BATCH, MAX_TOKENS - 1]);
-        let cases: [([&[usize]; 4], (u64, &[usize])); 4] = [
+        type Case<'a> = ([&'a [usize]; 4], (u64, &'a [usize]));
+        let cases: [Case; 4] = [
             // Input 0 is one token short.
             ([&wrong, right[1], right[2], right[3]], (7, &wrong)),
             // Input 2 has the wrong number of names.

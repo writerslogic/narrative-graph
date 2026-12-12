@@ -1195,7 +1195,10 @@ pub struct NapiChapterFactOccurrence {
     pub fact: NapiFactOccurrence,
 }
 
+// The generated registration is compiled out of unit tests, which leaves these
+// private-module functions unreferenced there.
 #[cfg(feature = "model")]
+#[cfg_attr(test, allow(dead_code))]
 mod speaker {
     use super::Utf16Offsets;
     use crate::narrative_model::{NarrativeFailureKind, NarrativeModelError};
