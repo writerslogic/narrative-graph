@@ -110,8 +110,9 @@ pub struct NarrativeWindow {
 
 /// Longest text one call accepts.
 pub const TEXT_LIMIT: usize = 1024 * 1024;
-/// Most mention candidates or quotations one call accepts.
-pub const SPAN_LIMIT: usize = 10_000;
+/// Most mention candidates or quotations one call accepts: one per eight bytes
+/// of a maximal text.
+pub const SPAN_LIMIT: usize = TEXT_LIMIT / 8;
 /// Probability the alias pass needs before two proper surfaces merge into one
 /// character; below it the surfaces stay separate clusters.
 pub const ALIAS_MIN_CONFIDENCE: f64 = 0.5;
@@ -731,6 +732,20 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn span_validation_accepts_the_span_limit_and_rejects_one_over() {
+        assert_eq!(SPAN_LIMIT, TEXT_LIMIT / 8);
+        let text = "a".repeat(SPAN_LIMIT + 1);
+        for count in [SPAN_LIMIT - 1, SPAN_LIMIT, SPAN_LIMIT + 1] {
+            let spans: Vec<_> = (0..count).map(|i| (i, i + 1)).collect();
+            assert_eq!(
+                validate_spans(&text, &spans, "bad").is_ok(),
+                count <= SPAN_LIMIT,
+                "{count}"
+            );
+        }
+    }
 
     /// Scripted model: pass one (no mentions) reports the given entity and
     /// nominal spans; pass two links every non-proper mention to the latest
