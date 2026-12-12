@@ -231,7 +231,7 @@ calibration error was 0.051.
 | LitBank raw exact realis heads on 100 texts | BookNLP Big reached 83.89% F1. The first joint candidate reached 40.31% and its frozen Graph baseline reached 29.96%. BookNLP's release checkpoint was trained on LitBank annotations. |
 | BookNLP transfer to ProppLearner | The released BookNLP detector reached 70.58% exact head F1. The first joint candidate reached 86.97%. BookNLP targets realis while ProppLearner also annotates other event mentions, which limits this transfer comparison. Gating the independent argument decoder on BookNLP triggers reached 23.63% exact record F1. |
 | ModernBookNLP LitBank quotation scorer | Replaying the released Joint predictions yielded 77.39 pooled CoNLL F1. Graph yielded 25.03 with its dialogue output and 26.05 with proposition-level attribution for unassigned turns, scored on the same prepared text. |
-| Narrative model on the ModernBookNLP quotation scorer, LitBank holdout | One authorized run on the 20 works in both the narrative-lens final holdout and ModernBookNLP's evaluation set (363 gold quotes). `NarrativeModel` v2 scored 53.37 pooled CoNLL F1: 29 quotes had no matching quotation and 102 had no speaker in the window. Joint, run locally, scored 81.18 on the same works and reproduced 77.39 on all 89. Inputs were the prepared tokenized text, with quotations taken between double quotes. Script: `tests/corpus/tools/evaluate_narrative_model_attribution.py`. |
+| Narrative model on the ModernBookNLP quotation scorer, LitBank holdout | One run on the 20 works in both the narrative-lens final holdout and ModernBookNLP's evaluation set (363 gold quotes). `NarrativeModel` v2 scored 53.37 pooled CoNLL F1: 29 quotes had no matching quotation and 102 had no speaker in the window. Joint, run locally, scored 81.18 on the same works and reproduced 77.39 on all 89. Inputs were the prepared tokenized text, with quotations taken between double quotes. Script: `tests/corpus/tools/evaluate_narrative_model_attribution.py`. |
 | Narrative model speaker recall, LitBank development works | On the 70 development works in ModernBookNLP's evaluation set (1,208 gold quotes), taking quotations from `narrative_model::quotations` and filling out-of-window speakers raised pooled CoNLL F1 from 61.87 to 73.09. Missed quotations fell from 210 to 134 and quotations without a speaker from 244 to 12. The remaining misses are mostly space-separated straight single quotes and dash-introduced speech. The holdout has not been rescored. |
 | LitBank named entities | The standalone NER fine-tune reached 0.864 F1 and the narrative model's entity head 0.822, under different author-disjoint fold assignments. The entity head replaces the fine-tune, which is not hosted. |
 | BOOKCOREF full-book gold | Official archived Longdoc predictions scored 67.05 CoNLL F1, Maverick XL 61.02, and BookNLP 42.22. Graph scored 25.03 on text reconstructed from the released word tokens. The Graph condition uses prepared word spacing. |
@@ -649,8 +649,8 @@ redistributable corpus has been adopted.
 `tests/real_text_eval.rs` scores whole-book extraction against hand labels on
 sentences sampled by fixed seed (`tests/corpus/tools/sample_public.py`): 150
 from the six public-domain novels in `tests/corpus/`, and a private set
-(`NG_PRIVATE_EVAL`, never committed) of 173 from contemporary novels and the
-author's manuscript excerpts. Labels are tiered: stated, `implied`, and
+(`NG_PRIVATE_EVAL`, never committed) of 173. Private-set numbers below are
+aggregates from data readers cannot obtain and are not reproducible by them. Labels are tiered: stated, `implied`, and
 described (a bracketed side such as `[her mother = Mrs. Bennet]`).
 `tests/corpus.rs` snapshots every whole-book aggregate, so a rule change shows
 as the claims it adds and loses.
@@ -691,9 +691,7 @@ and `speaks_to` is the most frequent relation.
 `NG_HALF=even|odd` scores one half. `NG_PREDICTIONS` (public) and
 `NG_PRIVATE_PREDICTIONS` (private) score a file of `item | A | relation | B`
 lines with the same matcher instead of the library;
-`tests/corpus/tools/teacher.py` writes one from a local ollama model. Builds
-use `CARGO_TARGET_DIR=/Volumes/C/rust-target-narrative-graph`, because other
-sessions hold the lock on the shared target directory for hours.
+`tests/corpus/tools/teacher.py` writes one from a local ollama model. 
 
 The report gives each tier a ceiling: the share of labels that are
 matchable, with both sides named and a relation from the guide (its lists,
@@ -733,8 +731,7 @@ vocabulary:`, since an invented name used once can neither be learned nor
 ruled for. A denied label is never rewritten: denying a specific act is not
 denying the broader relation. Public: 9 rewritten, 98 outside the
 vocabulary (9 of them `visits` to a place), 5 duplicates of an existing
-label; private: 12, 94 and 1 (backups `labels.before-relations.txt`,
-`labels.before-names.txt`). Eight private nameless sides got the name the
+label; private: 12, 94 and 1. Eight private nameless sides got the name the
 book gives them, checked against the text; the other 51 are never named.
 The guide now says to leave a relation out when none fits.
 
@@ -872,28 +869,25 @@ NG_HALF=odd cargo test --release --test real_text_eval -- --include-ignored --no
 
 ### Paid teacher (2026-11-23)
 
-Authorised by the user as an exception to the paid-API rule: score a frontier
-model as teacher on public even items first; if it reaches about 0.6 recall
-at 0.7 precision, it labels public-domain training windows only. Private
-text is never sent (`teacher.py --provider openai` refuses any other corpus).
-Requests go through the OpenAI Batch API (`--batch submit`, then `--batch
-collect`) at half price, with the guide first so its prefix is cached.
-gpt-6.2-astra also reviewed the labels, so its agreement with them may read
-high. Batch `batch_6b040fc3ffe081908bd1cd8b71d7af54`, state in
-`/Volumes/C/ng-teacher/public-even-astra.txt.batch.json`.
+Score a frontier model as teacher on public even items first; if it reaches
+about 0.6 recall at 0.7 precision, it labels public-domain training windows
+only. Private text is never sent (`teacher.py --provider openai` refuses any
+other corpus). Requests go through the OpenAI Batch API (`--batch submit`,
+then `--batch collect`) at half price, with the guide first so its prefix is
+cached. The same model also reviewed the labels, so its agreement with them
+may read high.
 
 Result, public even (106 labels): recall 0.585 over all tiers (0.633 over the
 matchable), precision 0.705 over 88 extractions; stated 9/10, implied 1/9,
 described 52/87. Several of the 26 false positives are spellings the matcher
 does not join (`Adela` for Adèle, `Lizzy` for Elizabeth). That is at the bar
 set for a usable teacher (about 0.6 and 0.7), against 0.206 and 0.163 for
-qwen3:14b. Answers: `/Volumes/C/ng-teacher/public-even-astra.raw.txt`.
+qwen3:14b.
 
 ### Local student (2026-11-23)
 
 The teacher labeled 2,004 public-domain training windows and returned 2,361
-claims. The batch state, sample, and answers are in
-`/Volumes/C/ng-teacher/student`. The DeBERTa-v3-small run used 1,405 training
+claims. The DeBERTa-v3-small run used 1,405 training
 windows and 396 validation windows. It selected epoch one and a threshold of
 0.16 on teacher validation, where precision was 0.260 and recall was 0.198.
 A trial that scored name tokens at their locations in the passage reached
@@ -913,5 +907,5 @@ of 106 claims with 22 false positives. It found 12 of 118 on the held-out
 half with 20 false positives.
 
 The `model` feature serves the ONNX export with Tract and SentencePiece.
-The trained checkpoint is at `/Volumes/C/ng-teacher/student/deberta-v3-small-ranked`.
+The trained checkpoint is not distributed.
 See the [training and evaluation commands](../tests/corpus/README.md#local-student).
