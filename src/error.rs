@@ -1,6 +1,7 @@
 use std::fmt;
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum NarrativeGraphError {
     InvalidConfidenceThreshold(f32),
     /// A source span, governor index, or tree constraint failed at this token.

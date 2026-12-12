@@ -41,6 +41,7 @@ pub struct NarrativeModelError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum NarrativeFailureKind {
     /// No model, or a missing artifact file.
     Unavailable,
@@ -157,6 +158,7 @@ pub struct NarrativeQuote {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum SpeakerSource {
     /// The attribution head, or no speaker at all.
     Model,
