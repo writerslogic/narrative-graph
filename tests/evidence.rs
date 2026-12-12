@@ -404,3 +404,14 @@ fn a_then_or_and_before_the_verb_reads_each_event_once() {
         doc.transfers
     );
 }
+
+#[test]
+fn of_chains_longer_than_any_fixed_hop_still_reach_the_lockable_noun() {
+    const SMALL_STACK: usize = 512 * 1024;
+    for hops in [9, 10, 40, 5_000] {
+        let chain = format!("{}the door was locked", "the door of ".repeat(hops));
+        let analysis = analyze_with_stack(chain, SMALL_STACK);
+        assert_eq!(analysis.locks.len(), 1, "hops {hops}: {:?}", analysis.locks);
+        assert_eq!(analysis.locks[0].object, "door", "hops {hops}");
+    }
+}

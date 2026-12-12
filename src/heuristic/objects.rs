@@ -933,12 +933,9 @@ fn object_at(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<
     .then(|| phrase(text, start, det_end, end))
 }
 
-/// Hops through "of" phrases ("the door of the room of the house") before giving up. Real lock
-/// phrases need one or two; the bound keeps a pathological chain from costing a pass per hop.
-const MAX_OF_HOPS: usize = 8;
-
 fn object_before(text: &str, mut at: usize) -> Option<Phrase> {
-    for _ in 0..=MAX_OF_HOPS {
+    // Each "of" hop moves `at` strictly left, so the walk terminates and costs O(1) per hop.
+    loop {
         let end = text[..at].trim_end().len();
         if end == at {
             return None;
@@ -983,7 +980,6 @@ fn object_before(text: &str, mut at: usize) -> Option<Phrase> {
             && LOCKABLE.contains(&text[head_start..head_end].to_lowercase().as_str()))
         .then(|| phrase(text, start, det_end, end));
     }
-    None
 }
 
 #[cfg(test)]
