@@ -138,15 +138,17 @@ impl QuoteMap {
         }
     }
 
+    /// The ranges are sorted and disjoint, so the only candidate is the last one starting at or before `pos`.
     pub fn range_at(&self, pos: usize) -> Option<(usize, usize)> {
-        self.ranges
-            .iter()
-            .copied()
-            .find(|&(a, b)| a <= pos && pos < b)
+        let after = self.ranges.partition_point(|&(a, _)| a <= pos);
+        after
+            .checked_sub(1)
+            .map(|i| self.ranges[i])
+            .filter(|&(_, b)| pos < b)
     }
 
     pub fn inside(&self, pos: usize) -> bool {
-        self.ranges.iter().any(|&(a, b)| a <= pos && pos < b)
+        self.range_at(pos).is_some()
     }
 
     // Reject spans crossing any quotation mark, even when both endpoints are on the same side.
@@ -189,6 +191,54 @@ mod tests {
         let map = QuoteMap::scan(text, false);
         assert!(!map.contains_span(text, 1, text.find("Nora").unwrap() + 4));
         assert!(map.contains_span(text, 1, 5));
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::QuoteMap;
+
+    fn naive(map: &QuoteMap, pos: usize) -> Option<(usize, usize)> {
+        map.ranges()
+            .iter()
+            .copied()
+            .find(|&(a, b)| a <= pos && pos < b)
+    }
+
+    #[test]
+    fn lookups_match_a_linear_scan_at_every_position() {
+        let texts = [
+            "",
+            "\"",
+            "\"a\"",
+            "\"a\"\"b\"",
+            "x \"a\" y \"b\" z \"c",
+            "\u{201C}ab\u{201D} \u{2018}cd\u{2019} \u{00AB}e\u{00BB}\u{300C}\u{300D}",
+            "He said \"one\" and \u{2018}two, then \"three\"\u{2019} done \"four.",
+            "a \"b \"c\" d \"e\"",
+        ];
+        for text in texts {
+            for open in [false, true] {
+                let map = QuoteMap::scan(text, open);
+                for pos in 0..=text.len() + 2 {
+                    assert_eq!(
+                        map.range_at(pos),
+                        naive(&map, pos),
+                        "{text:?} open={open} at {pos}"
+                    );
+                    assert_eq!(map.inside(pos), naive(&map, pos).is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn range_edges_are_start_inclusive_and_end_exclusive() {
+        let map = QuoteMap::scan("ab \"cd\" ef \"gh\" ij", false);
+        for &(a, b) in map.ranges() {
+            assert!(map.inside(a) && map.inside(b - 1));
+            assert!(!map.inside(b) && (a == 0 || !map.inside(a - 1)));
+        }
     }
 }
 
