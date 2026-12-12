@@ -397,3 +397,75 @@ fn a_real_export_names_the_speakers_of_a_scene() {
         ]
     );
 }
+
+/// Runs `SpeakerModel::analyze` on the text of every `*.json` input in `SPEAKER_PARITY_IN`
+/// (each holds a `text` field; the rest is ignored) and writes `pred-<stem>.json` to
+/// `SPEAKER_PARITY_OUT` in the format of the scored joint predictions: `{stem: {turn: {name,
+/// prob, span}}}`. A turn is the quotation's index among the passage's lines and `span` its
+/// first quoted span in characters, so the files can be compared with, and merged like, the
+/// predictions of the internal joint path.
+#[test]
+#[ignore = "needs SPEAKER_MODEL_DIR, SPEAKER_PARITY_IN and SPEAKER_PARITY_OUT"]
+fn analyze_writes_the_scored_prediction_format() {
+    let var = |name: &str| std::path::PathBuf::from(std::env::var_os(name).expect(name));
+    let model = SpeakerModel::load(var("SPEAKER_MODEL_DIR")).unwrap();
+    let out = var("SPEAKER_PARITY_OUT");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut inputs: Vec<_> = std::fs::read_dir(var("SPEAKER_PARITY_IN"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect();
+    inputs.sort();
+    for path in inputs {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let input: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let text = input["text"].as_str().unwrap();
+        let started = std::time::Instant::now();
+        let analysis = model.analyze(text).unwrap();
+
+        // The turn and character-offset span of each quotation come from preparing the text
+        // again; `analysis.quotes` lists the passage's lines that some window carried, in order.
+        let mut document = analyze_document(text, &Options::default()).unwrap();
+        let source = Source::new(text);
+        let mut anchors = Vec::new();
+        let (passage, windows) =
+            document_windows(&source, &mut document, &mut anchors, &model.tokenizer).unwrap();
+        assert_eq!(windows.len(), analysis.windows, "{stem}");
+        let mut turns = passage.lines.iter().enumerate();
+        let mut rows = serde_json::Map::new();
+        for quote in &analysis.quotes {
+            let (turn, line) = turns
+                .by_ref()
+                .find(|(_, line)| {
+                    source.byte_span(hull(&line.spoken_spans)) == [quote.start, quote.end]
+                })
+                .unwrap_or_else(|| panic!("{stem}: no line at {}..{}", quote.start, quote.end));
+            let Some(speaker) = quote.speaker else {
+                continue;
+            };
+            rows.insert(
+                turn.to_string(),
+                serde_json::json!({
+                    "name": analysis.characters[speaker].id,
+                    "prob": (quote.probability * 10_000.).round() / 10_000.,
+                    "span": line.spoken_spans[0],
+                }),
+            );
+        }
+        eprintln!(
+            "{stem}: {} quotes, {} with a speaker, {} windows, {:.0?}",
+            analysis.quotes.len(),
+            rows.len(),
+            analysis.windows,
+            started.elapsed()
+        );
+        let result = serde_json::json!({ stem.clone(): rows });
+        std::fs::write(
+            out.join(format!("pred-{stem}.json")),
+            serde_json::to_vec(&result).unwrap(),
+        )
+        .unwrap();
+    }
+}
