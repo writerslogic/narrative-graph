@@ -79,4 +79,5 @@ miss_bates	speaks_to	frank	Asserted	7	680003	dialogue-turn
 jane	speaks_to	frank_churchill	Asserted	9	684392	dialogue-turn
 emma	son_of	mr_weston	Asserted	1	686662	kin-prefix-son-pattern
 emma	speaks_to	mrs_smallridge	Asserted	1	731933	dialogue-vocative
+frank_churchill	loves	emma	Asserted	1	798216	phrase-love
 harriet_smith	spouse_of	robert_martin	Asserted	1	871141	phrase-marry

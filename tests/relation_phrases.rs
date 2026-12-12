@@ -45,3 +45,64 @@ fn hyphenated_qualifier_never_matches_the_bare_noun() {
         Polarity::Asserted
     ));
 }
+
+#[test]
+fn copula_and_negation_forms_reach_the_same_phrase_rule() {
+    for (text, subject, relation, object, polarity) in [
+        (
+            "Alice married Bob.",
+            "alice",
+            "spouse_of",
+            "bob",
+            Polarity::Asserted,
+        ),
+        (
+            "Alice was married to Bob.",
+            "alice",
+            "spouse_of",
+            "bob",
+            Polarity::Asserted,
+        ),
+        (
+            "Alice had been married to Bob.",
+            "alice",
+            "spouse_of",
+            "bob",
+            Polarity::Asserted,
+        ),
+        (
+            "Alice was not married to Bob.",
+            "alice",
+            "spouse_of",
+            "bob",
+            Polarity::Denied,
+        ),
+        (
+            "Alice never married Bob.",
+            "alice",
+            "spouse_of",
+            "bob",
+            Polarity::Denied,
+        ),
+        (
+            "Alice was never a member of the Riverside Book Club.",
+            "alice",
+            "member_of",
+            "riverside_book_club",
+            Polarity::Denied,
+        ),
+        (
+            "Alice was a member of the Riverside Book Club.",
+            "alice",
+            "member_of",
+            "riverside_book_club",
+            Polarity::Asserted,
+        ),
+    ] {
+        assert!(
+            has(text, subject, relation, object, polarity),
+            "{text}: {:?}",
+            relations(text)
+        );
+    }
+}
