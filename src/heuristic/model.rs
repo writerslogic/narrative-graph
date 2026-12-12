@@ -116,6 +116,7 @@ impl StudentModel {
     }
 
     fn extract(&self, text: &str, opts: &Options) -> Result<Vec<Emitted>> {
+        crate::error::check_text_len(text)?;
         let spans: Vec<_> = segment::split_sentences(text, &ENGLISH)
             .into_iter()
             .map(|(sentence, start)| [start, start + sentence.len()])
@@ -141,6 +142,7 @@ impl StudentModel {
     }
 
     fn predict(&self, text: &str, spans: &[[usize; 2]], opts: &Options) -> Result<Vec<Emitted>> {
+        crate::error::check_text_len(text)?;
         ensure!(
             opts.language == Language::English,
             "the local student requires English text"

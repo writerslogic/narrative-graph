@@ -108,8 +108,7 @@ pub struct NarrativeWindow {
     pub speakers: Vec<Vec<f32>>,
 }
 
-/// Longest text one call accepts.
-pub const TEXT_LIMIT: usize = 1024 * 1024;
+pub use crate::error::TEXT_LIMIT;
 /// Most mention candidates or quotations one call accepts: one per eight bytes
 /// of a maximal text.
 pub const SPAN_LIMIT: usize = TEXT_LIMIT / 8;

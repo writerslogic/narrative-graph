@@ -175,6 +175,7 @@ pub fn analyze_document_with_syntax(
     syntax: &[SyntaxToken],
     inference: SyntaxInference,
 ) -> Result<DocumentAnalysis> {
+    crate::error::check_text_len(text)?;
     if opts.language != Language::English {
         return Err(NarrativeGraphError::UnsupportedSyntaxLanguage);
     }
@@ -328,6 +329,7 @@ fn collect_candidates(
     context: &Context,
     evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Emitted>> {
+    crate::error::check_text_len(text)?;
     let min_confidence = confidence_threshold(opts)?;
     let opts = &*identities::with_cast(opts);
     if opts.language == Language::Chinese {
