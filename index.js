@@ -34,7 +34,39 @@ class NarrativeSeries {
   }
 }
 
+class SpeakerModel {
+  #handle
+
+  constructor(handle) {
+    this.#handle = handle
+  }
+
+  static load(directory) {
+    requireSpeakerModel()
+    return new SpeakerModel(binding.loadSpeakerModel(directory))
+  }
+
+  static fromBytes(manifest, model, tokenizer) {
+    requireSpeakerModel()
+    return new SpeakerModel(binding.speakerModelFromBytes(manifest, model, tokenizer))
+  }
+
+  analyzeSpeakers(text) {
+    return JSON.parse(binding.analyzeSpeakersNapi(this.#handle, text))
+  }
+}
+
+function requireSpeakerModel() {
+  if (typeof binding.loadSpeakerModel !== 'function') {
+    throw new Error(
+      'this build of narrative-graph has no speaker model; build it from source with ' +
+        '`npm run build:model` (the prebuilt npm binaries are heuristic-only)'
+    )
+  }
+}
+
 module.exports.NarrativeSeries = NarrativeSeries
+module.exports.SpeakerModel = SpeakerModel
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi
 module.exports.analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi

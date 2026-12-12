@@ -17,23 +17,40 @@ const PADDING_TOKEN_ID: i64 = PAD_ID;
 /// How the model weights are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum SpeakerQuantization {
+    /// Full-precision weights.
     None,
+    /// Weights stored as 8-bit integers, activations in floating point.
     WeightOnlyInt8,
 }
 
+/// The `manifest.json` of a `speaker_multihead_v1` export. It binds the model and tokenizer
+/// bytes to the profile the runtime implements; [`SpeakerManifest::from_json`] accepts only
+/// values this runtime supports, and unknown JSON fields are rejected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SpeakerManifest {
+    /// Manifest format version; `1`.
     pub schema_version: u32,
+    /// Export kind; `"speaker_multihead"`.
     pub kind: String,
+    /// Model profile; `"speaker_multihead_v1"`.
     pub profile: String,
+    /// Lowercase hex SHA-256 of `model.onnx`.
     pub model_sha256: String,
+    /// Lowercase hex SHA-256 of `tokenizer.json`.
     pub tokenizer_sha256: String,
+    /// Token length of the model's fixed input axis; `2000`.
     pub max_tokens: usize,
+    /// Roster slots in the model's output, the most characters a window can carry; `24`.
     pub roster_slots: usize,
+    /// Id the token inputs are padded with; `50283`.
     pub padding_token_id: i64,
+    /// How the weights are stored.
     pub quantization: SpeakerQuantization,
+    /// The graph's input names, in the profile's order.
     pub inputs: Vec<String>,
 }
 
@@ -58,6 +75,7 @@ impl SpeakerManifest {
         }
     }
 
+    /// Parse and validate a manifest; every failure is `incompatible`.
     pub fn from_json(bytes: &[u8]) -> Result<Self, NarrativeModelError> {
         if bytes.is_empty() || bytes.len() > MANIFEST_BYTES_LIMIT {
             return Err(NarrativeModelError::incompatible("speaker_manifest_size"));
@@ -68,12 +86,14 @@ impl SpeakerManifest {
         Ok(manifest)
     }
 
+    /// The manifest as pretty-printed JSON, after validating it.
     pub fn to_json(&self) -> Result<String, NarrativeModelError> {
         self.validate()?;
         serde_json::to_string_pretty(self)
             .map_err(|_| NarrativeModelError::incompatible("speaker_manifest_invalid"))
     }
 
+    /// Check every field against the profile this runtime implements.
     pub fn validate(&self) -> Result<(), NarrativeModelError> {
         let fail = |code: &str| Err(NarrativeModelError::incompatible(code));
         if self.schema_version != 1 {

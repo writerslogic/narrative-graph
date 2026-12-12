@@ -909,3 +909,31 @@ half with 20 false positives.
 The `model` feature serves the ONNX export with Tract and SentencePiece.
 The trained checkpoint is not distributed.
 See the [training and evaluation commands](../tests/corpus/README.md#local-student).
+
+## Ignored tests and their environment
+
+`cargo test` skips every `#[ignore]` test. Run one with `-- --ignored` (or
+`--include-ignored`), in release mode where noted. Variable names only; the
+tests that read none are slow in debug builds.
+
+| Test | Environment variables |
+| --- | --- |
+| `tests/corpus.rs` `whole_book_output_matches_the_snapshots` | `NG_BLESS` (optional) |
+| `tests/real_text_eval.rs` `real_text_precision_and_recall` | `NG_HALF` (optional), `NG_PREDICTIONS` (optional) |
+| `tests/real_text_eval.rs` `public_confidence_calibration` | none |
+| `tests/real_text_eval.rs` `private_text_precision_and_recall` | `NG_PRIVATE_EVAL`, `NG_HALF` (optional), `NG_PRIVATE_PREDICTIONS` (optional) |
+| `tests/litbank.rs` `named_character_links_and_event_triggers` | `NG_LITBANK_ROOT` |
+| `tests/litbank.rs` `relation_calibration_matches_adjudications` | `NG_LITBANK_ROOT` |
+| `tests/perf_worst_case.rs` (four tests) | none |
+| `src/narrative_model/mod.rs` `quotations_with_many_spoken_spans` | none |
+| `src/heuristic/script.rs` `apply_on_a_long_script_with_one_speaker_runs` | none |
+| `src/heuristic/chinese.rs` `vocatives_in_one_comma_only_sentence` | none |
+| `src/heuristic/relations.rs` `extract_relations_on_an_unpunctuated_name_list` | none |
+| `src/speaker_model/runtime/tests.rs` `a_real_export_names_the_speakers_of_a_scene` | `SPEAKER_MODEL_DIR` |
+| `src/speaker_model/runtime/tests.rs` `analyze_writes_the_scored_prediction_format` | `SPEAKER_MODEL_DIR`, `SPEAKER_PARITY_IN`, `SPEAKER_PARITY_OUT` |
+| `src/speaker_model/runtime/tests.rs` `a_real_export_gives_one_result_serial_reordered_and_threaded` | `SPEAKER_MODEL_DIR` |
+| `src/speaker_model/manifest.rs` `exported_manifest_matches_its_artifacts` | `SPEAKER_MANIFEST_DIR`, `SPEAKER_MANIFEST_MODEL` |
+| `src/joint/mod.rs` `roster_preparation_matches_the_training_build` | `JOINT_ROSTER_IN`, `JOINT_ROSTER_OUT`, `JOINT_WINDOWS_OUT` (optional), `JOINT_TOKENIZER` (with `JOINT_WINDOWS_OUT`), `JOINT_NOMINAL` (optional) |
+| `src/joint/mod.rs` `speakers_match_the_scored_predictions` | `JOINT_MODEL`, `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_PREDICTIONS`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint/mod.rs` `reader_stages` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_STAGES_OUT`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint/mod.rs` `scorer_inputs` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_SCORER_OUT`, `JOINT_FROM_TEXT` (optional) |

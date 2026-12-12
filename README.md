@@ -191,6 +191,8 @@ The same feature runs the narrative multi-task model ([`Writerslogic/narrative-m
 cargo run --release --features model --example narrative_model -- /path/to/export chapter.txt
 ```
 
+The speaker model is a second, separate export. It reads the raw text itself and returns every quotation with its speaker, a probability, and byte offsets, with a window plan API for caching and parallel runs. `SpeakerModel::load` verifies the export against its manifest digests. In Node it needs a source build (`npm run build:model`); the published npm binaries are heuristic-only. See [Speaker model](./docs/INTEGRATION.md#speaker-model).
+
 </details>
 
 <details>

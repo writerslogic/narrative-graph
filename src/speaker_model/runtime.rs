@@ -24,6 +24,7 @@ type Failure = NarrativeModelError;
 
 /// A verified `speaker_multihead_v1` export. Load once and reuse across texts; calls take
 /// `&self` and may run concurrently.
+#[non_exhaustive]
 pub struct SpeakerModel {
     manifest: SpeakerManifest,
     tokenizer: Tokenizer,
@@ -43,6 +44,8 @@ impl std::fmt::Debug for SpeakerModel {
 /// [`SpeakerAnalysis::characters`], which [`SpeakerQuote::speaker`] indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub struct SpeakerCharacter {
     /// The character's identity from roster preparation, unique within one analysis and the
     /// same in every window the character appears in.
@@ -60,6 +63,8 @@ pub struct SpeakerCharacter {
 /// A quotation and the speaker the model chose for it.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub struct SpeakerQuote {
     /// UTF-8 byte offset where the quotation starts: the first quoted span, opening mark
     /// included.
@@ -67,25 +72,28 @@ pub struct SpeakerQuote {
     /// UTF-8 byte offset just past the quotation: the end of its last quoted span. A quotation
     /// interrupted by a speech tag (`"Yes," she said, "now."`) covers the tag as well.
     pub end: usize,
-    /// Index into [`SpeakerAnalysis::characters`], or `None` when no window could score the
-    /// quotation (its windows carried no roster).
+    /// Index into [`SpeakerAnalysis::characters`], or `None` when the quotation was not scored:
+    /// no window carried it (it is longer than a window body or lies past a window's 2,000-token
+    /// limit) or the window that carried it had no roster.
     pub speaker: Option<usize>,
-    /// The model's softmax probability of the chosen character, rounded to four places;
-    /// `0.0` when `speaker` is `None`.
+    /// The model's softmax probability of the chosen character, rounded to four places. It is
+    /// `0.0`, meaning no decision and not a probability of zero, when `speaker` is `None`.
     pub probability: f32,
-    /// Index of the window the decision was kept from. Quotations are carried by overlapping
-    /// windows and keep the decision with the highest probability, the earliest window on a
-    /// tie. When `speaker` is `None`, the first window that carried the quotation.
-    pub window: usize,
+    /// Index of the window that carried the quotation: each quotation is in at most one window,
+    /// so this is the window whose decision was kept. `None` when no window carried it.
+    pub window: Option<usize>,
 }
 
 /// The speakers of a text.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub struct SpeakerAnalysis {
     /// The characters the reader found, ordered by id.
     pub characters: Vec<SpeakerCharacter>,
-    /// Every quotation some window carried, in text order.
+    /// Every quotation the text preparation found, in text order, including those no window
+    /// carried (see [`SpeakerQuote::speaker`]).
     pub quotes: Vec<SpeakerQuote>,
     /// Number of windows prepared; each quotation's [`SpeakerQuote::window`] indexes them. A
     /// window without quotations or roster is counted but not scored.
@@ -98,10 +106,11 @@ struct Site {
     turn: usize,
     start: usize,
     end: usize,
-    first_window: usize,
+    first_window: Option<usize>,
 }
 
 /// A window of a [`SpeakerPlan`].
+#[non_exhaustive]
 pub struct SpeakerWindow {
     /// SHA-256 of the window's encoded model inputs and of the model's identity (the manifest's
     /// model digest). Windows with the same key score the same, so a caller may cache a
@@ -125,6 +134,7 @@ impl std::fmt::Debug for SpeakerWindow {
 /// A text prepared for one model: owned windows and everything needed to decode their scores.
 /// Nothing in it refers to the text or the reader's analysis.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct SpeakerPlan {
     model: String,
     windows: Vec<SpeakerWindow>,
@@ -143,6 +153,7 @@ impl SpeakerPlan {
 /// probability. Scores depend on the window's key alone, so a result is valid for every window
 /// with that key (see [`WindowResult::at_window`]).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct WindowResult {
     index: usize,
     key: [u8; 32],
@@ -216,11 +227,12 @@ impl SpeakerModel {
         &self.manifest
     }
 
-    /// The speaker of every quotation in `text`.
+    /// The speaker of every quotation in `text`. A quotation no window could score is still
+    /// listed, with no speaker (see [`SpeakerQuote::speaker`]).
     ///
     /// The text is read with the crate's default [`Options`], the reader's quotations and
     /// characters are prepared into windows as the model was trained and scored, and each
-    /// quotation keeps the highest-probability decision over the windows that carry it. All
+    /// quotation is scored in the one window that carries it. All
     /// offsets in the result are UTF-8 byte offsets into `text`.
     ///
     /// Errors are `execution`: an empty text (`speaker_text_empty`), a text longer than
@@ -265,14 +277,14 @@ impl SpeakerModel {
             .lines
             .iter()
             .enumerate()
-            .filter_map(|(turn, line)| {
+            .map(|(turn, line)| {
                 let [start, end] = source.byte_span(hull(&line.spoken_spans));
-                Some(Site {
+                Site {
                     turn,
                     start,
                     end,
-                    first_window: first_window[turn]?,
-                })
+                    first_window: first_window[turn],
+                }
             })
             .collect();
 
@@ -423,7 +435,7 @@ impl SpeakerPlan {
                         end: site.end,
                         speaker: Some(speaker),
                         probability: choice.probability,
-                        window: choice.window,
+                        window: Some(choice.window),
                     },
                     None => SpeakerQuote {
                         start: site.start,

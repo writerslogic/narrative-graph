@@ -3,7 +3,7 @@
 //! preparation and decoding; `SPEAKER_MODEL_DIR` points the ignored test at a real export.
 
 use super::*;
-use crate::joint::runtime::{choose, INPUTS, MAX_ROSTER};
+use crate::joint::runtime::{choose, pick, INPUTS, MAX_ROSTER};
 use crate::narrative_model::NarrativeFailureKind;
 use crate::speaker_model::SpeakerQuantization;
 use crate::CharacterProfile;
@@ -373,11 +373,32 @@ fn every_window_decodes_to_one_character_list() {
         assert!(text[quote.start..quote.end].ends_with('”'));
         let speaker = quote.speaker.unwrap();
         assert!(speaker < analysis.characters.len());
-        assert!(plan.windows[quote.window]
+        assert!(plan.windows[quote.window.unwrap()]
             .scene
             .roster
             .contains(&analysis.characters[speaker].id));
     }
+}
+
+#[test]
+fn every_quotation_is_in_exactly_one_window() {
+    let model = stub();
+    let plan = model.plan(&long_text()).unwrap();
+    assert!(plan.windows.len() > 2);
+    for site in &plan.sites {
+        let carriers = plan
+            .windows
+            .iter()
+            .filter(|window| window.scene.turns.contains(&site.turn))
+            .count();
+        assert_eq!(carriers, 1, "turn {}", site.turn);
+    }
+    let carried: usize = plan
+        .windows
+        .iter()
+        .map(|window| window.scene.turns.len())
+        .sum();
+    assert_eq!(carried, plan.sites.len());
 }
 
 #[test]
@@ -403,7 +424,7 @@ fn a_quotation_keeps_its_most_probable_decision() {
         let quote = analysis.quotes[site].clone();
         (
             analysis.characters[quote.speaker.unwrap()].id.clone(),
-            quote.window,
+            quote.window.unwrap(),
         )
     };
     assert_eq!(quote(&results), ("tomas_brandt".into(), 0));
@@ -424,10 +445,66 @@ fn a_quotation_without_a_decision_has_no_speaker() {
     let empty = vec![Vec::new(); plan.windows.len()];
     let analysis = plan.assemble(&empty);
     assert_eq!(analysis.quotes.len(), 4);
-    assert!(analysis
+    assert!(analysis.quotes.iter().all(|quote| quote.speaker.is_none()
+        && quote.probability == 0.0
+        && quote.window == Some(0)));
+}
+
+#[test]
+fn an_unscored_quotation_names_its_first_window() {
+    let model = stub();
+    let text = long_text();
+    let plan = model.plan(&text).unwrap();
+    let analysis = plan.assemble(&vec![Vec::new(); plan.windows.len()]);
+    assert_eq!(analysis.quotes.len(), 180);
+    for (quote, site) in analysis.quotes.iter().zip(&plan.sites) {
+        let first = plan
+            .windows
+            .iter()
+            .position(|window| window.scene.turns.contains(&site.turn));
+        assert!(quote.speaker.is_none() && quote.probability == 0.0);
+        assert_eq!(quote.window, first);
+    }
+    assert!(analysis.quotes.iter().any(|quote| quote.window > Some(0)));
+}
+
+/// Invented text with one quotation far longer than a window body, between two short ones.
+fn text_with_a_very_long_quotation() -> String {
+    let speech = "the barley is stored and the mill is quiet. ".repeat(400);
+    format!(
+        "Mrs. Élodie Varga met Mr. Tomas Brandt at the mill. “Good morning,” said Élodie.\n\n“{speech}” said Tomas.\n\n“Then we wait,” said Tomas.\n"
+    )
+}
+
+#[test]
+fn a_quotation_longer_than_a_window_is_listed_unscored() {
+    let model = stub();
+    let text = text_with_a_very_long_quotation();
+    let plan = model.plan(&text).unwrap();
+    let analysis = plan.assemble(&first_roster(&plan));
+    let spans: Vec<_> = analysis
         .quotes
         .iter()
-        .all(|quote| quote.speaker.is_none() && quote.probability == 0.0 && quote.window == 0));
+        .map(|quote| (quote.end - quote.start, &text[quote.start..quote.start + 3]))
+        .collect();
+    assert_eq!(analysis.quotes.len(), 3, "{spans:?}");
+    let long = &analysis.quotes[1];
+    assert!(long.end - long.start > 16_000);
+    assert!(analysis.quotes[0].end <= long.start && long.end <= analysis.quotes[2].start);
+    assert_eq!(
+        (long.speaker, long.probability, long.window),
+        (None, 0.0, None),
+        "no window carried it"
+    );
+    for scored in [&analysis.quotes[0], &analysis.quotes[2]] {
+        assert!(scored.speaker.is_some() && scored.window.is_some());
+    }
+    let carried: usize = plan
+        .windows
+        .iter()
+        .map(|window| window.scene.turns.len())
+        .sum();
+    assert_eq!(carried, 2);
 }
 
 /// Two invented speakers who trade the lead: the first half reports Tomas, the second Élodie, so
@@ -508,7 +585,7 @@ fn a_character_in_different_slots_is_one_character() {
             .rev()
             .find(|&index| plan.windows[index].scene.turns.contains(&site.turn))
             .unwrap();
-        assert_eq!(quote.window, last);
+        assert_eq!(quote.window, Some(last));
         let expected = if last % 2 == 0 {
             "élodie_varga"
         } else {
@@ -520,7 +597,7 @@ fn a_character_in_different_slots_is_one_character() {
     let decided: Vec<_> = analysis
         .quotes
         .iter()
-        .map(|quote| slot(&plan.windows[quote.window].scene, "élodie_varga"))
+        .map(|quote| slot(&plan.windows[quote.window.unwrap()].scene, "élodie_varga"))
         .collect();
     assert!(decided.contains(&0) && decided.contains(&1));
 }
@@ -546,6 +623,33 @@ fn a_padded_slot_is_never_the_speaker() {
         let speaker = quote.speaker.unwrap();
         assert!(window.roster.contains(&analysis.characters[speaker].id));
     }
+}
+
+fn row(scores: &[(usize, f32)]) -> Vec<f32> {
+    let mut row = vec![-1.0e4; MAX_ROSTER];
+    for &(slot, score) in scores {
+        row[slot] = score;
+    }
+    row
+}
+
+#[test]
+fn equal_scores_keep_the_earlier_roster_slot() {
+    let logits = [
+        row(&[(0, 1.0), (1, 1.0), (2, 0.0)]),
+        row(&[(0, 0.0), (1, 2.0), (2, 2.0)]),
+        // The tie is with a padded slot, which never wins.
+        row(&[(0, 1.0), (1, 0.5), (3, 1.0)]),
+    ];
+    let slots: Vec<_> = pick(&logits, 3).iter().map(|&(slot, _)| slot).collect();
+    assert_eq!(slots, [0, 1, 0]);
+}
+
+#[test]
+fn a_one_slot_roster_always_picks_its_slot() {
+    // The probability is a softmax over every slot, padding included: e^-5 / (1 + e^-5).
+    let logits = [row(&[(0, 0.0), (1, 5.0)]), row(&[(0, 3.0)])];
+    assert_eq!(pick(&logits, 1), [(0, 0.0067), (0, 1.0)]);
 }
 
 #[test]
@@ -579,7 +683,7 @@ fn quotation_decisions_compare_the_rounded_probability() {
         let quote = &analysis.quotes[site];
         (
             analysis.characters[quote.speaker.unwrap()].id.clone(),
-            quote.window,
+            quote.window.unwrap(),
             quote.probability,
         )
     };
@@ -665,7 +769,7 @@ fn analyze_writes_the_scored_prediction_format() {
         let analysis = model.analyze(text).unwrap();
 
         // The turn and character-offset span of each quotation come from preparing the text
-        // again; `analysis.quotes` lists the passage's lines that some window carried, in order.
+        // again; `analysis.quotes` lists every line of the passage, in order.
         let mut document = analyze_document(text, &Options::default()).unwrap();
         let source = Source::new(text);
         let mut anchors = Vec::new();

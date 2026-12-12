@@ -3,6 +3,10 @@ import binding, {
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
   NarrativeSeries,
+  SpeakerModel,
+  type SpeakerAnalysis,
+  type SpeakerCharacter,
+  type SpeakerQuote,
   type NapiOptions,
   type NapiDialogueResponse,
   type NapiPropositionQualifier,
@@ -78,3 +82,9 @@ const updated: boolean = series.updateChapter(1, 1, 1, 'Cass met Nora.')
 const span: number[] | undefined = series.aggregates()[0]?.spans[0]?.span
 const historySpan: number[] | undefined = series.relationshipHistory('cass', 'nora')[0]?.fact.candidate.span
 void [confidence, unattributed, speaker, spokenSpans, updated, span, historySpan]
+
+const analysis: SpeakerAnalysis = SpeakerModel.load('unused').analyzeSpeakers('x')
+const firstQuote: SpeakerQuote | undefined = analysis.quotes[0]
+const firstCharacter: SpeakerCharacter | undefined = analysis.characters[0]
+const chosen: number | null | undefined = firstQuote?.speaker
+void [firstCharacter, chosen]

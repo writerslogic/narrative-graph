@@ -24,7 +24,7 @@ Each dependency belongs to an opt-in feature.
 | `bindings` | `serde`, `ts-rs` | TypeScript declarations generated from the Rust types |
 | `node-api` | `napi`, `napi-derive`, `napi-build` (+ `bindings`, `json`) | The Node addon |
 | `cli` | `clap`, `anyhow` (+ `json`) | The `narrative-graph` binary |
-| `model` | Tract, SentencePiece, tokenizers, sha2 (+ `json`) | Local DeBERTa inference and the narrative coreference model (`src/narrative_model/`) |
+| `model` | Tract, SentencePiece, tokenizers, sha2 (+ `json`) | Local DeBERTa inference, the narrative coreference model (`src/narrative_model/`) and the speaker model (`src/speaker_model/`) |
 
 A Rust caller consuming `Vec<TripleCandidate>` directly never compiles any
 of them.
@@ -421,6 +421,37 @@ fact asserted and denied, or a relation whose object takes one subject
 a story is not a conflict — `enemy_of` early and `ally_of` late is a character
 arc, and reporting it would bury real continuity errors under every arc in the
 book.
+
+## Speaker model (`src/speaker_model/`, `src/joint/`)
+
+Behind the `model` feature. `speaker_model` is the public module; `joint` is private to the crate.
+
+**`joint`** prepares the inputs the multi-head model was trained on from the reader's own output:
+
+- Reader layout (`layout.rs`, `scene.rs`): the reader's dialogue lines, mentions and cast are
+  arranged into passage lines, with quotations the reader left out recovered, quoted spans
+  hulled into one quotation, and ids cleaned of leading function words (`names.rs`).
+- Windows: the passage is cut into 2,000-token windows, each with a roster of at most 24
+  characters. Window bodies follow each other without overlap, so each quotation is scored in
+  one window.
+- Canonical roster (`canonical.rs`, `prior.rs`, `merge.rs`): mentions are merged into one
+  identity per character and given one canonical name, the same in every window.
+- Runtime (`runtime.rs`): Tract loads the ONNX graph, checks input and output ranks and
+  element types, and keeps only the `speaker` output, so the other heads are pruned and never
+  computed. It returns logits over the roster slots; a pick keeps the highest-probability
+  decision when more than one window carries a quotation.
+
+**`speaker_model`** is the public surface: `SpeakerManifest` (digest and profile checks),
+`SpeakerModel` (`load`, `from_bytes`, `analyze`, `plan`, `run_window`), `SpeakerPlan`
+(`decode`), `SpeakerWindow` (the cache key) and the result types. Nothing it returns refers to
+the reader's internal analysis, whose ids and spans window preparation rewrites; results carry
+byte offsets into the input text.
+
+`SpeakerModel::plan` feeds the speaker path from `analyze_document` with default options:
+`characters` become roster candidates and the `SpeakerCharacter` list, `dialogue` supplies the
+quotations, and `mentions` supply both the roster evidence and the byte ranges returned in
+`SpeakerCharacter.mentions`. The Node binding wraps `analyze` only and converts byte offsets to
+UTF-16 code units.
 
 ## NAPI bindings (`src/napi_bindings.rs`)
 

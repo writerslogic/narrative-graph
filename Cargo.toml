@@ -17,6 +17,9 @@ exclude = [
     "tests/corpus/",
     "tests/corpus.rs",
     "tests/real_text_eval.rs",
+    "tests/fixtures/",
+    "*.onnx",
+    "*.npz",
     ".agents/",
     ".playwright/",
     ".playwright-cli/",
@@ -78,6 +81,10 @@ required-features = ["model"]
 
 [[example]]
 name = "narrative_model"
+required-features = ["model"]
+
+[[example]]
+name = "speaker_model"
 required-features = ["model"]
 
 [[bin]]

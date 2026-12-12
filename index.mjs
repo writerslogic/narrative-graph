@@ -11,4 +11,5 @@ export const analyzeAsyncNapi = binding.analyzeAsyncNapi
 export const analyzeDocumentNapi = binding.analyzeDocumentNapi
 export const analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 export const NarrativeSeries = binding.NarrativeSeries
+export const SpeakerModel = binding.SpeakerModel
 export default binding
