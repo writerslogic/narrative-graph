@@ -415,3 +415,11 @@ fn of_chains_longer_than_any_fixed_hop_still_reach_the_lockable_noun() {
         assert_eq!(analysis.locks[0].object, "door", "hops {hops}");
     }
 }
+
+#[test]
+fn transfers_are_emitted_in_document_order() {
+    let text = "Dev smiled and took the lamp from Marco, and Nora gave Elena the key.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    assert_eq!(doc.transfers.len(), 2, "{:?}", doc.transfers);
+    assert!(doc.transfers.windows(2).all(|w| w[0].span <= w[1].span));
+}
