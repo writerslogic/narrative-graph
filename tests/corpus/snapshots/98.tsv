@@ -28,7 +28,7 @@ miss_pross	speaks_to	jarvis_lorry	Asserted	15	185726	dialogue-turn
 jarvis_lorry	knows	miss_pross	Asserted	2	188472	phrase-know
 solomon	brother_of	miss_pross	Asserted	2	189651	kin-prefix-brother-pattern
 charles_darnay	speaks_to	doctor_manette	Asserted	1	198832	dialogue-vocative
-darnay	speaks_to	lucie	Asserted	17	199184	dialogue-turn
+darnay	speaks_to	lucie	Asserted	15	199184	dialogue-turn
 lucie	speaks_to	darnay	Asserted	2	199434	dialogue-turn
 doctor_manette	speaks_to	carton	Asserted	2	202349	dialogue-turn
 carton	speaks_to	doctor_manette	Asserted	1	202457	dialogue-turn

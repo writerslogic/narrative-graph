@@ -1,4 +1,5 @@
 use super::pack::LanguagePack;
+use crate::text::paragraph_break;
 
 pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, usize)> {
     let bytes = text.as_bytes();
@@ -78,7 +79,7 @@ fn is_boundary(
         return true;
     }
 
-    if run == "." && !closed_quote {
+    if run == "." && !closed_quote && !paragraph_break(&text[next..next_word_end(text, next)]) {
         let preceding = preceding_word(text, run_start);
         let next_char = next_word_start(text, next);
         if is_abbreviation(preceding, next_char, text, next, pack) {
@@ -169,6 +170,12 @@ fn is_abbreviation(
         && next_char.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit())
 }
 
+fn next_word_end(text: &str, from: usize) -> usize {
+    text[from..]
+        .find(|c: char| !c.is_whitespace())
+        .map_or(text.len(), |i| from + i)
+}
+
 fn starts_initial(text: &str, from: usize) -> bool {
     let mut chars = text[from..].trim_start().chars();
     chars.next().is_some_and(char::is_uppercase) && chars.next() == Some('.')
@@ -217,6 +224,13 @@ mod tests {
             (
                 "\"Get out,\" Marco said. Elena left.",
                 vec!["\"Get out,\" Marco said.", "Elena left."],
+            ),
+            (
+                "He shook for Tellson and Co.\n\n\"Can I help?\" asked Mr. Lorry.",
+                vec![
+                    "He shook for Tellson and Co.",
+                    "\"Can I help?\" asked Mr. Lorry.",
+                ],
             ),
         ] {
             assert_eq!(texts(input), expected, "{input:?}");
