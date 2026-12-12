@@ -21,3 +21,12 @@ fn many_quotations_without_a_sentence_terminator() {
     let text = "\"go now\" ".repeat(60_000);
     time_document("quotes", &text, Duration::from_secs(60));
 }
+
+#[test]
+#[ignore]
+fn anaphoric_objects_in_one_unpunctuated_sentence() {
+    for repeats in [5_000, 10_000, 20_000] {
+        let text = "Mary took it and ".repeat(repeats);
+        time_document("objects", &text, Duration::from_secs(120));
+    }
+}
