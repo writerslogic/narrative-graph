@@ -30,6 +30,10 @@ fn bytes_field(tag: u64, value: &[u8], out: &mut Vec<u8>) {
 /// An ONNX model whose graph takes the named int64 `[1, tokens]` inputs and passes the first
 /// through to its output.
 fn graph(input_names: &[&str]) -> Vec<u8> {
+    graph_with_output(input_names, "out")
+}
+
+fn graph_with_output(input_names: &[&str], output: &str) -> Vec<u8> {
     let mut dims = Vec::new();
     let mut fixed = Vec::new();
     varint_field(1, 1, &mut fixed);
@@ -50,7 +54,7 @@ fn graph(input_names: &[&str]) -> Vec<u8> {
     };
     let mut node = Vec::new();
     bytes_field(1, input_names[0].as_bytes(), &mut node);
-    bytes_field(2, b"out", &mut node);
+    bytes_field(2, output.as_bytes(), &mut node);
     bytes_field(4, b"Identity", &mut node);
     let mut graph = Vec::new();
     bytes_field(1, &node, &mut graph);
@@ -58,7 +62,7 @@ fn graph(input_names: &[&str]) -> Vec<u8> {
     for name in input_names {
         bytes_field(11, &value_info(name), &mut graph);
     }
-    bytes_field(12, &value_info("out"), &mut graph);
+    bytes_field(12, &value_info(output), &mut graph);
     let mut opset = Vec::new();
     varint_field(2, 13, &mut opset);
     let mut model = Vec::new();
@@ -84,8 +88,7 @@ fn manifest(model: &[u8], tokenizer: &[u8]) -> Vec<u8> {
 }
 
 fn stub() -> SpeakerModel {
-    let (model, tokenizer) = (graph(&INPUTS), tokenizer());
-    SpeakerModel::from_bytes(&manifest(&model, &tokenizer), &model, &tokenizer).unwrap()
+    scorer("stub")
 }
 
 fn error(
@@ -167,6 +170,41 @@ fn a_graph_with_other_input_names_is_incompatible() {
             "speaker_tokenizer_invalid".into()
         )
     );
+}
+
+fn load(model: &[u8]) -> Result<SpeakerModel, NarrativeModelError> {
+    let tokenizer = tokenizer();
+    SpeakerModel::from_bytes(&manifest(model, &tokenizer), model, &tokenizer)
+}
+
+#[test]
+fn a_graph_the_runtime_cannot_read_its_scores_from_is_incompatible() {
+    let outputs = (
+        NarrativeFailureKind::Incompatible,
+        "speaker_model_outputs".into(),
+    );
+    let inputs = (
+        NarrativeFailureKind::Incompatible,
+        "speaker_model_inputs".into(),
+    );
+    // No output, an output that is not the speaker head, and a head of the wrong type and rank.
+    for model in [
+        scoring_graph_with("none", |_| {}, &[]),
+        scoring_graph_with("renamed", |_| {}, &["scores"]),
+        graph_with_output(&INPUTS, "speaker"),
+    ] {
+        assert_eq!(error(load(&model)), outputs);
+    }
+    // Inputs with the right names but another element type or rank.
+    let edits: [fn(&mut Table); 3] = [
+        |inputs| inputs[0].1 = 6,
+        |inputs| inputs[6].1 = 7,
+        |inputs| inputs[4].2.push(Ok(1)),
+    ];
+    for edit in edits {
+        let model = scoring_graph_with("inputs", edit, &["speaker"]);
+        assert_eq!(error(load(&model)), inputs);
+    }
 }
 
 #[test]
@@ -686,10 +724,18 @@ fn value_info(name: &str, element: u64, dims: &[Result<u64, &str>]) -> Vec<u8> {
 /// An ONNX model with the profile's inputs that scores each quotation from its own token span:
 /// the `[1, quotes, 2]` span repeated across the 24 roster slots. Scores follow the quotations'
 /// positions, so windows score differently, and `name` only tells models apart.
+type Table = [(&'static str, u64, Vec<Result<u64, &'static str>>)];
+
 fn scoring_graph(name: &str) -> Vec<u8> {
+    scoring_graph_with(name, |_| {}, &["speaker"])
+}
+
+/// [`scoring_graph`] with its input table changed by `edit` and `outputs` declared in place of
+/// the one `speaker` output; the scores are the first output, and the others repeat them.
+fn scoring_graph_with(name: &str, edit: impl FnOnce(&mut Table), outputs: &[&str]) -> Vec<u8> {
     let (int, float, boolean) = (7, 1, 9);
     let (t, q, m) = (Err("tokens"), Err("quotes"), Err("mentions"));
-    let inputs = [
+    let mut inputs = [
         ("ids", int, vec![Ok(1), t]),
         ("quote", int, vec![Ok(1), q, Ok(2)]),
         ("name", int, vec![Ok(1), Ok(24), Ok(2)]),
@@ -703,6 +749,7 @@ fn scoring_graph(name: &str) -> Vec<u8> {
         ("kn_char", int, vec![Ok(1), Ok(1)]),
         ("ctx", int, vec![Ok(1), Ok(1), Ok(2)]),
     ];
+    edit(&mut inputs);
     assert!(inputs.iter().map(|input| input.0).eq(INPUTS));
     let mut cast = Vec::new();
     bytes_field(1, b"quote", &mut cast);
@@ -716,7 +763,11 @@ fn scoring_graph(name: &str) -> Vec<u8> {
     let mut tile = Vec::new();
     bytes_field(1, b"spans", &mut tile);
     bytes_field(1, b"repeats", &mut tile);
-    bytes_field(2, b"out", &mut tile);
+    bytes_field(
+        2,
+        outputs.first().unwrap_or(&"unused").as_bytes(),
+        &mut tile,
+    );
     bytes_field(4, b"Tile", &mut tile);
     let mut repeats = Vec::new();
     varint_field(1, 3, &mut repeats);
@@ -732,11 +783,13 @@ fn scoring_graph(name: &str) -> Vec<u8> {
     for (input, element, dims) in &inputs {
         bytes_field(11, &value_info(input, *element, dims), &mut graph);
     }
-    bytes_field(
-        12,
-        &value_info("out", float, &[Ok(1), q, Ok(24)]),
-        &mut graph,
-    );
+    for output in outputs {
+        bytes_field(
+            12,
+            &value_info(output, float, &[Ok(1), q, Ok(24)]),
+            &mut graph,
+        );
+    }
     let mut opset = Vec::new();
     varint_field(2, 13, &mut opset);
     let mut model = Vec::new();

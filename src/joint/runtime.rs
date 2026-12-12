@@ -7,7 +7,8 @@ use std::sync::Arc;
 use anyhow::{anyhow, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use tract_onnx::prelude::{
-    Framework, InferenceModelExt, IntoRunnable, TDim, TValue, TVec, Tensor, TypedRunnableModel,
+    DatumType, Framework, InferenceModelExt, IntoRunnable, TDim, TValue, TVec, Tensor,
+    TypedRunnableModel,
 };
 
 use super::scene::{Passage, Scene, LONG_TOKENS};
@@ -20,19 +21,45 @@ pub(crate) const PAD_ID: i64 = 50283;
 pub(crate) const INPUTS: [&str; 12] = [
     "ids", "quote", "name", "mention", "kind", "linked", "cue", "act", "st", "kn", "kn_char", "ctx",
 ];
+/// Index and name of the output the speaker logits are read from.
 const SPEAKER: usize = 0;
+const SPEAKER_NAME: &str = "speaker";
 
-/// The graph's input names are not the ones this runtime feeds.
+/// The graph's inputs or outputs are not the ones this runtime feeds and reads: `code` is the
+/// `speaker_` failure code the model loader reports.
 #[derive(Debug)]
-pub(crate) struct UnexpectedInputs(pub Vec<String>);
+pub(crate) struct UnexpectedGraph {
+    pub code: &'static str,
+    pub detail: String,
+}
 
-impl std::fmt::Display for UnexpectedInputs {
+impl std::fmt::Display for UnexpectedGraph {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "unexpected model inputs {:?}", self.0)
+        write!(formatter, "unexpected model graph: {}", self.detail)
     }
 }
 
-impl std::error::Error for UnexpectedInputs {}
+impl std::error::Error for UnexpectedGraph {}
+
+fn unexpected(code: &'static str, detail: String) -> anyhow::Error {
+    UnexpectedGraph { code, detail }.into()
+}
+
+/// Rank and element type of each input, in [`INPUTS`] order.
+const INPUT_SHAPES: [(usize, DatumType); 12] = [
+    (2, DatumType::I64),
+    (3, DatumType::I64),
+    (3, DatumType::I64),
+    (3, DatumType::I64),
+    (2, DatumType::I64),
+    (2, DatumType::I64),
+    (4, DatumType::Bool),
+    (3, DatumType::I64),
+    (3, DatumType::I64),
+    (3, DatumType::I64),
+    (2, DatumType::I64),
+    (3, DatumType::I64),
+];
 
 /// A speaker one window chose for one quotation.
 #[derive(Debug, Clone, PartialEq)]
@@ -250,7 +277,50 @@ impl MultiHead {
             .map(|outlet| typed.node(outlet.node).name.clone())
             .collect();
         if names != INPUTS {
-            return Err(UnexpectedInputs(names).into());
+            return Err(unexpected(
+                "speaker_model_inputs",
+                format!("inputs {names:?}"),
+            ));
+        }
+        let speaker = typed
+            .output_outlets()
+            .map_err(|e| anyhow!("{e}"))?
+            .get(SPEAKER)
+            .copied()
+            .ok_or_else(|| unexpected("speaker_model_outputs", "the graph has no output".into()))?;
+        let label = typed.outlet_label(speaker);
+        if label != Some(SPEAKER_NAME) {
+            return Err(unexpected(
+                "speaker_model_outputs",
+                format!("output {SPEAKER} is {label:?}, not {SPEAKER_NAME}"),
+            ));
+        }
+        let fact = typed.outlet_fact(speaker).map_err(|e| anyhow!("{e}"))?;
+        let slots = fact.shape.iter().last().and_then(|dim| dim.to_i64().ok());
+        if fact.rank() != 3
+            || fact.datum_type != DatumType::F32
+            || slots.is_some_and(|n| n != MAX_ROSTER as i64)
+        {
+            return Err(unexpected(
+                "speaker_model_outputs",
+                format!(
+                    "output {SPEAKER_NAME} is {:?} of shape {:?}, not f32 [1, quotes, {MAX_ROSTER}]",
+                    fact.datum_type, fact.shape
+                ),
+            ));
+        }
+        for (index, (name, (rank, datum))) in INPUTS.iter().zip(INPUT_SHAPES).enumerate() {
+            let fact = typed.input_fact(index).map_err(|e| anyhow!("{e}"))?;
+            if fact.rank() != rank || fact.datum_type != datum {
+                return Err(unexpected(
+                    "speaker_model_inputs",
+                    format!(
+                        "input {name} is {:?} of rank {}, not {datum:?} of rank {rank}",
+                        fact.datum_type,
+                        fact.rank()
+                    ),
+                ));
+            }
         }
         let tokens = typed.symbols.sym("tokens");
         let fixed = std::collections::HashMap::from([(tokens, TDim::Val(LONG_TOKENS as i64))]);
@@ -295,7 +365,9 @@ impl MultiHead {
             .network
             .run(inputs.into_iter().map(TValue::from).collect::<TVec<_>>())
             .map_err(|e| anyhow!("running the model: {e}"))?;
-        let speaker = outputs[SPEAKER]
+        let speaker = outputs
+            .get(SPEAKER)
+            .ok_or_else(|| anyhow!("the model returned no speaker output"))?
             .to_plain_array_view::<f32>()
             .map_err(|e| anyhow!("{e}"))?;
         ensure!(

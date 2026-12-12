@@ -11,7 +11,7 @@
 use super::manifest::SpeakerManifest;
 use crate::joint::document_windows;
 use crate::joint::runtime::{
-    pick, scorable, select, MultiHead, UnexpectedInputs, WindowChoice, WindowInputs,
+    pick, scorable, select, MultiHead, UnexpectedGraph, WindowChoice, WindowInputs,
 };
 use crate::joint::scene::{canonical_name, hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
 use crate::narrative_model::{read_file, NarrativeModelError, TEXT_LIMIT};
@@ -185,7 +185,8 @@ impl SpeakerModel {
 
     /// Build from artifact bytes the host already holds. The manifest is parsed and both
     /// artifacts are checked against its digests; the graph must take exactly the profile's
-    /// inputs, and its token axis is fixed at 2,000.
+    /// inputs (`speaker_model_inputs`: names, ranks and element types) and give the speaker
+    /// scores as its first output (`speaker_model_outputs`), and its token axis is fixed at 2,000.
     ///
     /// Every failure is `incompatible`.
     pub fn from_bytes(
@@ -198,10 +199,9 @@ impl SpeakerModel {
         let tokenizer = tokenizer_from_bytes(tokenizer, LONG_TOKENS)
             .map_err(|_| Failure::incompatible("speaker_tokenizer_invalid"))?;
         let network = MultiHead::from_bytes(model).map_err(|error| {
-            if error.downcast_ref::<UnexpectedInputs>().is_some() {
-                Failure::incompatible("speaker_model_inputs")
-            } else {
-                Failure::incompatible("speaker_model_load_failed")
+            match error.downcast_ref::<UnexpectedGraph>() {
+                Some(graph) => Failure::incompatible(graph.code),
+                None => Failure::incompatible("speaker_model_load_failed"),
             }
         })?;
         Ok(Self {
