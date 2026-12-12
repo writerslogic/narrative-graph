@@ -98,7 +98,7 @@ pub(super) const fn passive(
 
 use Slot::{Any, Person, Place, Venue};
 
-pub(super) static PHRASE_RULES: &[PhraseRule] = &[
+pub(super) const PHRASE_RULES: &[PhraseRule] = &[
     rule(
         &[
             "married",

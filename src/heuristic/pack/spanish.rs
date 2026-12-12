@@ -417,7 +417,7 @@ const RELATIVE_RULES: &[VerbRule] = &[
 
 use Slot::Person;
 
-static PHRASE_RULES: &[PhraseRule] = &[
+const PHRASE_RULES: &[PhraseRule] = &[
     rule(
         &[
             "casó con",
