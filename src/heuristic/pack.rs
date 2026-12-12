@@ -4,6 +4,18 @@ use super::relations::cooccurrence::base;
 
 mod names;
 mod phrases;
+mod spanish;
+
+pub use spanish::SPANISH;
+
+/// Case-insensitive comparison with a lowercase vocabulary form, covering accented letters.
+pub(super) fn eq_ci(word: &str, form: &str) -> bool {
+    if form.is_ascii() {
+        word.eq_ignore_ascii_case(form)
+    } else {
+        word.to_lowercase() == form
+    }
+}
 
 /// A relation licensed by one or two markers between the mentions.
 pub struct VerbRule {

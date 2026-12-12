@@ -53,3 +53,7 @@ pub use types::{
 
 #[cfg(feature = "node-api")]
 pub mod napi_bindings;
+
+// `wasm` is independent of `model` (decision D15): the model stack is not built for wasm32.
+#[cfg(feature = "wasm")]
+pub mod wasm_bindings;

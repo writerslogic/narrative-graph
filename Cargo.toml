@@ -2,6 +2,7 @@
 name = "narrative-graph"
 version = "0.5.0"
 edition = "2021"
+autobins = false
 rust-version = "1.77"
 license = "Apache-2.0"
 authors = ["WritersLogic, Inc. <david@writerslogic.com>"]
@@ -22,6 +23,7 @@ exclude = [
     ".agents/",
     ".playwright/",
     ".playwright-cli/",
+    "tests/wasm/",
 ]
 
 [package.metadata.docs.rs]
@@ -43,6 +45,8 @@ tract-onnx = { version = "0.23.10", default-features = false, optional = true }
 regex = { version = "1", optional = true }
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
 sha2 = { version = "0.11", optional = true }
+# Pinned: the wasm-bindgen CLI must match this version exactly (see the wasm CI job).
+wasm-bindgen = { version = "=0.2.126", optional = true }
 
 [build-dependencies]
 napi-build = { version = "2.2", optional = true }
@@ -55,6 +59,7 @@ serde = ["dep:serde"]
 json = ["serde", "dep:serde_json"]
 bindings = ["serde", "dep:ts-rs"]
 node-api = ["dep:napi", "dep:napi-derive", "dep:napi-build", "bindings", "json"]
+wasm = ["json", "dep:wasm-bindgen"]
 cli = ["dep:clap", "dep:anyhow", "json"]
 model = [
     "json",

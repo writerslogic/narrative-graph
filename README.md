@@ -149,7 +149,7 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | Item | What it does |
 |------|-------------|
 | `extract_candidate_triples(text, &Options)` | Run the heuristic pipeline over a passage |
-| `Options { aliases, min_confidence, rejections, ontology, language }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, and the text's language (`Language::English` by default, or `Language::Chinese`) |
+| `Options { aliases, min_confidence, rejections, ontology, language }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, and the text's language (`Language::English` by default, `Language::Chinese`, or `Language::Spanish`) |
 | `TripleCandidate { subject, relation, object, confidence, span, rule }` | One candidate fact; `span` is a byte range into the input, `rule` names the pattern that produced it |
 | `extract_aggregates(text, &Options)` | Same pipeline, collapsed per fact instead of per sentence: one entry per triple, ordered by where the document first states it |
 | `AggregateTriple { subject, relation, object, polarity, confidence, spans, rules }` | One fact with every span that stated it; `confidence` is the best of them, and repetition does not raise it |
@@ -167,7 +167,11 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 ```bash
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
 narrative-graph extract 紅樓夢.txt --language chinese
+narrative-graph extract chapter.txt --format dot | dot -Tsvg > graph.svg
+narrative-graph extract chapter.txt --format graphml > graph.graphml
 ```
+
+`--format dot` and `--format graphml` render the aggregated facts as a directed graph: nodes are entity names, each edge is labelled with its relation and weighted by the number of supporting spans, and denied facts are dashed in DOT or carry `denied=true` in GraphML. They cannot be combined with `--model`.
 
 The CLI takes no alias map, so on Chinese text it finds only names written with a title (王夫人, 邢氏); bare given names such as 黛玉 need `aliases` through the library.
 
@@ -205,7 +209,7 @@ The speaker model is a second, separate export. It reads the raw text itself and
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.
 
-`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, and `language` (`'english'` or `'chinese'`). The package exports TypeScript definitions through `index.d.ts`.
+`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, and `language` (`'english'`, `'chinese'` or `'spanish'`). The package exports TypeScript definitions through `index.d.ts`.
 
 </details>
 

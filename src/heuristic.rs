@@ -351,7 +351,18 @@ fn collect_candidates(
             .map(|r| (r, 0));
         return Ok(emit(found, opts, min_confidence));
     }
-    let pack = reader_pack(evidence.as_ref().is_some_and(|e| e.trained_speech));
+    let pack = match opts.language {
+        Language::Spanish => &pack::SPANISH,
+        _ => reader_pack(evidence.as_ref().is_some_and(|e| e.trained_speech)),
+    };
+    // The contextual resolver is English-only; Spanish uses the original proposals.
+    let mut evidence = evidence;
+    if let Some(e) = evidence
+        .as_mut()
+        .filter(|_| opts.language == Language::Spanish)
+    {
+        e.resolution = Resolution::Legacy;
+    }
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);

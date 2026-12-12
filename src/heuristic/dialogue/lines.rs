@@ -162,7 +162,11 @@ pub(super) fn observe(
                 .rsplit(|c: char| !c.is_alphabetic())
                 .filter(|word| !word.is_empty())
                 .take(4)
-                .any(|w| pack.speech_verbs.iter().any(|v| w.eq_ignore_ascii_case(v)));
+                .any(|w| {
+                    pack.speech_verbs
+                        .iter()
+                        .any(|v| crate::heuristic::pack::eq_ci(w, v))
+                });
         if !(continuous
             || extends
             || start == 0
