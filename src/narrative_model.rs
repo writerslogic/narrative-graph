@@ -488,7 +488,6 @@ pub fn analyze_with(
             quote_results[global].speaker_source = SpeakerSource::Model;
         }
     }
-    // Identical proper-name surfaces name one character across windows.
     let mut first_by_surface: HashMap<&str, usize> = HashMap::new();
     for (index, mention) in mentions.iter().enumerate() {
         if mention.kind == NarrativeMentionKind::Proper {

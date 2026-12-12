@@ -21,7 +21,7 @@
 //! are dropped before anything is matched. Traditional and simplified forms
 //! are both listed wherever they differ.
 
-use super::cooccurrence::base;
+use super::relations::cooccurrence::base;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use super::DocumentEvidence;
 use crate::types::{
@@ -178,7 +178,9 @@ const SURNAME_COMPOUNDS: &[&str] = &[
 ];
 
 /// Sentence particles that may follow a complete copular kin term.
-const KIN_TAILS: &[&str] = &["了", "啊", "呀", "呢", "吧", "罢", "罷"];
+const KIN_TAILS: &[&str] = &[
+    "了", "啊", "呀", "呢", "吧", "罢", "罷", "哦", "噢", "嘛", "哇",
+];
 
 const APPOSITIVE_FILLERS: &[&str] = &["", "名叫", "叫做", "名", "叫"];
 
@@ -407,7 +409,6 @@ impl<'m, 'a> Near<'m, 'a> {
         &self.all[from..to.max(from)]
     }
 
-    /// Mentions beginning exactly at `at`, in order.
     fn starting_at(&self, at: usize) -> impl Iterator<Item = &'m Mention> + 'a {
         let from = if self.ordered {
             self.all.partition_point(|m| m.start < at)

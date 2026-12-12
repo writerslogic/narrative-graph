@@ -134,10 +134,21 @@ fn surface(text: &str, [start, end]: [usize; 2]) -> Option<String> {
     if text.len() > MAX_COMPONENT {
         return None;
     }
-    let words = text
-        .trim_matches(|c: char| !c.is_alphanumeric())
-        .split_whitespace();
-    let cleaned = words.collect::<Vec<_>>().join(" ").to_lowercase();
+    let trimmed = text.trim_matches(|c: char| !c.is_alphanumeric());
+    let mut joined = String::with_capacity(trimmed.len());
+    for word in trimmed.split_whitespace() {
+        if !joined.is_empty() {
+            joined.push(' ');
+        }
+        joined.push_str(word);
+    }
+    // str::to_lowercase handles context-dependent mappings such as final sigma.
+    let cleaned = if joined.is_ascii() {
+        joined.make_ascii_lowercase();
+        joined
+    } else {
+        joined.to_lowercase()
+    };
     (!cleaned.is_empty() && !cleaned.chars().any(char::is_control)).then_some(cleaned)
 }
 
@@ -149,8 +160,8 @@ fn participants(
     let mut values = Vec::new();
     for argument in arguments.iter().filter(|a| roles.contains(&a.role)) {
         let value = if let Some(id) = &argument.entity {
-            if id.trim().is_empty() || id.len() > MAX_COMPONENT || id.chars().any(char::is_control)
-            {
+            let id = id.trim();
+            if id.is_empty() || id.len() > MAX_COMPONENT || id.chars().any(char::is_control) {
                 return None;
             }
             format!("@{id}")
@@ -272,7 +283,7 @@ fn restore_base(base: &str, past: bool) -> String {
     // after a consonant in -ide/-ude verbs (decid, includ).
     let e_ending = last == b'v'
         || last == b'c'
-        || (last == b'z' && tail[1] != b'z')
+        || (last == b'z' && !b"tz".contains(&tail[1]))
         || base.ends_with("dg")
         || (!vowel(tail[0]) && (base.ends_with("id") || base.ends_with("ud")));
     if single_vowel_cvc || e_ending {
@@ -283,7 +294,26 @@ fn restore_base(base: &str, past: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::verb_key;
+    use super::{surface, verb_key};
+
+    #[test]
+    fn surface_matches_whole_string_lowercasing() {
+        for text in [
+            "  The Old  MILL, ",
+            "ΟΔΟΣ ΚΑΙ ΘΑΛΑΣΣΑ",
+            "Straße\tİstanbul",
+            "--",
+            "a\u{0007}b",
+        ] {
+            let words = text
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .split_whitespace();
+            let expected = words.collect::<Vec<_>>().join(" ").to_lowercase();
+            let expected = (!expected.is_empty() && !expected.chars().any(char::is_control))
+                .then_some(expected);
+            assert_eq!(surface(text, [0, text.len()]), expected, "{text:?}");
+        }
+    }
 
     #[test]
     fn tense_forms_share_one_key() {
@@ -305,6 +335,9 @@ mod tests {
             &["be", "was", "were", "been", "is", "being"],
             &["pass", "passes", "passed", "passing"],
             &["seal", "sealed", "seals", "sealing"],
+            &["dance", "danced", "dances", "dancing"],
+            &["analyze", "analyzed", "analyzes", "analyzing"],
+            &["waltz", "waltzed", "waltzing"],
         ];
         for row in rows {
             let key = verb_key(row[0]);

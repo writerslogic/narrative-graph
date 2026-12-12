@@ -2,7 +2,9 @@
 
 mod input;
 
-use super::{aggregate, collect_candidates, dedup_candidates, normalize_relation, pack::ENGLISH};
+use super::{
+    collect_candidates, dedup_candidates, normalize_relation, pack::ENGLISH, relations::aggregate,
+};
 use super::{segment, Context, Emitted};
 use crate::{
     AggregateTriple, Language, NarrativeGraphError, Options, Polarity, RelationshipState,
@@ -330,6 +332,7 @@ fn open_artifact(path: &Path, limit: u64) -> Result<impl Read> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::onnx_test::{bytes_field, value_info, varint_field};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -539,62 +542,38 @@ mod tests {
         }
     }
 
-    fn varint(mut value: u64, out: &mut Vec<u8>) {
-        while value >= 0x80 {
-            out.push(value as u8 | 0x80);
-            value >>= 7;
-        }
-        out.push(value as u8);
-    }
-
-    fn field(tag: u64, value: &[u8], out: &mut Vec<u8>) {
-        varint(tag << 3 | 2, out);
-        varint(value.len() as u64, out);
-        out.extend_from_slice(value);
-    }
-
-    fn number(tag: u64, value: u64, out: &mut Vec<u8>) {
-        varint(tag << 3, out);
-        varint(value, out);
-    }
-
-    fn value_info(name: &str, element: u64, dims: &[usize]) -> Vec<u8> {
-        let mut shape = Vec::new();
-        for &dim in dims {
-            let (mut one, mut wrapped) = (Vec::new(), Vec::new());
-            number(1, dim as u64, &mut one);
-            field(1, &one, &mut wrapped);
-            shape.extend(wrapped);
-        }
-        let (mut tensor, mut kind, mut info) = (Vec::new(), Vec::new(), Vec::new());
-        number(1, element, &mut tensor);
-        field(2, &shape, &mut tensor);
-        field(1, &tensor, &mut kind);
-        field(1, name.as_bytes(), &mut info);
-        field(2, &kind, &mut info);
-        info
+    fn fixed(dims: &[usize]) -> Vec<Result<u64, &'static str>> {
+        dims.iter().map(|&dim| Ok(dim as u64)).collect()
     }
 
     /// An ONNX graph with four int64 inputs of the given shapes that passes the first through
     /// as an output of the given element type and shape.
     fn graph(inputs: [&[usize]; 4], output: (u64, &[usize])) -> Vec<u8> {
         let mut node = Vec::new();
-        field(1, b"i0", &mut node);
-        field(2, b"out", &mut node);
-        field(4, b"Identity", &mut node);
+        bytes_field(1, b"i0", &mut node);
+        bytes_field(2, b"out", &mut node);
+        bytes_field(4, b"Identity", &mut node);
         let mut graph = Vec::new();
-        field(1, &node, &mut graph);
-        field(2, b"student", &mut graph);
+        bytes_field(1, &node, &mut graph);
+        bytes_field(2, b"student", &mut graph);
         for (index, dims) in inputs.into_iter().enumerate() {
-            field(11, &value_info(&format!("i{index}"), 7, dims), &mut graph);
+            bytes_field(
+                11,
+                &value_info(&format!("i{index}"), 7, &fixed(dims)),
+                &mut graph,
+            );
         }
-        field(12, &value_info("out", output.0, output.1), &mut graph);
+        bytes_field(
+            12,
+            &value_info("out", output.0, &fixed(output.1)),
+            &mut graph,
+        );
         let mut opset = Vec::new();
-        number(2, 13, &mut opset);
+        varint_field(2, 13, &mut opset);
         let mut model = Vec::new();
-        number(1, 8, &mut model);
-        field(7, &graph, &mut model);
-        field(8, &opset, &mut model);
+        varint_field(1, 8, &mut model);
+        bytes_field(7, &graph, &mut model);
+        bytes_field(8, &opset, &mut model);
         model
     }
 
@@ -612,14 +591,11 @@ mod tests {
         let (names, wrong) = ([BATCH, MAX_NAMES], [BATCH, MAX_TOKENS - 1]);
         type Case<'a> = ([&'a [usize]; 4], (u64, &'a [usize]));
         let cases: [Case; 4] = [
-            // Input 0 is one token short.
             ([&wrong, right[1], right[2], right[3]], (7, &wrong)),
-            // Input 2 has the wrong number of names.
             (
                 [right[0], right[1], &[BATCH, MAX_NAMES + 1], right[3]],
                 (7, &tokens),
             ),
-            // The inputs are right but the graph does not give float scores.
             (right, (7, &tokens)),
             (right, (1, &names)),
         ];

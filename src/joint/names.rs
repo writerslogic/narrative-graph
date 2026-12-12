@@ -6,22 +6,49 @@
 
 use std::collections::BTreeMap;
 
-use crate::{CharacterProfile, DocumentAnalysis};
+use crate::{CharacterMention, CharacterProfile, DocumentAnalysis};
 
 use super::scene::{includes, PRONOUNS};
 
 /// Closed-class words, imperatives and salutations that open a sentence or address a name and
-/// are read as part of it. `will` and `may` are omitted: they are also given names, and a
-/// stripped given name leaves a bare surname that can merge with another character.
-const LEADING: &str = "dear dearest a an the and but or nor so yet if as than that then when whenever while where whereas because although though unless until since after before once for of to by at in on with from into upon about over under between through during without within against among tell send ask bring give take let call said says asked oh ah yes no not do does did is are was were be been have has had might can could shall should would must please";
+/// are read as part of it.
+const LEADING: &str = "dear dearest a an the and but or nor so yet if as than that then when whenever while where whereas because although though unless until since after before once for of to by at in on with from into upon about over under between through during without within against among tell send ask bring give take let call said says asked oh ah yes no not do does did is are was were be been have has had may might can could shall should will would must please";
+
+/// Leading words that are also given names ("Will Garrow", "May Dunmore").
+const GIVEN: &str = "will may";
 
 fn token_is_name_debris(token: &str) -> bool {
     includes(LEADING, token) || includes(PRONOUNS, token)
 }
 
+/// Whether the text writes the `will` or `may` that opens `id` as a given name: capitalised
+/// after a word or comma, where an auxiliary would be lowercase. At the start of a sentence
+/// or quotation the two look alike ("Will Anne come?"), so that position proves nothing.
+fn opens_with_given_name(text: &str, mentions: &[CharacterMention], id: &str) -> bool {
+    let Some(given) = id
+        .split('_')
+        .take_while(|token| includes(LEADING, token))
+        .find(|token| includes(GIVEN, token))
+    else {
+        return false;
+    };
+    mentions.iter().any(|mention| {
+        let [start, end] = mention.span;
+        mention.id == id
+            && text
+                .get(start..end)
+                .and_then(|surface| surface.split_whitespace().next())
+                .is_some_and(|word| word.eq_ignore_ascii_case(given))
+            && text[..start]
+                .strip_suffix(' ')
+                .and_then(|before| before.chars().next_back())
+                .is_some_and(|c| c.is_alphanumeric() || c == ',')
+    })
+}
+
 /// The id with leading function words and clause-break punctuation removed, or the id itself
-/// when nothing would remain of a name.
-fn clean(id: &str) -> String {
+/// when nothing would remain of a name. `given` keeps a leading `will` or `may`.
+fn clean(id: &str, given: bool) -> String {
     let mut tokens = Vec::new();
     for token in id.split('_') {
         let stripped = token.trim_end_matches(|c: char| !c.is_alphanumeric());
@@ -35,7 +62,7 @@ fn clean(id: &str) -> String {
     }
     let lead = tokens
         .iter()
-        .take_while(|token| includes(LEADING, token))
+        .take_while(|token| includes(LEADING, token) && !(given && includes(GIVEN, token)))
         .count();
     let rest = &tokens[lead..];
     if rest.is_empty() || rest.iter().all(|token| token_is_name_debris(token)) {
@@ -51,12 +78,13 @@ fn clean(id: &str) -> String {
 
 /// Renames characters whose ids carry debris, merging into an existing character that already
 /// has the cleaned id, and applies the renaming to mentions, lines and family links.
-pub(super) fn clean_ids(document: &mut DocumentAnalysis) {
+pub(super) fn clean_ids(text: &str, document: &mut DocumentAnalysis) {
     let renames: BTreeMap<String, String> = document
         .characters
         .iter()
         .filter_map(|profile| {
-            let cleaned = clean(&profile.id);
+            let given = opens_with_given_name(text, &document.mentions, &profile.id);
+            let cleaned = clean(&profile.id, given);
             (cleaned != profile.id).then(|| (profile.id.clone(), cleaned))
         })
         .collect();
@@ -107,7 +135,8 @@ pub(super) fn clean_ids(document: &mut DocumentAnalysis) {
 
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::{clean, opens_with_given_name};
+    use crate::{CharacterMention, MentionKind};
 
     #[test]
     fn debris_is_removed_and_names_are_kept() {
@@ -125,14 +154,55 @@ mod tests {
             ("jean-paul", "jean-paul"),
             ("may_i", "may_i"),
             ("if_i", "if_i"),
-            ("will_garrow", "will_garrow"),
-            ("may_dunmore", "may_dunmore"),
+            ("will_garrow", "garrow"),
+            ("may_dunmore", "dunmore"),
             ("will_i", "will_i"),
             ("would_garrow", "garrow"),
             ("the", "the"),
             ("mr_x", "mr_x"),
         ] {
-            assert_eq!(clean(id), expected, "{id}");
+            assert_eq!(clean(id, false), expected, "{id}");
+        }
+        for (id, expected) in [
+            ("will_garrow", "will_garrow"),
+            ("dear_may_dunmore", "may_dunmore"),
+            ("if_anne", "anne"),
+        ] {
+            assert_eq!(clean(id, true), expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_leading_will_is_a_name_only_where_an_auxiliary_would_be_lowercase() {
+        for (text, name, expected) in [
+            ("Will Garrow come home?", "Will Garrow", false),
+            ("He sat. Will Garrow come home?", "Will Garrow", false),
+            (
+                "She asked, \"Will Garrow come home?\"",
+                "Will Garrow",
+                false,
+            ),
+            ("At noon Will Garrow came home.", "Will Garrow", true),
+            ("At noon, May Dunmore came home.", "May Dunmore", true),
+            ("At noon Garrow came home.", "Garrow", false),
+        ] {
+            let start = text.find(name).unwrap();
+            let mention = |id: &str| CharacterMention {
+                id: id.into(),
+                kind: MentionKind::Name,
+                span: [start, start + name.len()],
+            };
+            let id = if name.starts_with("May") {
+                "may_dunmore"
+            } else {
+                "will_garrow"
+            };
+            assert_eq!(
+                opens_with_given_name(text, &[mention(id)], id),
+                expected,
+                "{text}"
+            );
+            assert!(!opens_with_given_name(text, &[mention("other")], id));
         }
     }
 }

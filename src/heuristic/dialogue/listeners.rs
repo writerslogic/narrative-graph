@@ -8,7 +8,6 @@ const MAX_GAP: usize = 400;
 /// More narration sentences than this between two lines is a change of scene.
 const MAX_NARRATION_SENTENCES: usize = 1;
 
-/// True when only a short stretch of narration separates the end of one line from the start of the next.
 fn same_exchange(text: &str, before: &DialogueLine, after: &DialogueLine) -> bool {
     let (from, to) = (before.span[1], after.span[0]);
     from <= to
@@ -23,7 +22,7 @@ fn same_exchange(text: &str, before: &DialogueLine, after: &DialogueLine) -> boo
 /// A run is a stretch of lines separated only by brief narration. When every known speaker in the
 /// run always falls on one parity and the two parties differ, the other lines belong to the other party.
 /// With a single known speaker, the other party is the latest name mentioned before the run.
-pub(super) fn fill_speakers_from_alternation(text: &str, document: &mut DocumentAnalysis) {
+pub(crate) fn fill_speakers_from_alternation(text: &str, document: &mut DocumentAnalysis) {
     let mut lines = std::mem::take(&mut document.dialogue.lines);
     let mut start = 0;
     while start < lines.len() {
@@ -80,7 +79,7 @@ fn fill_run(document: &DocumentAnalysis, run: &mut [DialogueLine]) {
     }
 }
 
-pub(super) fn fill_from_turns(text: &str, document: &mut DocumentAnalysis) {
+pub(crate) fn fill_from_turns(text: &str, document: &mut DocumentAnalysis) {
     let mut lines = std::mem::take(&mut document.dialogue.lines);
     for i in 1..lines.len() {
         if lines[i].listener.is_some() {

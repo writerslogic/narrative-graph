@@ -1,6 +1,6 @@
 use super::{description_mention, person_descriptions, words, Document, ReportedSpeaker};
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::{dialogue, identities, pack::LanguagePack};
+use crate::heuristic::{dialogue, entities::identities, pack::LanguagePack};
 use crate::{CharacterProfile, Options};
 use std::collections::{BTreeMap, BTreeSet};
 

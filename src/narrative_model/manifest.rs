@@ -120,7 +120,6 @@ impl NarrativeManifest {
         self.window_tokens.unwrap_or(DEFAULT_WINDOW_TOKENS)
     }
 
-    /// Check both artifacts against the pinned digests.
     pub(super) fn verify(&self, model: &[u8], tokenizer: &[u8]) -> Result<(), NarrativeModelError> {
         self.validate()?;
         if model.is_empty()

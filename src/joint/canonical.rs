@@ -1,3 +1,4 @@
+use crate::text::unique;
 use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
@@ -46,10 +47,6 @@ fn role_only(profile: &CharacterProfile, role: &str) -> bool {
             .aliases
             .iter()
             .all(|alias| bare_role(alias) == Some(role))
-}
-
-fn unique<T: Ord>(items: BTreeSet<T>) -> Option<T> {
-    (items.len() == 1).then(|| items.into_iter().next().unwrap())
 }
 
 fn name_surface(surface: &str) -> bool {
@@ -223,7 +220,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
             })
             .map(|m| (m.id.clone(), m.span))
             .collect();
-        let stated = unique(declarations.into_iter().collect());
+        let stated = unique(declarations.into_iter().collect::<BTreeSet<_>>());
         let existing = unique(
             passage
                 .mentions()
@@ -233,7 +230,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
                         && first.binary_search(&m.span).is_ok()
                 })
                 .map(|m| m.id.clone())
-                .collect(),
+                .collect::<BTreeSet<_>>(),
         );
         let named = names.values().flatten().collect::<BTreeSet<_>>();
         let mut votes = BTreeMap::new();
@@ -252,7 +249,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
                     .iter()
                     .filter_map(|span| by_span.get(span))
                     .flatten()
-                    .collect(),
+                    .collect::<BTreeSet<_>>(),
             ) {
                 *votes.entry(id).or_default() += 1;
             }

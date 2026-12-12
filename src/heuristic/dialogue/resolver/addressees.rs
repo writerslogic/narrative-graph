@@ -1,6 +1,6 @@
 use super::speech::{quote_content, within_nested_quote};
 use super::{Occurrence, Options, People, ENGLISH};
-use crate::heuristic::{dialogue, identities, quotes::is_quote_mark};
+use crate::heuristic::{dialogue, dialogue::quotes::is_quote_mark, entities::identities};
 use crate::DialogueLine;
 use std::collections::BTreeMap;
 

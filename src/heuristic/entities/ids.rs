@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Renames each `rename` key to its head and removes every `purge` id, including the character
 /// entries of both. Records that cannot stand without a purged id are dropped; optional
 /// references to it are cleared.
-pub(super) fn rewrite_ids(
+pub(crate) fn rewrite_ids(
     document: &mut DocumentAnalysis,
     rename: &BTreeMap<String, String>,
     purge: &BTreeSet<String>,
@@ -49,6 +49,9 @@ pub(super) fn rewrite_ids(
     for event in &mut document.events {
         renamed(&mut event.actor);
         clear(&mut event.target);
+        if let Some(location) = &mut event.location {
+            renamed(location);
+        }
     }
     document.events.retain(|e| !gone(&e.actor));
     for proposition in &mut document.propositions {
@@ -61,6 +64,7 @@ pub(super) fn rewrite_ids(
     for fact in &mut document.knowledge {
         renamed(&mut fact.actor);
         clear(&mut fact.recipient);
+        clear(&mut fact.topic);
     }
     document.knowledge.retain(|f| !gone(&f.actor));
     for lock in &mut document.locks {
@@ -121,7 +125,7 @@ fn rewrite_analysis(
     analysis
         .candidates
         .retain(|c| !purge.contains(&c.subject) && !purge.contains(&c.object));
-    super::dedup_candidates(&mut analysis.candidates);
+    crate::heuristic::dedup_candidates(&mut analysis.candidates);
 
     let mut merged: BTreeMap<_, AggregateTriple> = BTreeMap::new();
     for mut a in std::mem::take(&mut analysis.aggregates) {
@@ -204,7 +208,7 @@ mod tests {
     use super::rewrite_ids;
     use crate::types::{
         AggregateTriple, Conflict, ConflictKind, DialogueLine, EventCandidate, EventKind,
-        FactOccurrence, Polarity, RelationshipState, TripleCandidate,
+        FactOccurrence, KnowledgeFact, KnowledgeKind, Polarity, RelationshipState, TripleCandidate,
     };
     use crate::{analyze_document, DocumentAnalysis, Options};
     use std::collections::{BTreeMap, BTreeSet};
@@ -255,13 +259,31 @@ mod tests {
             ends_state: false,
             calibrated_confidence: None,
         }];
-        doc.events = vec![EventCandidate {
-            actor: "hush".into(),
-            kind: EventKind::Journey,
-            target: Some("mr_voss".into()),
-            location: None,
+        doc.events = vec![
+            EventCandidate {
+                actor: "hush".into(),
+                kind: EventKind::Journey,
+                target: Some("mr_voss".into()),
+                location: None,
+                span: [0, 4],
+                trigger: [0, 4],
+            },
+            EventCandidate {
+                actor: "nora".into(),
+                kind: EventKind::Journey,
+                target: None,
+                location: Some("mr_voss".into()),
+                span: [5, 9],
+                trigger: [5, 9],
+            },
+        ];
+        doc.knowledge = vec![KnowledgeFact {
+            kind: KnowledgeKind::Told,
+            actor: "nora".into(),
+            recipient: Some("mr_voss".into()),
+            topic: Some("hush".into()),
             span: [0, 4],
-            trigger: [0, 4],
+            content: [0, 4],
         }];
         doc.dialogue = crate::types::Dialogue::from_lines(vec![DialogueLine {
             speaker: Some("hush".into()),
@@ -290,5 +312,9 @@ mod tests {
         assert_eq!(doc.dialogue.lines[0].speaker, None);
         assert_eq!(doc.dialogue.lines[0].tag_span, None);
         assert_eq!(doc.dialogue.lines[0].listener.as_deref(), Some("voss"));
+        assert_eq!(doc.events.len(), 1);
+        assert_eq!(doc.events[0].location.as_deref(), Some("voss"));
+        assert_eq!(doc.knowledge[0].recipient.as_deref(), Some("voss"));
+        assert_eq!(doc.knowledge[0].topic, None);
     }
 }

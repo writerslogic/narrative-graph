@@ -53,7 +53,7 @@ pub fn rule_calibration(rule: &str) -> Option<RuleCalibration> {
         CalibrationGroup::DialogueVocative => (10, 10),
         CalibrationGroup::Nominal => (7, 10),
         CalibrationGroup::Phrase => (15, 22),
-        _ => return None,
+        CalibrationGroup::Verb => return None,
     };
     Some(RuleCalibration {
         correct,

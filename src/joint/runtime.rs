@@ -17,11 +17,9 @@ use super::scene::{Passage, Scene, LONG_TOKENS};
 pub(crate) const MAX_ROSTER: usize = 24;
 /// Token id the windows are padded with up to the graph's fixed length.
 pub(crate) const PAD_ID: i64 = 50283;
-/// Graph inputs, in order.
 pub(crate) const INPUTS: [&str; 12] = [
     "ids", "quote", "name", "mention", "kind", "linked", "cue", "act", "st", "kn", "kn_char", "ctx",
 ];
-/// Index and name of the output the speaker logits are read from.
 const SPEAKER: usize = 0;
 const SPEAKER_NAME: &str = "speaker";
 
@@ -61,7 +59,6 @@ const INPUT_SHAPES: [(usize, DatumType); 12] = [
     (3, DatumType::I64),
 ];
 
-/// A speaker one window chose for one quotation.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WindowChoice {
     /// Index of the quotation's line in the passage.
@@ -70,7 +67,6 @@ pub(crate) struct WindowChoice {
     pub probability: f32,
 }
 
-/// A quotation's chosen speaker.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SpeakerChoice {
     pub speaker: String,
@@ -150,7 +146,6 @@ pub(crate) fn choose(scene: &Scene, logits: &[Vec<f32>]) -> Vec<WindowChoice> {
         .collect()
 }
 
-/// Whether a window has anything to score: a quotation and a roster to attribute it to.
 pub(crate) fn scorable(scene: &Scene) -> bool {
     !scene.quotes.is_empty() && !scene.roster.is_empty()
 }

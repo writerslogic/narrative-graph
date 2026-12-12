@@ -35,29 +35,7 @@ fn name_end(line: &str) -> Option<usize> {
 const HEADING_WORDS: [&str; 10] = [
     "CHAPTER", "PART", "BOOK", "VOLUME", "SECTION", "ACT", "SCENE", "EPISODE", "CANTO", "STAGE",
 ];
-const NUMBER_WORDS: [&str; 21] = [
-    "ONE",
-    "TWO",
-    "THREE",
-    "FOUR",
-    "FIVE",
-    "SIX",
-    "SEVEN",
-    "EIGHT",
-    "NINE",
-    "TEN",
-    "ELEVEN",
-    "TWELVE",
-    "THIRTEEN",
-    "FOURTEEN",
-    "FIFTEEN",
-    "SIXTEEN",
-    "SEVENTEEN",
-    "EIGHTEEN",
-    "NINETEEN",
-    "TWENTY",
-    "FIRST",
-];
+const NUMBER_WORDS: &str = "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE THIRTEEN FOURTEEN FIFTEEN SIXTEEN SEVENTEEN EIGHTEEN NINETEEN TWENTY THIRTY FORTY FIFTY SIXTY SEVENTY EIGHTY NINETY FIRST";
 
 /// `CHAPTER 1`, `PART TWO`, `ACT IV`: a section heading, not a speaker.
 fn is_heading(name: &str) -> bool {
@@ -69,7 +47,9 @@ fn is_heading(name: &str) -> bool {
     HEADING_WORDS.contains(&first)
         && (number.chars().next().is_some_and(|c| c.is_ascii_digit())
             || (!number.is_empty() && number.chars().all(|c| "IVXLCDM".contains(c)))
-            || NUMBER_WORDS.contains(&number))
+            || number
+                .split('-')
+                .all(|part| NUMBER_WORDS.split(' ').any(|word| word == part)))
 }
 
 fn id(name: &str) -> String {
@@ -95,7 +75,6 @@ fn turns(text: &str) -> Vec<Turn> {
         let Some(colon) = body[end..].find(':').map(|i| end + i) else {
             continue;
         };
-        // A direction before the colon must be a single bracketed group.
         let direction = body[end..colon].trim();
         if !direction.is_empty()
             && (!direction.starts_with(['[', '(']) || !direction.ends_with([']', ')']))
@@ -151,7 +130,7 @@ impl<'a> TurnSpans<'a> {
 }
 
 /// Replace whatever the reader found inside script turns with one line per turn.
-pub(super) fn apply(text: &str, document: &mut DocumentAnalysis) {
+pub(crate) fn apply(text: &str, document: &mut DocumentAnalysis) {
     let turns = turns(text);
     if turns.is_empty() {
         return;
@@ -221,11 +200,9 @@ mod tests {
 
     #[test]
     fn section_headings_are_not_a_script() {
-        let headings = "CHAPTER 1: THE ARRIVAL\nProse.\nCHAPTER 2: THE STORM\nMore.\nPART ONE: DUSK\nACT IV: LATE\n";
+        let headings = "CHAPTER 1: THE ARRIVAL\nProse.\nCHAPTER 2: THE STORM\nMore.\nPART ONE: DUSK\nCHAPTER TWENTY-ONE: ASH\nCHAPTER THIRTY: SALT\nACT IV: LATE\n";
         assert!(turns(headings).is_empty());
-        // Distinct one-off labels with no repeated speaker are not a script either.
         assert!(turns("NOTE: a.\nWARNING: b.\nSTORM: c.\n").is_empty());
-        // Headings between real turns are skipped without discarding the script.
         let mixed = "MIRA: Hello.\nCHAPTER 2: THE STORM\nBO: Hi.\nMIRA: Again.\n";
         assert_eq!(turns(mixed).len(), 3);
     }
@@ -349,7 +326,6 @@ mod timing {
     #[ignore]
     fn apply_on_a_long_script_with_one_speaker_runs() {
         for turns in [10_000usize, 20_000, 40_000] {
-            // One long run of ALPHA after a short alternation, a mention and a line per turn.
             let mut text = String::new();
             for i in 0..turns {
                 let name = if i < 100 && i % 2 == 1 {

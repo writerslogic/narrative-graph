@@ -1474,11 +1474,9 @@ fn person_evidence_overrides_the_name_list_class() {
             .collect::<Vec<_>>()
     };
     let married = |a: &str, b: &str| (a.to_string(), "spouse_of".to_string(), b.to_string());
-    // Listed place name used as a person once pronouns say so.
     let listed =
         claims("Orlando sang, and he smiled. Orlando ran, and he laughed. Orlando married Dev.");
     assert!(listed.contains(&married("orlando", "dev")), "{listed:?}");
-    // Without person evidence the list and head classes still hold.
     assert!(claims("Nora married Orlando.").is_empty());
 }
 
@@ -1500,6 +1498,6 @@ fn person_evidence_overrides_head_and_lead_classes() {
         found.contains(&("anne_hall".into(), "spouse_of".into(), "tom_park".into())),
         "{found:?}"
     );
-    // Without person evidence the head class still holds.
     assert!(claims("Nora married Hyde Park.").is_empty());
+    assert!(claims("Tom Park sang, and he smiled. Nora married Tom Park.").is_empty());
 }

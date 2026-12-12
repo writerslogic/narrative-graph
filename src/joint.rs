@@ -51,7 +51,7 @@ pub(crate) fn document_windows<'a>(
     anchors: &'a mut Vec<Option<String>>,
     tokenizer: &Tokenizer,
 ) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
-    names::clean_ids(document);
+    names::clean_ids(source.text, document);
     let mut passage = scene::Passage::new(source, document)?;
     passage.recover_quotations();
     let mut lines = std::mem::take(&mut passage.lines);
@@ -284,7 +284,11 @@ mod end_to_end {
             let source = super::scene::Source::new(&text);
             let mut anchors = Vec::new();
             let (passage, scenes) = if std::env::var("JOINT_FROM_TEXT").is_ok_and(|v| v == "1") {
-                document = crate::analyze_document(&text, &crate::Options::default()).unwrap();
+                document = crate::heuristic::analyze_document_as_trained(
+                    &text,
+                    &crate::Options::default(),
+                )
+                .unwrap();
                 super::document_windows(&source, &mut document, &mut anchors, &tokenizer)
             } else {
                 super::training_windows(&source, &mut document, &mut anchors, &tokenizer, None)
@@ -351,7 +355,9 @@ mod end_to_end {
         for path in inputs {
             let (text, recorded) = parity_input(&path);
             let source = super::scene::Source::new(&text);
-            let fresh = crate::analyze_document(&text, &crate::Options::default()).unwrap();
+            let fresh =
+                crate::heuristic::analyze_document_as_trained(&text, &crate::Options::default())
+                    .unwrap();
             let mut stages = serde_json::Map::new();
             for (name, mut document) in [("rev14", recorded), ("main", fresh)] {
                 let raw = serde_json::json!({

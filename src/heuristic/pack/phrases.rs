@@ -1,4 +1,4 @@
-use super::super::cooccurrence::base;
+use super::super::relations::cooccurrence::base;
 use super::{PhraseRule, Slot};
 
 // Keep negators as fillers so the stance stage can still record a denial.

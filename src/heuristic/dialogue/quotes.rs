@@ -4,7 +4,8 @@ pub struct QuoteMap {
     ranges: Vec<(usize, usize)>,
     pub open_at_end: bool,
     /// The quote still open at the end began with a curly single mark.
-    pub single_at_end: bool,
+    /// The mark that opened the quote left open at the end.
+    pub opener_at_end: Option<char>,
 }
 
 const OPENERS: [char; 5] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{00BB}', '\u{300C}'];
@@ -47,33 +48,31 @@ fn opens_speech(before: &str) -> bool {
     }
 }
 
-/// Whether `c` closes a quote begun by `kind`: `„` closes with either curly double mark and `»` with `«`.
-fn closes(kind: Option<char>, c: char) -> bool {
-    match kind {
-        Some('\u{201E}') => c == '\u{201C}' || c == '\u{201D}',
-        Some(REVERSED_OPENER) => c == '\u{00AB}',
+/// Whether `c` closes a quote begun by `opener`: `„` closes with either curly double mark and `»` with `«`.
+fn closes(opener: char, c: char) -> bool {
+    match opener {
+        '\u{201E}' => c == '\u{201C}' || c == '\u{201D}',
+        REVERSED_OPENER => c == '\u{00AB}',
         _ => CLOSERS.contains(&c),
     }
 }
 
 impl QuoteMap {
-    pub(super) fn ranges(&self) -> &[(usize, usize)] {
+    pub(crate) fn ranges(&self) -> &[(usize, usize)] {
         &self.ranges
     }
 
     #[cfg(test)]
     pub fn scan(text: &str, open: bool) -> Self {
-        Self::scan_carrying(text, open, false)
+        Self::scan_carrying(text, open.then_some('\u{201C}'))
     }
 
-    /// `single` says whether a quote left open by the previous sentence began with a single mark.
-    pub fn scan_carrying(text: &str, open: bool, single: bool) -> Self {
+    /// `carried` is the opening mark of a quote the previous sentence left open.
+    pub fn scan_carrying(text: &str, carried: Option<char>) -> Self {
         let mut ranges = Vec::new();
-        let mut open_from = open.then_some(0usize);
-        let mut single: Option<bool> = open.then_some(single);
+        // Where the open quote starts and the mark that opened it.
+        let mut open = carried.map(|opener| (0usize, opener));
         let mut nested = 0usize;
-        // The opener of the current double-mark quote; a quote carried in from the previous sentence has none.
-        let mut kind = None::<char>;
 
         let mut chars = text.char_indices().peekable();
         let mut before = None::<char>;
@@ -83,7 +82,7 @@ impl QuoteMap {
                 && after.is_some_and(char::is_alphanumeric);
             before = Some(c);
             if c == SINGLE_CLOSER {
-                if open_from.is_none() || single == Some(false) || apostrophe {
+                if apostrophe || !open.is_some_and(|(_, opener)| opener == SINGLE_OPENER) {
                     continue;
                 }
                 // A plural possessive (`James’ bags`) shares the mark with the closing quote after it.
@@ -98,57 +97,40 @@ impl QuoteMap {
                 }
                 if nested > 0 {
                     nested -= 1;
-                } else if let Some(from) = open_from.take() {
+                } else if let Some((from, _)) = open.take() {
                     ranges.push((from, pos + c.len_utf8()));
-                    single = None;
                 }
             } else if c == SINGLE_OPENER {
-                if open_from.is_none() && !opens_speech(&text[..pos]) {
-                    continue;
-                }
-                match open_from {
-                    None => {
-                        open_from = Some(pos);
-                        single = Some(true);
-                    }
-                    Some(_) if single != Some(false) => nested += 1,
-                    Some(_) => {}
+                match open {
+                    None if opens_speech(&text[..pos]) => open = Some((pos, c)),
+                    Some((_, SINGLE_OPENER)) => nested += 1,
+                    _ => {}
                 }
             } else if c == '"' {
-                match open_from.take() {
-                    Some(from) => ranges.push((from, pos + 1)),
-                    None => {
-                        open_from = Some(pos);
-                        single = Some(false);
-                        nested = 0;
-                    }
+                match open.take() {
+                    Some((from, _)) => ranges.push((from, pos + 1)),
+                    None => open = Some((pos, c)),
                 }
-            } else if open_from.is_some() && closes(kind, c) {
-                if let Some(from) = open_from.take() {
+                nested = 0;
+            } else if let Some((from, opener)) = open {
+                if closes(opener, c) {
                     ranges.push((from, pos + c.len_utf8()));
-                    single = None;
+                    open = None;
                     nested = 0;
-                    kind = None;
                 }
             } else if OPENERS.contains(&c) {
-                if open_from.is_none() {
-                    single = Some(false);
-                    nested = 0;
-                    kind = Some(c);
-                }
-                open_from.get_or_insert(pos);
+                open = Some((pos, c));
+                nested = 0;
             }
         }
 
-        let open_at_end = open_from.is_some();
-        let single_at_end = open_at_end && single == Some(true);
-        if let Some(from) = open_from {
+        if let Some((from, _)) = open {
             ranges.push((from, text.len()));
         }
         Self {
             ranges,
-            open_at_end,
-            single_at_end,
+            open_at_end: open.is_some(),
+            opener_at_end: open.map(|(_, opener)| opener),
         }
     }
 
@@ -220,6 +202,24 @@ mod tests {
             assert!(map.inside(text.find(spoken).unwrap()), "{text}");
             assert!(!map.inside(text.find(narration).unwrap()), "{text}");
             assert!(!map.inside(text.find("left").unwrap()), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_carried_quote_closes_with_the_mark_of_its_opener() {
+        for (first, second) in [
+            ("\u{00BB}Er kam.", "Sie ging.\u{00AB} Dann lief Nora."),
+            ("\u{201E}Er kam.", "Sie ging.\u{201C} Dann lief Nora."),
+            ("\u{00AB}Er kam.", "Sie ging.\u{00BB} Dann lief Nora."),
+            ("\u{201C}He came.", "She left.\u{201D} Then Nora ran."),
+            ("\"He came.", "She left.\" Then Nora ran."),
+        ] {
+            let opened = QuoteMap::scan(first, false);
+            assert!(opened.open_at_end, "{first}");
+            let map = QuoteMap::scan_carrying(second, opened.opener_at_end);
+            assert!(map.inside(0), "{second}");
+            assert!(!map.open_at_end, "{second}");
+            assert!(!map.inside(second.find("Nora").unwrap()), "{second}");
         }
     }
 
@@ -310,7 +310,7 @@ mod single_quote_tests {
     #[test]
     fn a_quote_carried_in_from_a_double_mark_is_not_closed_by_a_possessive() {
         let text = "the Coles\u{2019} dinner was long.\u{201D} she said.";
-        let map = QuoteMap::scan_carrying(text, true, false);
+        let map = QuoteMap::scan_carrying(text, Some('\u{201C}'));
         assert!(map.inside(text.find("dinner").unwrap()));
         assert!(!map.inside(text.find("she").unwrap()));
     }

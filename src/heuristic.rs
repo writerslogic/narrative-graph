@@ -1,27 +1,12 @@
-mod aggregate;
-mod attributes;
 mod chinese;
 mod context;
-mod cooccurrence;
-mod coreference;
 mod dialogue;
 mod entities;
 mod events;
-mod identities;
-mod ids;
-mod kinds;
-mod knowledge;
-mod listeners;
 #[cfg(feature = "model")]
 pub mod model;
-mod names;
-mod objects;
 pub mod pack;
-mod quotes;
-mod register;
 mod relations;
-mod resolver;
-mod script;
 mod segment;
 
 use crate::types::{
@@ -37,12 +22,12 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use context::Context;
+pub use dialogue::resolver::{Resolution, ResolutionTrace};
 #[doc(hidden)]
 #[doc(hidden)]
 pub use dialogue::QuoteMerging;
 pub use entities::extract_entities;
 pub use relations::normalize_relation;
-pub use resolver::{Resolution, ResolutionTrace};
 
 /// Extract asserted relation triples. Use [`extract_aggregates`] to include denials.
 pub fn extract_candidate_triples(text: &str, opts: &Options) -> Result<Vec<TripleCandidate>> {
@@ -76,7 +61,7 @@ pub fn extract_aggregates_in(
     context: &Context,
 ) -> Result<Vec<AggregateTriple>> {
     let candidates = collect_candidates(text, opts, context, None)?;
-    Ok(aggregate::aggregate(candidates).0)
+    Ok(relations::aggregate::aggregate(candidates).0)
 }
 
 /// Find opposite claims about a fact and competing subjects for a single-filler relation.
@@ -87,8 +72,11 @@ pub fn find_conflicts(text: &str, opts: &Options) -> Result<Vec<Conflict>> {
 /// `find_conflicts` with a shared [`Context`].
 pub fn find_conflicts_in(text: &str, opts: &Options, context: &Context) -> Result<Vec<Conflict>> {
     let candidates = collect_candidates(text, opts, context, None)?;
-    let (aggregates, single_filler) = aggregate::aggregate(candidates);
-    Ok(aggregate::find_conflicts(&aggregates, &single_filler))
+    let (aggregates, single_filler) = relations::aggregate::aggregate(candidates);
+    Ok(relations::aggregate::find_conflicts(
+        &aggregates,
+        &single_filler,
+    ))
 }
 
 /// Extract candidates, aggregates and conflicts in one pass.
@@ -121,6 +109,7 @@ pub fn analyze_document_in(
         None,
         Resolution::default(),
         QuoteMerging::default(),
+        false,
         None,
     )
 }
@@ -140,6 +129,7 @@ pub fn analyze_document_with_resolution(
         None,
         resolution,
         merging,
+        false,
         None,
     )
 }
@@ -160,6 +150,7 @@ pub fn analyze_document_with_hypotheses(
         None,
         resolution,
         merging,
+        false,
         Some(&mut hypotheses),
     )?;
     Ok((result, hypotheses))
@@ -188,10 +179,28 @@ pub fn analyze_document_with_syntax(
         Some((forest, inference)),
         Resolution::default(),
         QuoteMerging::default(),
+        false,
         None,
     )
 }
 
+/// `analyze_document` as the speaker model's training reader read the text: the current reader
+/// with the speech verbs of the training build.
+#[doc(hidden)]
+pub fn analyze_document_as_trained(text: &str, opts: &Options) -> Result<DocumentAnalysis> {
+    analyze_document_inner(
+        text,
+        opts,
+        &Context::default(),
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        true,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn analyze_document_inner(
     text: &str,
     opts: &Options,
@@ -199,11 +208,13 @@ fn analyze_document_inner(
     syntax: Option<(events::DependencyForest<'_>, SyntaxInference)>,
     resolution: Resolution,
     merging: QuoteMerging,
+    trained_speech: bool,
     trace: Option<&mut ResolutionTrace>,
 ) -> Result<DocumentAnalysis> {
     let mut evidence = DocumentEvidence {
         resolution,
         merging,
+        trained_speech,
         hypotheses: trace.is_some().then(ResolutionTrace::default),
         ..DocumentEvidence::default()
     };
@@ -236,8 +247,8 @@ fn analyze_document_inner(
         transfers: evidence.transfers,
         attributes: evidence.attributes,
     };
-    let forced = names::prefixed_variants(text, &document);
-    let renames = identities::join_forcing(&mut document, opts, &forced);
+    let forced = entities::names::prefixed_variants(text, &document);
+    let renames = entities::identities::join_forcing(&mut document, opts, &forced);
     if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
         for id in hypotheses
             .quotes
@@ -251,12 +262,12 @@ fn analyze_document_inner(
         }
         *out = hypotheses;
     }
-    identities::attribute_within_cast(&mut document, &opts.cast);
+    entities::identities::attribute_within_cast(&mut document, &opts.cast);
     if opts.language == Language::English {
-        script::apply(text, &mut document);
-        names::drop_sentence_openers(text, &mut document);
-        listeners::fill_speakers_from_alternation(text, &mut document);
-        listeners::fill_from_turns(text, &mut document);
+        dialogue::script::apply(text, &mut document);
+        entities::names::drop_sentence_openers(text, &mut document);
+        dialogue::listeners::fill_speakers_from_alternation(text, &mut document);
+        dialogue::listeners::fill_from_turns(text, &mut document);
     }
     let joint_syntax = syntax
         .as_ref()
@@ -268,6 +279,7 @@ fn analyze_document_inner(
     document.propositions.dedup_by_key(|p| p.predicate);
     events::attribute(
         text,
+        reader_pack(trained_speech).speech_verbs,
         &mut document.propositions,
         &mut document.proposition_links,
         &document.dialogue,
@@ -307,8 +319,8 @@ fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
         .map(|e| e.candidate.clone())
         .collect();
     dedup_candidates(&mut candidates);
-    let (aggregates, single_filler) = aggregate::aggregate(emitted);
-    let conflicts = aggregate::find_conflicts(&aggregates, &single_filler);
+    let (aggregates, single_filler) = relations::aggregate::aggregate(emitted);
+    let conflicts = relations::aggregate::find_conflicts(&aggregates, &single_filler);
     Analysis {
         candidates,
         aggregates,
@@ -332,18 +344,18 @@ fn collect_candidates(
 ) -> Result<Vec<Emitted>> {
     crate::error::check_text_len(text)?;
     let min_confidence = confidence_threshold(opts)?;
-    let opts = &*identities::with_cast(opts);
+    let opts = &*entities::identities::with_cast(opts);
     if opts.language == Language::Chinese {
         let found = chinese::read(text, opts, evidence)
             .into_iter()
             .map(|r| (r, 0));
         return Ok(emit(found, opts, min_confidence));
     }
-    let pack = &pack::ENGLISH;
+    let pack = reader_pack(evidence.as_ref().is_some_and(|e| e.trained_speech));
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);
-    let document = coreference::Document::read(text, opts, pack, context, revised);
+    let document = entities::coreference::Document::read(text, opts, pack, context, revised);
     let found = collect_document(text, opts, pack, &document, evidence);
     Ok(emit(found, opts, min_confidence))
 }
@@ -363,6 +375,8 @@ fn confidence_threshold(opts: &Options) -> Result<f32> {
 struct DocumentEvidence {
     resolution: Resolution,
     merging: QuoteMerging,
+    /// Read with the speaker model's training speech verbs.
+    trained_speech: bool,
     hypotheses: Option<ResolutionTrace>,
     characters: Vec<CharacterProfile>,
     mentions: Vec<CharacterMention>,
@@ -376,21 +390,29 @@ struct DocumentEvidence {
     attributes: Vec<AttributeEvidence>,
 }
 
+fn reader_pack(trained_speech: bool) -> &'static LanguagePack {
+    if trained_speech {
+        &pack::ENGLISH_TRAINED
+    } else {
+        &pack::ENGLISH
+    }
+}
+
 fn collect_document(
     text: &str,
     opts: &Options,
     pack: &LanguagePack,
-    document: &coreference::Document<'_>,
+    document: &entities::coreference::Document<'_>,
     mut evidence: Option<&mut DocumentEvidence>,
 ) -> Vec<(relations::RelationCandidate, usize)> {
-    let mut recent = coreference::Recent::default();
+    let mut recent = entities::coreference::Recent::default();
     let register = &document.register;
     let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
     let mut spoken = Vec::new();
     let mut found = Vec::new();
-    let read = |sentence: &coreference::Sentence<'_>,
+    let read = |sentence: &entities::coreference::Sentence<'_>,
                 turn: &mut dialogue::Turn,
-                recent: &mut coreference::Recent,
+                recent: &mut entities::coreference::Recent,
                 spoken: &mut Vec<relations::RelationCandidate>| {
         if sentence.paragraph_start {
             spoken.extend(turn.finish(&opts.ontology, register, pack, false));
@@ -433,7 +455,7 @@ fn collect_document(
             pack,
             evidence.merging,
         ));
-        resolver::resolve(text, document, opts, mentions, evidence);
+        dialogue::resolver::resolve(text, document, opts, mentions, evidence);
         let lines = &evidence.dialogue.lines;
         let mut last_end = 0;
         let ends: Vec<_> = lines
@@ -490,10 +512,11 @@ fn collect_document(
                 &mut evidence.propositions,
                 &mut evidence.proposition_links,
             );
-            let objects = objects::extract(sentence.text, sentence.start, entities, pack, &scope);
+            let objects =
+                relations::objects::extract(sentence.text, sentence.start, entities, pack, &scope);
             evidence.locks.extend(objects.locks);
             evidence.transfers.extend(objects.transfers);
-            evidence.attributes.extend(attributes::extract(
+            evidence.attributes.extend(relations::attributes::extract(
                 sentence.text,
                 sentence.start,
                 entities,
@@ -513,8 +536,12 @@ fn collect_document(
                         .iter()
                         .chain(sentence.descriptions())
                         .filter_map(|mention| {
-                            let kind = kinds::classify(sentence.text, mention, register, pack);
-                            if !matches!(kind, kinds::Kind::Person | kinds::Kind::Unknown) {
+                            let kind =
+                                entities::kinds::classify(sentence.text, mention, register, pack);
+                            if !matches!(
+                                kind,
+                                entities::kinds::Kind::Person | entities::kinds::Kind::Unknown
+                            ) {
                                 return None;
                             }
                             let kind = if mention.pronoun {
@@ -552,7 +579,7 @@ fn collect_document(
                 .map(|r| (r, sentence.start)),
         );
         found.extend(
-            knowledge::extract(
+            relations::knowledge::extract(
                 sentence.text,
                 sentence.start,
                 entities,
@@ -593,7 +620,7 @@ fn close_dialogue(
     text: &str,
     opts: &Options,
     pack: &LanguagePack,
-    register: &register::Register,
+    register: &entities::register::Register,
     mut turn: dialogue::Turn,
     spoken: &mut Vec<relations::RelationCandidate>,
 ) -> Dialogue {
@@ -628,7 +655,7 @@ fn emit(
         .collect();
     let mut candidates = Vec::new();
     for (rel, offset) in found {
-        let confidence = cooccurrence::score_confidence(rel.base, rel.gap);
+        let confidence = relations::cooccurrence::score_confidence(rel.base, rel.gap);
 
         let key = (
             rel.subject.as_str(),

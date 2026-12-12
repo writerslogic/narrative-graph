@@ -1,7 +1,8 @@
 use super::{Identity, Occurrence, People};
-use crate::heuristic::coreference::Document;
+use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::pack::ENGLISH;
+use crate::text::ceil_char_boundary;
 use crate::{DialogueLine, Gender};
 use std::collections::BTreeMap;
 
@@ -114,12 +115,12 @@ struct Compatibility {
     in_quote: bool,
 }
 
-pub(super) fn introduces_single_quote(tail: &str) -> bool {
+pub(super) fn introduces_single_quote(tail: &str, speech_verbs: &[&str]) -> bool {
     let Some(verb) = words(tail, 0).next() else {
         return false;
     };
     tail[..verb.span[0]].chars().all(char::is_whitespace)
-        && is_word(verb.text, ENGLISH.speech_verbs)
+        && is_word(verb.text, speech_verbs)
         && tail[verb.span[1]..]
             .trim_start_matches([',', ':', ' ', '\t'])
             .starts_with(['‘', '\''])
@@ -164,8 +165,8 @@ pub(super) fn recover_quoted_reports(
             || existing.get(first).map_or(text.len(), |line| line.span[0]),
             |span| span[1],
         );
-        let a = subrange(text, floor.max(start.saturating_sub(REPORT_WINDOW)));
-        let b = subrange(text, ceiling.min(end.saturating_add(REPORT_WINDOW)));
+        let a = ceil_char_boundary(text, floor.max(start.saturating_sub(REPORT_WINDOW)));
+        let b = ceil_char_boundary(text, ceiling.min(end.saturating_add(REPORT_WINDOW)));
         let after = content
             .ends_with([',', '!', '?', '.', '…'])
             .then(|| report(text, people, end, b, true, container.is_some()))
@@ -203,7 +204,12 @@ pub(super) fn recover_quoted_reports(
         }
     }
     for &[start, end] in existing.iter().flat_map(|line| &line.spoken_spans) {
-        plain_nested_quotes(&text[start..end], start, &mut recovered.nested_spans);
+        plain_nested_quotes(
+            &text[start..end],
+            start,
+            people.speech_verbs,
+            &mut recovered.nested_spans,
+        );
     }
     recovered.nested_spans.sort_unstable();
     let mut merged: Vec<[usize; 2]> = Vec::with_capacity(recovered.nested_spans.len());
@@ -268,7 +274,12 @@ pub(super) fn paired_single_quotes(
     })
 }
 
-fn plain_nested_quotes(body: &str, offset: usize, ranges: &mut Vec<[usize; 2]>) {
+fn plain_nested_quotes(
+    body: &str,
+    offset: usize,
+    speech_verbs: &[&str],
+    ranges: &mut Vec<[usize; 2]>,
+) {
     let mut open = None;
     for (at, _) in body.match_indices('\'') {
         let before = &body[..at];
@@ -277,13 +288,14 @@ fn plain_nested_quotes(body: &str, offset: usize, ranges: &mut Vec<[usize; 2]>) 
             if open.is_none()
                 && before.ends_with(|c: char| c.is_whitespace() || matches!(c, ',' | ':'))
             {
-                let head = before[subrange(before, at.saturating_sub(REPORT_WINDOW))..].trim_end();
+                let head = before[ceil_char_boundary(before, at.saturating_sub(REPORT_WINDOW))..]
+                    .trim_end();
                 let punctuated = head.ends_with([',', ':']);
                 let clause = head
                     .trim_end_matches([',', ':'])
                     .rsplit(|c| {
                         matches!(c, '.' | '!' | '?' | ';' | '\n')
-                            || crate::heuristic::quotes::is_quote_mark(c)
+                            || crate::heuristic::dialogue::quotes::is_quote_mark(c)
                     })
                     .next()
                     .unwrap_or("");
@@ -291,7 +303,7 @@ fn plain_nested_quotes(body: &str, offset: usize, ranges: &mut Vec<[usize; 2]>) 
                     .rev()
                     .take(if punctuated { 4 } else { 1 })
                     .any(|w| {
-                        is_word(w.text, ENGLISH.speech_verbs)
+                        is_word(w.text, speech_verbs)
                             || crate::heuristic::events::is_communication_verb(w.text)
                     })
                 {
@@ -678,7 +690,7 @@ fn recipient_group(text: &str, people: &People<'_>, line: &DialogueLine) -> bool
                 .chars()
                 .next()
                 .map_or(true, |c| {
-                    c.is_ascii_punctuation() || crate::heuristic::quotes::is_quote_mark(c)
+                    c.is_ascii_punctuation() || crate::heuristic::dialogue::quotes::is_quote_mark(c)
                 })
     })
 }
@@ -768,7 +780,7 @@ fn source_listener(
                     if within_nested_quote(nested_spans, m.span) {
                         return false;
                     }
-                    let mark = crate::heuristic::quotes::is_quote_mark;
+                    let mark = crate::heuristic::dialogue::quotes::is_quote_mark;
                     let before = text[start..m.span[0]].trim_end();
                     let after = text[m.span[1]..end].trim_start();
                     let opens =
@@ -815,20 +827,13 @@ pub(super) fn quote_content(text: &str) -> &str {
     })
 }
 
-fn subrange(text: &str, mut at: usize) -> usize {
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
-}
-
 pub(super) fn report_before(
     text: &str,
     people: &People<'_>,
     before: usize,
     start: usize,
 ) -> Option<Report> {
-    let start_at = subrange(text, start.saturating_sub(REPORT_WINDOW).max(before));
+    let start_at = ceil_char_boundary(text, start.saturating_sub(REPORT_WINDOW).max(before));
     let gap = &text[start_at..start];
     if !gap.trim_end().ends_with([',', ':']) {
         return None;
@@ -845,7 +850,7 @@ pub(super) fn report_after(
     end: usize,
     after: usize,
 ) -> Option<Report> {
-    let limit = subrange(text, after.min(end.saturating_add(REPORT_WINDOW)));
+    let limit = ceil_char_boundary(text, after.min(end.saturating_add(REPORT_WINDOW)));
     let gap = &text[end..limit];
     let head = gap.trim_start();
     if gap.len() - head.len() > 8 || gap[..gap.len() - head.len()].contains('\n') {
@@ -921,7 +926,7 @@ pub(super) fn report(
             nearby.len() - 1 - step
         };
         let Some(verb) = nearby[index] else { continue };
-        if !is_word(verb.text, ENGLISH.speech_verbs) {
+        if !is_word(verb.text, people.speech_verbs) {
             continue;
         }
         let head = &text[start..verb.span[0]];
@@ -1457,7 +1462,10 @@ fn action(
             return 0.0;
         }
         if let Some(verb) = words(
-            &text[b..after.min(subrange(text, b.saturating_add(50).min(text.len())))],
+            &text[b..after.min(ceil_char_boundary(
+                text,
+                b.saturating_add(50).min(text.len()),
+            ))],
             b,
         )
         .next()
@@ -1509,6 +1517,7 @@ mod tests {
             frequency: vec![1],
             cast: Default::default(),
             narrator: None,
+            speech_verbs: crate::heuristic::pack::ENGLISH.speech_verbs,
         };
         for (head, tail, expected) in [
             ("“Dev,”", "“came late.”", false),
@@ -1552,6 +1561,7 @@ mod tests {
             frequency: vec![1],
             cast: Default::default(),
             narrator: None,
+            speech_verbs: crate::heuristic::pack::ENGLISH.speech_verbs,
         };
         let line = DialogueLine {
             span: [0, text.len()],

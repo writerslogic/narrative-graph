@@ -1,8 +1,13 @@
+pub(super) mod aggregate;
+pub(super) mod attributes;
+pub(super) mod cooccurrence;
+pub(super) mod knowledge;
+pub(super) mod objects;
+use super::dialogue::quotes::QuoteMap;
+use super::entities::kinds::{classify, Kind};
+use super::entities::register::Register;
 use super::entities::EntityCandidate;
-use super::kinds::{classify, Kind};
 use super::pack::{LanguagePack, Slot, VerbRule};
-use super::quotes::QuoteMap;
-use super::register::Register;
 use crate::types::RelationshipState;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -327,7 +332,9 @@ fn find_relation_pattern<'a>(
     index: &OnceCell<SentenceIndex<'a>>,
 ) -> Option<PatternMatch> {
     // Use source offsets directly. Nested mentions can overlap and their byte gap could underflow.
-    if subj.end > obj.start || super::coreference::genitive_head(text, subj.start, pack).is_some() {
+    if subj.end > obj.start
+        || super::entities::coreference::genitive_head(text, subj.start, pack).is_some()
+    {
         return None;
     }
 
@@ -686,7 +693,7 @@ fn match_phrase_rules(
             if !rule.subject.admits(subject_kind) || !rule.object.admits(object_kind) {
                 continue;
             }
-            if rule.relation == "knows" && super::knowledge::opens_complement(&text[obj.end..]) {
+            if rule.relation == "knows" && knowledge::opens_complement(&text[obj.end..]) {
                 continue;
             }
             return Some(
@@ -825,7 +832,7 @@ fn match_kin_prefix(
         return None;
     }
     if pronoun_possessor
-        && !super::coreference::role_gender_agrees(scope.register, &obj.normalized, role)
+        && !super::entities::coreference::role_gender_agrees(scope.register, &obj.normalized, role)
     {
         return None;
     }
@@ -975,7 +982,7 @@ fn match_rules(
 
     if opens_possessive(text, subj.end, pack)
         || opens_possessive(text, obj.end, pack)
-        || super::coreference::genitive_head(text, obj.start, pack).is_some()
+        || super::entities::coreference::genitive_head(text, obj.start, pack).is_some()
         || !pronoun_fits_phrase(text, subj, pack, true)
         || !pronoun_fits_phrase(text, obj, pack, false)
     {

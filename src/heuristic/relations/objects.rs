@@ -1,10 +1,11 @@
-use super::coreference::genitive_head;
-use super::entities::EntityCandidate;
-use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
-use super::relations::{
+use crate::heuristic::entities::coreference::genitive_head;
+use crate::heuristic::entities::kinds::classify;
+use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::pack::{LanguagePack, Slot};
+use crate::heuristic::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use crate::text::skip_space;
 use crate::types::{LockEvidence, LockState, TransferEvidence};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -336,12 +337,12 @@ const PHRASE_ENDS: &[&str] = &[
 
 const OBJECT_PRONOUNS: &[&str] = &["him", "her", "them", "me", "us"];
 
-pub(super) struct Evidence {
+pub(crate) struct Evidence {
     pub locks: Vec<LockEvidence>,
     pub transfers: Vec<TransferEvidence>,
 }
 
-pub(super) fn extract(
+pub(crate) fn extract(
     text: &str,
     offset: usize,
     mentions: &[EntityCandidate],
@@ -687,7 +688,6 @@ impl<'a> MentionIndex<'a> {
             .filter(move |m| at >= floor && m.start == at)
     }
 
-    /// Mentions lying wholly inside `[start, end]`.
     fn within(&self, start: usize, end: usize) -> impl Iterator<Item = &'a EntityCandidate> {
         let ordered = self.ordered;
         let from = if ordered {
@@ -702,7 +702,6 @@ impl<'a> MentionIndex<'a> {
     }
 }
 
-/// A determiner that opens a noun phrase, with the phrase it opens.
 struct Opener {
     word: usize,
     phrase: Phrase,
@@ -807,10 +806,6 @@ struct Phrase {
     start: usize,
     end: usize,
     words: String,
-}
-
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
 }
 
 fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {

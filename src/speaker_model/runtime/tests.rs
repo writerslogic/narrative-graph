@@ -5,27 +5,9 @@
 use super::*;
 use crate::joint::runtime::{choose, pick, INPUTS, MAX_ROSTER};
 use crate::narrative_model::NarrativeFailureKind;
+use crate::onnx_test::{bytes_field, value_info, varint_field};
 use crate::speaker_model::SpeakerQuantization;
 use crate::CharacterProfile;
-
-fn varint(mut value: u64, out: &mut Vec<u8>) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
-fn varint_field(tag: u64, value: u64, out: &mut Vec<u8>) {
-    varint(tag << 3, out);
-    varint(value, out);
-}
-
-fn bytes_field(tag: u64, value: &[u8], out: &mut Vec<u8>) {
-    varint(tag << 3 | 2, out);
-    varint(value.len() as u64, out);
-    out.extend_from_slice(value);
-}
 
 /// An ONNX model whose graph takes the named int64 `[1, tokens]` inputs and passes the first
 /// through to its output.
@@ -187,7 +169,6 @@ fn a_graph_the_runtime_cannot_read_its_scores_from_is_incompatible() {
         NarrativeFailureKind::Incompatible,
         "speaker_model_inputs".into(),
     );
-    // No output, an output that is not the speaker head, and a head of the wrong type and rank.
     for model in [
         scoring_graph_with("none", |_| {}, &[]),
         scoring_graph_with("renamed", |_| {}, &["scores"]),
@@ -195,7 +176,6 @@ fn a_graph_the_runtime_cannot_read_its_scores_from_is_incompatible() {
     ] {
         assert_eq!(error(load(&model)), outputs);
     }
-    // Inputs with the right names but another element type or rank.
     let edits: [fn(&mut Table); 3] = [
         |inputs| inputs[0].1 = 6,
         |inputs| inputs[6].1 = 7,
@@ -343,7 +323,6 @@ fn offsets_are_byte_offsets_into_multi_byte_text() {
     assert_eq!(character.aliases, ["Élodie"]);
 }
 
-/// A text of many invented paragraphs: enough tokens for several windows.
 fn long_text() -> String {
     (0..90)
         .map(|index| {
@@ -468,7 +447,6 @@ fn an_unscored_quotation_names_its_first_window() {
     assert!(analysis.quotes.iter().any(|quote| quote.window > Some(0)));
 }
 
-/// Invented text with one quotation far longer than a window body, between two short ones.
 fn text_with_a_very_long_quotation() -> String {
     let speech = "the barley is stored and the mill is quiet. ".repeat(400);
     format!(
@@ -562,7 +540,6 @@ fn a_character_in_different_slots_is_one_character() {
         .collect();
     assert!(slots.contains(&0) && slots.contains(&1), "{slots:?}");
 
-    // Even windows pick Élodie and odd ones Tomas, each by its own slot.
     let results: Vec<_> = plan
         .windows
         .iter()
@@ -593,7 +570,6 @@ fn a_character_in_different_slots_is_one_character() {
         };
         assert_eq!(analysis.characters[quote.speaker.unwrap()].id, expected);
     }
-    // Quotations were decided in windows that list Élodie in each of the two slots.
     let decided: Vec<_> = analysis
         .quotes
         .iter()
@@ -638,7 +614,6 @@ fn equal_scores_keep_the_earlier_roster_slot() {
     let logits = [
         row(&[(0, 1.0), (1, 1.0), (2, 0.0)]),
         row(&[(0, 0.0), (1, 2.0), (2, 2.0)]),
-        // The tie is with a padded slot, which never wins.
         row(&[(0, 1.0), (1, 0.5), (3, 1.0)]),
     ];
     let slots: Vec<_> = pick(&logits, 3).iter().map(|&(slot, _)| slot).collect();
@@ -770,7 +745,8 @@ fn analyze_writes_the_scored_prediction_format() {
 
         // The turn and character-offset span of each quotation come from preparing the text
         // again; `analysis.quotes` lists every line of the passage, in order.
-        let mut document = analyze_document(text, &Options::default()).unwrap();
+        let mut document =
+            crate::heuristic::analyze_document_as_trained(text, &Options::default()).unwrap();
         let source = Source::new(text);
         let mut anchors = Vec::new();
         let (passage, windows) =
@@ -811,27 +787,6 @@ fn analyze_writes_the_scored_prediction_format() {
         )
         .unwrap();
     }
-}
-
-fn value_info(name: &str, element: u64, dims: &[Result<u64, &str>]) -> Vec<u8> {
-    let mut shape = Vec::new();
-    for dim in dims {
-        let mut one = Vec::new();
-        match dim {
-            Ok(size) => varint_field(1, *size, &mut one),
-            Err(symbol) => bytes_field(2, symbol.as_bytes(), &mut one),
-        }
-        bytes_field(1, &one, &mut shape);
-    }
-    let mut tensor = Vec::new();
-    varint_field(1, element, &mut tensor);
-    bytes_field(2, &shape, &mut tensor);
-    let mut kind = Vec::new();
-    bytes_field(1, &tensor, &mut kind);
-    let mut info = Vec::new();
-    bytes_field(1, name.as_bytes(), &mut info);
-    bytes_field(2, &kind, &mut info);
-    info
 }
 
 /// An ONNX model with the profile's inputs that scores each quotation from its own token span:
@@ -993,7 +948,6 @@ fn the_model_and_its_steps_cross_threads() {
 #[test]
 fn a_window_key_follows_its_inputs_and_the_model() {
     let text = long_text();
-    // One character changed in the last paragraph.
     let edited = text.replacen("mill number 89", "mill number 80", 1);
     let words = vocabulary(&[&text, &edited]);
     let model = scorer_with("first", words.clone());
@@ -1007,7 +961,6 @@ fn a_window_key_follows_its_inputs_and_the_model() {
         keys(&scorer_with("first", words.clone()).plan(&text).unwrap())
     );
 
-    // The first window is unchanged and the last, which carries the paragraph, is not.
     assert_ne!(text, edited);
     let after = keys(&model.plan(&edited).unwrap());
     let before = keys(&plan);
@@ -1015,7 +968,6 @@ fn a_window_key_follows_its_inputs_and_the_model() {
     assert_eq!(before[0], after[0]);
     assert_ne!(before.last(), after.last());
 
-    // The same text under another model shares no key.
     let other = keys(&scorer_with("second", words).plan(&text).unwrap());
     assert!(before.iter().all(|key| !other.contains(key)));
 }
@@ -1085,7 +1037,6 @@ fn decode_rejects_missing_duplicate_and_foreign_results() {
     twice.push(results[0].clone());
     assert_eq!(rejected(&twice), failure("speaker_result_duplicate"));
 
-    // A result for the right index but another window's key, and one past the windows.
     let mut swapped = results.clone();
     swapped[0] = results[1].clone().at_window(0);
     assert_eq!(rejected(&swapped), failure("speaker_result_foreign"));
@@ -1093,7 +1044,6 @@ fn decode_rejects_missing_duplicate_and_foreign_results() {
     beyond.push(results[0].clone().at_window(results.len()));
     assert_eq!(rejected(&beyond), failure("speaker_result_foreign"));
 
-    // Results of another text's plan.
     let other = model.plan(SCENE).unwrap();
     let theirs: Vec<_> = (0..other.windows().len())
         .map(|index| model.run_window(&other, index).unwrap())

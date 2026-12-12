@@ -1,22 +1,22 @@
-use super::cooccurrence::base;
-use super::entities::EntityCandidate;
-use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
-use super::quotes::is_quote_mark;
-use super::relations::{
+use crate::heuristic::dialogue::quotes::is_quote_mark;
+use crate::heuristic::entities::kinds::classify;
+use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::pack::{LanguagePack, Slot};
+use crate::heuristic::relations::cooccurrence::base;
+use crate::heuristic::relations::{
     conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase,
     RelationCandidate, Scope, Stance,
 };
 use crate::types::{KnowledgeFact, KnowledgeKind};
 use std::collections::BTreeMap;
 
-pub(super) fn tell_verb(word: &str) -> bool {
+pub(crate) fn tell_verb(word: &str) -> bool {
     ["tell", "tells", "told"]
         .iter()
         .any(|verb| word.eq_ignore_ascii_case(verb))
 }
 
-pub(super) fn extract(
+pub(crate) fn extract(
     text: &str,
     offset: usize,
     mentions: &[EntityCandidate],
@@ -157,7 +157,7 @@ pub(super) fn extract(
     relations
 }
 
-pub(super) fn opens_complement(after_topic: &str) -> bool {
+pub(crate) fn opens_complement(after_topic: &str) -> bool {
     after_topic.split_whitespace().next().is_some_and(|word| {
         let word = word
             .trim_matches(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')

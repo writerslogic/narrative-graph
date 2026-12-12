@@ -1,6 +1,6 @@
 use narrative_graph::{
-    analyze_document, rule_calibration, CalibrationGroup, EventKind, MentionKind, Options,
-    Polarity, RuleCalibration,
+    analyze_document, rule_calibration, CalibrationGroup, MentionKind, Options, Polarity,
+    RuleCalibration,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -165,12 +165,7 @@ fn named_character_links_and_event_triggers() {
             .filter_map(|((_, label), &span)| (*label == "EVENT").then_some(span))
             .collect();
         for event in analysis.events {
-            let kind = match event.kind {
-                EventKind::Duel => "duel",
-                EventKind::Proposal => "proposal",
-                EventKind::Journey => "journey",
-                EventKind::Death => "death",
-            };
+            let kind = event.kind.as_str();
             let count = events.entry(kind).or_default();
             count.predicted += 1;
             count.correct += usize::from(

@@ -2,6 +2,7 @@
 //! English speech verbs of that build. The reader's own merging has since gained verbs, which
 //! would join lines the model never saw joined.
 
+use crate::text::paragraph_break;
 use crate::DialogueLine;
 
 const SPEECH_VERBS: [&str; 49] = [
@@ -107,19 +108,6 @@ fn resumes(text: &str, previous: &DialogueLine, next: &DialogueLine) -> bool {
                     .iter()
                     .any(|verb| word.eq_ignore_ascii_case(verb))
             })
-}
-
-/// Whether `gap` holds a blank line.
-fn paragraph_break(gap: &str) -> bool {
-    let mut segments = gap.split('\n').skip(1);
-    let mut between = segments.next();
-    for segment in segments {
-        if between.is_some_and(|s| s.trim().is_empty()) {
-            return true;
-        }
-        between = Some(segment);
-    }
-    false
 }
 
 fn is_quote_mark(c: char) -> bool {

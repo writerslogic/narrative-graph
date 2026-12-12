@@ -151,9 +151,10 @@ fn is_abbreviation(
     }
     let mut chars = word.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
-        // A lone capital is an initial unless it is the pronoun "I" or the next word
-        // plainly starts a new sentence ("Plan B. Then ...").
-        return c.is_uppercase() && c != 'I' && !starts_sentence(text, next, pack);
+        // A lone capital is an initial before another initial ("I. M. Vale"), and else unless it
+        // is the pronoun "I" or the next word plainly starts a new sentence ("Plan B. Then ...").
+        return c.is_uppercase()
+            && (starts_initial(text, next) || c != 'I' && !starts_sentence(text, next, pack));
     }
     if pack
         .abbreviations
@@ -166,6 +167,11 @@ fn is_abbreviation(
         .iter()
         .any(|abbr| abbr.eq_ignore_ascii_case(word))
         && next_char.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit())
+}
+
+fn starts_initial(text: &str, from: usize) -> bool {
+    let mut chars = text[from..].trim_start().chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.next() == Some('.')
 }
 
 fn starts_sentence(text: &str, from: usize, pack: &LanguagePack) -> bool {
@@ -223,6 +229,9 @@ mod tests {
             "Dr. Smith went home.",
             "Mrs. Chen met Lt. Vasquez at the dock.",
             "J. R. R. Tolkien wrote it.",
+            "I. M. Vale designed it.",
+            "He moved to Ft. Worth.",
+            "Vol. II opened.",
             "She paused... then left.",
             "It cost 3.5 credits.",
             "\"Who are you?\" she asked.",

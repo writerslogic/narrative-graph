@@ -1,8 +1,9 @@
 use super::{speech, Identity, People};
-use crate::heuristic::coreference::Document;
-use crate::heuristic::dialogue::{paragraph_break, resumes, QuoteMerging, REPORTING_GAP_BYTES};
+use crate::heuristic::dialogue::quotes::is_quote_mark;
+use crate::heuristic::dialogue::{resumes, QuoteMerging, REPORTING_GAP_BYTES};
+use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::pack::ENGLISH;
-use crate::heuristic::quotes::is_quote_mark;
+use crate::text::{ceil_char_boundary, paragraph_break};
 use crate::DialogueLine;
 
 const MAX_GROUP_PARTS: usize = 4;
@@ -90,7 +91,10 @@ pub(super) fn recover(
             });
         let proposal = &mut proposals[i];
         let near_end = after.min(boundary_before(text, b.saturating_add(REPORTING_GAP_BYTES)));
-        let near_start = previous.max(boundary_after(text, a.saturating_sub(REPORTING_GAP_BYTES)));
+        let near_start = previous.max(ceil_char_boundary(
+            text,
+            a.saturating_sub(REPORTING_GAP_BYTES),
+        ));
         let following = &text[b..near_end];
         let preceding = &text[near_start..a];
         let anchored = proposal.line.tag_span.is_some() || report.is_some_and(|cue| cue.named);
@@ -455,13 +459,6 @@ fn paired(text: &str) -> bool {
     )
 }
 
-fn boundary_after(text: &str, mut at: usize) -> usize {
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
-}
-
 fn boundary_before(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
@@ -513,7 +510,7 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
     if !anchored && paragraph_break(leading) {
         return true;
     }
-    let before = boundary_after(text, start.saturating_sub(REPORTING_GAP_BYTES));
+    let before = ceil_char_boundary(text, start.saturating_sub(REPORTING_GAP_BYTES));
     let prefix = &text[before..start];
     if content.starts_with(char::is_lowercase)
         && prefix.ends_with([' ', '\t'])

@@ -392,6 +392,7 @@ test('analyze returns the three results, synchronously and on the worker pool', 
   assert.deepEqual(sync.conflicts, findConflictsNapi(text))
   assert.deepEqual(await analyzeAsyncNapi(text), sync)
   assert.throws(() => analyzeAsyncNapi(text, { minConfidence: 2 }), /confidence threshold/i)
+  assert.throws(() => analyzeAsyncNapi(' '.repeat(1024 * 1024 + 1)), /over the 1048576-byte limit/)
 })
 
 test('reads Chinese when asked, with spans in UTF-16 units', () => {

@@ -1,6 +1,6 @@
+use super::dialogue::quotes::QuoteMap;
+use super::entities::register::Register;
 use super::pack::LanguagePack;
-use super::quotes::QuoteMap;
-use super::register::Register;
 use super::{entities, segment};
 
 /// Document-wide evidence about names, shared across extraction calls.
@@ -62,22 +62,20 @@ pub(super) fn has_blank_line(text: &str) -> bool {
 
 // Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
-    let mut open = false;
-    let mut single = false;
+    let mut open = None;
     let mut previous_end = 0usize;
     let paragraph_break = if has_blank_line(text) { 2 } else { 1 };
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
         if text[previous_end..sent_start].matches('\n').count() >= paragraph_break
             && sent_text
                 .trim_start()
-                .starts_with(super::quotes::is_speech_mark)
+                .starts_with(super::dialogue::quotes::is_speech_mark)
         {
-            open = false;
+            open = None;
         }
         previous_end = sent_start + sent_text.len();
-        let quotes = QuoteMap::scan_carrying(sent_text, open, single);
-        open = quotes.open_at_end;
-        single = quotes.single_at_end;
+        let quotes = QuoteMap::scan_carrying(sent_text, open);
+        open = quotes.opener_at_end;
 
         let named = entities::mentions_for_register(sent_text, pack);
         let mentions: Vec<_> = named.iter().filter(|m| !quotes.inside(m.start)).collect();

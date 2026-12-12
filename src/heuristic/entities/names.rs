@@ -34,7 +34,7 @@ fn common_prefix(text: &str, word: &str, mentions: usize) -> bool {
 
 /// Pairs `[variant, name]`: `Poor Jane` or `Had Elizabeth` beside `Jane` or `Elizabeth`,
 /// where the first word is an ordinary lowercase word and the rest is another character.
-pub(super) fn prefixed_variants(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
+pub(crate) fn prefixed_variants(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
     let mut pairs = Vec::new();
     for character in &document.characters {
         let [alias] = character.aliases.as_slice() else {
@@ -63,7 +63,7 @@ pub(super) fn prefixed_variants(text: &str, document: &DocumentAnalysis) -> Vec<
     pairs
 }
 
-pub(super) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis) {
+pub(crate) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis) {
     let mut junk = BTreeSet::new();
     for character in &document.characters {
         let [alias] = character.aliases.as_slice() else {
@@ -84,7 +84,7 @@ pub(super) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis)
             junk.insert(character.id.clone());
         }
     }
-    super::ids::rewrite_ids(document, &BTreeMap::new(), &junk);
+    crate::heuristic::entities::ids::rewrite_ids(document, &BTreeMap::new(), &junk);
 }
 
 #[cfg(test)]

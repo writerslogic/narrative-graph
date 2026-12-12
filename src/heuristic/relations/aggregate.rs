@@ -1,11 +1,11 @@
-use super::Emitted;
+use crate::heuristic::Emitted;
 use crate::types::{AggregateTriple, Conflict, ConflictKind, Polarity, TripleCandidate};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 // Constraints survive aggregation only when every source rule supplies them.
 #[derive(Clone, Copy)]
-pub(super) struct Constraints {
+pub(crate) struct Constraints {
     single_filler: bool,
     ends_state: bool,
 }

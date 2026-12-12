@@ -1,6 +1,6 @@
 use std::fmt;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum NarrativeGraphError {
     InvalidConfidenceThreshold(f32),
@@ -20,7 +20,6 @@ pub enum NarrativeGraphError {
 /// Longest text, in bytes, that one analysis call accepts.
 pub const TEXT_LIMIT: usize = 1024 * 1024;
 
-/// Reject text longer than [`TEXT_LIMIT`] bytes before any work on it.
 pub(crate) fn check_text_len(text: &str) -> Result<()> {
     if text.len() > TEXT_LIMIT {
         return Err(NarrativeGraphError::TextTooLong {

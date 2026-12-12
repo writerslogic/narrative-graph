@@ -1,7 +1,8 @@
 use super::{interrupted, is_vocative, speech_tag_span};
+use crate::heuristic::dialogue::quotes::{is_quote_mark, QuoteMap};
 use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::pack::LanguagePack;
-use crate::heuristic::quotes::{is_quote_mark, QuoteMap};
+use crate::text::unique;
 use crate::types::DialogueLine;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,11 +70,6 @@ impl Line {
         }
         self.listeners.extend(line.listeners);
     }
-}
-
-fn unique<'a>(mut names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let name = names.next()?;
-    names.next().is_none().then_some(name)
 }
 
 pub(super) fn observe(

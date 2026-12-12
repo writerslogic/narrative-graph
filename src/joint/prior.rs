@@ -1,3 +1,4 @@
+use crate::text::unique;
 use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
@@ -25,10 +26,6 @@ struct Links {
     anchors: Vec<BTreeMap<String, usize>>,
     people: Vec<bool>,
     counts: Vec<usize>,
-}
-
-fn unique<T: Ord>(values: BTreeSet<T>) -> Option<T> {
-    (values.len() == 1).then(|| values.into_iter().next().unwrap())
 }
 
 pub(super) fn majority<T: Ord>(votes: &BTreeMap<T, usize>, extra: usize) -> Option<&T> {
@@ -92,7 +89,7 @@ impl Links {
                         .iter()
                         .filter(|(end, _)| end.abs_diff(b) <= 3)
                         .map(|&(_, id)| id)
-                        .collect();
+                        .collect::<BTreeSet<_>>();
                     if let Some(id) = unique(candidates) {
                         *anchors[i].entry(id.to_owned()).or_default() += 1;
                     }
@@ -286,7 +283,9 @@ fn syntax(passage: &Passage<'_>, evidence: &Evidence, links: &Links) -> Vec<Attr
         };
         let name = explicit
             .or_else(|| {
-                cluster.and_then(|i| unique(links.anchors[i].keys().collect()).map(String::as_str))
+                cluster.and_then(|i| {
+                    unique(links.anchors[i].keys().collect::<BTreeSet<_>>()).map(String::as_str)
+                })
             })
             .or_else(|| pronouns.matching(clause.head, 1.))
             .map(str::to_owned)

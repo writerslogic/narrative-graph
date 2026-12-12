@@ -309,7 +309,6 @@ pub(super) fn separate_conflicting_clusters(passage: &Passage<'_>, clusters: &mu
 }
 
 #[cfg(test)]
-#[path = "constraints_tests.rs"]
 mod regression;
 
 #[cfg(test)]

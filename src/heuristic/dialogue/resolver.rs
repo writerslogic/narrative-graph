@@ -4,13 +4,13 @@ mod model;
 mod reconstruct;
 mod speech;
 
-use super::coreference::{Document, Sentence};
-use super::dialogue::QuoteMerging;
-use super::entities::{self, EntityCandidate};
-use super::identities;
-use super::kinds::{self, Kind};
-use super::pack::ENGLISH;
-use super::DocumentEvidence;
+use crate::heuristic::dialogue::QuoteMerging;
+use crate::heuristic::entities::coreference::{Document, Sentence};
+use crate::heuristic::entities::identities;
+use crate::heuristic::entities::kinds::{self, Kind};
+use crate::heuristic::entities::{self, EntityCandidate};
+use crate::heuristic::pack::ENGLISH;
+use crate::heuristic::DocumentEvidence;
 use crate::{CharacterProfile, DialogueLine, Gender, Options};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,7 +30,7 @@ pub enum Resolution {
 
 type Identity = usize;
 
-pub(super) fn single_quote_spans(text: &str) -> impl Iterator<Item = [usize; 2]> + '_ {
+pub(crate) fn single_quote_spans(text: &str) -> impl Iterator<Item = [usize; 2]> + '_ {
     speech::paired_single_quotes(text, true)
 }
 const SECOND_PERSON: &[&str] = &["you", "your", "yours", "yourself"];
@@ -73,9 +73,10 @@ struct People<'a> {
     frequency: Vec<u8>,
     cast: BTreeSet<&'a str>,
     narrator: Option<Identity>,
+    speech_verbs: &'static [&'static str],
 }
 
-pub(super) fn asserted_aliases(
+pub(crate) fn asserted_aliases(
     sentences: &[Sentence<'_>],
     redirects: &mut BTreeMap<String, String>,
     options: &Options,
@@ -192,6 +193,7 @@ impl<'a> People<'a> {
                 .map(|member| member.id.as_str())
                 .collect(),
             narrator,
+            speech_verbs: document.speech_verbs,
         }
     }
 
@@ -300,7 +302,7 @@ fn bind_report_names(
             if identities::can_reassign(&m.text, &m.normalized, &profiles[id], options)
                 && !inside_single_quote([sentence.start + m.start, sentence.start + m.end])
                 && !document.title_distinguishes(&m.normalized, &profiles[id].id)
-                && super::dialogue::names_quoted_speaker(
+                && crate::heuristic::dialogue::names_quoted_speaker(
                     sentence.text,
                     [m.start, m.end],
                     &sentence.quotes,
@@ -315,7 +317,7 @@ fn bind_report_names(
     changed
 }
 
-pub(super) fn resolve(
+pub(crate) fn resolve(
     text: &str,
     document: &Document<'_>,
     options: &Options,
@@ -377,7 +379,7 @@ pub(super) fn resolve(
                 .any(|p| {
                     matches!(p.text, "he" | "she")
                         && !sentence.quotes.inside(p.start)
-                        && super::dialogue::names_quoted_speaker(
+                        && crate::heuristic::dialogue::names_quoted_speaker(
                             sentence.text,
                             [p.start, p.end],
                             &sentence.quotes,
@@ -410,13 +412,13 @@ pub(super) fn resolve(
                     continue;
                 }
                 let reporter = !m.quoted
-                    && super::dialogue::names_quoted_speaker(
+                    && crate::heuristic::dialogue::names_quoted_speaker(
                         sentence.text,
                         [m.start, m.end],
                         &sentence.quotes,
                         &ENGLISH,
                     );
-                let addressed = super::dialogue::names_addressed_participant(
+                let addressed = crate::heuristic::dialogue::names_addressed_participant(
                     sentence.text,
                     m,
                     &sentence.quotes,
@@ -433,7 +435,7 @@ pub(super) fn resolve(
                 }
             }
         }
-        let common = super::dialogue::common_words(text, proposed.iter().copied());
+        let common = crate::heuristic::dialogue::common_words(text, proposed.iter().copied());
         for id in proposed.into_iter().filter(|id| !common.contains(*id)) {
             additions.insert(
                 id.to_string(),
@@ -460,7 +462,7 @@ pub(super) fn resolve(
                     && !established.contains(m.normalized.as_str())
                     && !document.register.is_thing(&m.normalized)
             }) {
-                if speech::introduces_single_quote(&sentence.text[m.end..]) {
+                if speech::introduces_single_quote(&sentence.text[m.end..], document.speech_verbs) {
                     additions
                         .entry(m.normalized.clone())
                         .or_insert_with(|| {
@@ -775,7 +777,7 @@ fn opening_addressee<'a>(
 ) -> Option<(&'a EntityCandidate, usize)> {
     let [start, end] = *line.spoken_spans.first()?;
     let content = text[start..end]
-        .trim_start_matches(crate::heuristic::quotes::is_quote_mark)
+        .trim_start_matches(crate::heuristic::dialogue::quotes::is_quote_mark)
         .trim_start();
     let at = end - content.len();
     let i = document
@@ -848,8 +850,10 @@ fn recover_narrative_subjects(document: &Document<'_>, mentions: &mut [Vec<Entit
                 [candidate]
                     if !candidate.pronoun
                         && !document.register.is_thing(&candidate.normalized)
-                        && super::events::narrative_subject(sentence.text, &mentions[i])
-                            == Some(0) =>
+                        && crate::heuristic::events::narrative_subject(
+                            sentence.text,
+                            &mentions[i],
+                        ) == Some(0) =>
                 {
                     Some((i, None))
                 }
@@ -878,7 +882,8 @@ fn recover_narrative_subjects(document: &Document<'_>, mentions: &mut [Vec<Entit
             .filter(|mention| mention.start < surface.len())
         {
             if existing.normalized != candidate.normalized
-                || super::events::narrative_subject(sentence.text, &mentions[i]) != Some(0)
+                || crate::heuristic::events::narrative_subject(sentence.text, &mentions[i])
+                    != Some(0)
             {
                 anchor = None;
             } else {
@@ -893,8 +898,10 @@ fn recover_narrative_subjects(document: &Document<'_>, mentions: &mut [Vec<Entit
         }
         .mention(&candidate.normalized);
         if i - from == 1 && !sentence.paragraph_start
-            || super::events::narrative_subject(sentence.text, std::slice::from_ref(&mention))
-                == Some(0)
+            || crate::heuristic::events::narrative_subject(
+                sentence.text,
+                std::slice::from_ref(&mention),
+            ) == Some(0)
         {
             mentions[i].insert(0, mention);
             anchor = Some((from, Some(gender)));

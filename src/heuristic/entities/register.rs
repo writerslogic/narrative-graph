@@ -1,5 +1,5 @@
-use super::entities::EntityCandidate;
-use super::pack::LanguagePack;
+use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::pack::LanguagePack;
 use crate::types::Gender;
 use std::collections::BTreeMap;
 
@@ -182,6 +182,13 @@ impl Register {
             .is_some_and(|e| Entry::wins(e.personal(), e.thing()))
     }
 
+    /// Whether a title or at least two pronouns mark the name as a person's.
+    pub fn is_repeatedly_personal(&self, name: &str) -> bool {
+        self.entries
+            .get(name)
+            .is_some_and(|e| e.personal() >= 2 * SIGHTING)
+    }
+
     pub fn is_thing(&self, name: &str) -> bool {
         self.entries
             .get(name)
@@ -198,7 +205,7 @@ impl Register {
         self.entries.get(name).and_then(Entry::gender)
     }
 
-    pub(super) fn title_gender(&self, name: &str) -> Option<Gender> {
+    pub(crate) fn title_gender(&self, name: &str) -> Option<Gender> {
         let entry = self.entries.get(name)?;
         match (entry.masculine_title, entry.feminine_title) {
             (true, false) => Some(Gender::Masculine),
@@ -241,7 +248,7 @@ impl Register {
     }
 }
 
-pub(super) fn classify(pronoun: &str, pack: &LanguagePack) -> Option<PronounClass> {
+pub(crate) fn classify(pronoun: &str, pack: &LanguagePack) -> Option<PronounClass> {
     let has = |list: &[&str]| list.iter().any(|p| pronoun.eq_ignore_ascii_case(p));
 
     if has(pack.masculine_pronouns) {

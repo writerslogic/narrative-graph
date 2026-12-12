@@ -1,10 +1,15 @@
-use super::coreference::Sentence;
+pub(super) mod listeners;
+pub(super) mod quotes;
+pub(super) mod resolver;
+pub(super) mod script;
+use super::entities::coreference::Sentence;
+use super::entities::register::Register;
 use super::entities::EntityCandidate;
 use super::pack::LanguagePack;
-use super::quotes::{is_quote_mark, is_speech_mark, QuoteMap};
-use super::register::Register;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
+use crate::text::paragraph_break;
 use crate::types::{CastMember, Dialogue, DialogueLine};
+use quotes::{is_quote_mark, is_speech_mark, QuoteMap};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod lines;
@@ -713,18 +718,6 @@ fn compact_report(
                 || subject(first) && second.ends_with("ly") && report(word)
         }
     }
-}
-
-pub(super) fn paragraph_break(gap: &str) -> bool {
-    let mut segments = gap.split('\n').skip(1);
-    let mut between = segments.next();
-    for segment in segments {
-        if between.is_some_and(|s| s.trim().is_empty()) {
-            return true;
-        }
-        between = Some(segment);
-    }
-    false
 }
 
 pub fn is_rule(rule: &str) -> bool {

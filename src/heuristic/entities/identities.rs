@@ -103,7 +103,7 @@ fn reduce<'a>(forms: impl Iterator<Item = &'a str>) -> Option<Reduced> {
     (!reduced.name.is_empty()).then_some(reduced)
 }
 
-pub(super) fn form(name: &str) -> String {
+pub(crate) fn form(name: &str) -> String {
     name.to_lowercase()
         .split(|c: char| c.is_whitespace() || c == '.' || c == '_')
         .filter(|word| !word.is_empty())
@@ -111,7 +111,7 @@ pub(super) fn form(name: &str) -> String {
         .join(" ")
 }
 
-pub(super) fn with_cast(opts: &Options) -> Cow<'_, Options> {
+pub(crate) fn with_cast(opts: &Options) -> Cow<'_, Options> {
     if opts.cast.is_empty() {
         return Cow::Borrowed(opts);
     }
@@ -153,7 +153,7 @@ fn keeps_apart(a: &BTreeSet<String>, b: &BTreeSet<String>, separate: &[[String; 
         .any(|[x, y]| a.contains(x) && b.contains(y) || a.contains(y) && b.contains(x))
 }
 
-pub(super) fn can_reassign(
+pub(crate) fn can_reassign(
     surface: &str,
     id: &str,
     target: &crate::CharacterProfile,
@@ -222,7 +222,7 @@ fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usiz
 }
 
 // Cast identities and caller-supplied separations constrain redirects transitively.
-pub(super) fn constrain_redirects(
+pub(crate) fn constrain_redirects(
     redirects: &mut BTreeMap<String, String>,
     forms: &BTreeMap<String, BTreeSet<String>>,
     opts: &Options,
@@ -436,7 +436,7 @@ pub(crate) fn join_forcing(
         profile.family = family;
         profile.gender = gender;
     }
-    super::ids::rewrite_ids(document, &rename, &BTreeSet::new());
+    crate::heuristic::entities::ids::rewrite_ids(document, &rename, &BTreeSet::new());
     rename
 }
 

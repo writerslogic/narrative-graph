@@ -490,8 +490,6 @@ mod tests {
         assert_eq!((plans[0].token_start, plans[0].token_end), (0, WINDOW));
         assert_eq!(plans[0].mentions, vec![(0, 1, 1), (1, 6, 6)]);
         assert_eq!(plans[0].quotes, vec![(0, 2, 4)]);
-        // The second window starts half a window later, so the mention that
-        // straddled the first boundary is now whole inside it.
         let half = WINDOW / 2;
         assert_eq!(
             (plans[1].token_start, plans[1].token_end),
@@ -648,7 +646,6 @@ mod tests {
     #[test]
     fn bio_spans_join_subwords_and_titles_attach_to_people() {
         let text = "Mr. Darcy met Eliza beth";
-        // Tokens: Mr. | Darcy | met | Eliza | beth (same word as Eliza)
         let offsets = vec![(0, 0), (0, 3), (4, 9), (10, 13), (14, 19), (20, 24), (0, 0)];
         let words = vec![None, Some(0), Some(1), Some(2), Some(3), Some(3), None];
         let mut spans = decode_bio(
@@ -666,7 +663,6 @@ mod tests {
                 ("Eliza beth".into(), "PER".into(), 14, 24),
             ]
         );
-        // An I- label of another type starts a new span; punctuation-only spans drop.
         let offsets = vec![(0, 5), (6, 12), (13, 14)];
         let spans = decode_bio(
             &[7, 4, 3],

@@ -266,7 +266,7 @@ fn track(turns: &[Turn], chosen: &mut Vec<Option<Identity>>, earlier: bool, reco
 #[cfg(test)]
 mod tests {
     use super::{speakers, Candidate, QuoteMerging, Resolution, Turn};
-    use crate::heuristic::resolver::speech::FEATURE_COUNT;
+    use crate::heuristic::dialogue::resolver::speech::FEATURE_COUNT;
 
     fn turn(choices: &[(usize, f32)]) -> Turn {
         Turn {

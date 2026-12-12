@@ -1,5 +1,6 @@
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
+use narrative_graph::error::{NarrativeGraphError, TEXT_LIMIT};
 use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
@@ -238,16 +239,43 @@ impl From<Lang> for Language {
     }
 }
 
+/// Reads at most `TEXT_LIMIT` bytes into memory and refuses a longer input.
 fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
+    let limit = TEXT_LIMIT as u64 + 1;
+    let mut bytes = Vec::new();
     if input.as_os_str() == "-" {
-        let mut buffer = String::new();
         io::stdin()
-            .read_to_string(&mut buffer)
+            .lock()
+            .take(limit)
+            .read_to_end(&mut bytes)
             .context("failed to read stdin")?;
-        Ok(buffer)
-    } else {
-        fs::read_to_string(input).with_context(|| format!("failed to read {}", input.display()))
+        if bytes.len() > TEXT_LIMIT {
+            anyhow::bail!(
+                "stdin is over the {TEXT_LIMIT}-byte limit; split it into chapters or sections"
+            );
+        }
+        return String::from_utf8(bytes).context("stdin is not UTF-8");
     }
+    let failed = || format!("failed to read {}", input.display());
+    let file = fs::File::open(input).with_context(failed)?;
+    let length = file.metadata().with_context(failed)?.len();
+    if length > TEXT_LIMIT as u64 {
+        return Err(NarrativeGraphError::TextTooLong {
+            length: usize::try_from(length).unwrap_or(usize::MAX),
+            limit: TEXT_LIMIT,
+        }
+        .into());
+    }
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .with_context(failed)?;
+    if bytes.len() > TEXT_LIMIT {
+        anyhow::bail!(
+            "{} grew past the {TEXT_LIMIT}-byte limit while it was read",
+            input.display()
+        );
+    }
+    String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8", input.display()))
 }
 
 fn write_json_line(mut out: impl Write, value: &impl serde::Serialize) -> anyhow::Result<()> {

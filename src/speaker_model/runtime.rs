@@ -9,13 +9,14 @@
 //! window preparation rewrites.
 
 use super::manifest::SpeakerManifest;
+use crate::heuristic::analyze_document_as_trained;
 use crate::joint::document_windows;
 use crate::joint::runtime::{
     pick, scorable, select, MultiHead, UnexpectedGraph, WindowChoice, WindowInputs,
 };
 use crate::joint::scene::{canonical_name, hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
 use crate::narrative_model::{read_file, NarrativeModelError, TEXT_LIMIT};
-use crate::{analyze_document, DocumentAnalysis, Options};
+use crate::{DocumentAnalysis, Options};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tokenizers::Tokenizer;
@@ -100,7 +101,6 @@ pub struct SpeakerAnalysis {
     pub windows: usize,
 }
 
-/// One quotation a window carried.
 #[derive(Debug, Clone)]
 struct Site {
     turn: usize,
@@ -230,10 +230,10 @@ impl SpeakerModel {
     /// The speaker of every quotation in `text`. A quotation no window could score is still
     /// listed, with no speaker (see [`SpeakerQuote::speaker`]).
     ///
-    /// The text is read with the crate's default [`Options`], the reader's quotations and
-    /// characters are prepared into windows as the model was trained and scored, and each
-    /// quotation is scored in the one window that carries it. All
-    /// offsets in the result are UTF-8 byte offsets into `text`.
+    /// The text is read with the crate's default [`Options`] and the speech verbs the model was
+    /// trained with, the reader's quotations and characters are prepared into windows as the
+    /// model was trained and scored, and each quotation is scored in the one window that carries
+    /// it. All offsets in the result are UTF-8 byte offsets into `text`.
     ///
     /// Errors are `execution`: an empty text (`speaker_text_empty`), a text longer than
     /// [`TEXT_LIMIT`] bytes (`speaker_text_limit`), a text the reader or the window
@@ -259,7 +259,7 @@ impl SpeakerModel {
         if text.len() > TEXT_LIMIT {
             return Err(Failure::execution("speaker_text_limit"));
         }
-        let mut document = analyze_document(text, &Options::default())
+        let mut document = analyze_document_as_trained(text, &Options::default())
             .map_err(|_| Failure::execution("speaker_text_analysis"))?;
         let source = Source::new(text);
         let mut anchors = Vec::new();

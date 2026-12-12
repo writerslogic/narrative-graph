@@ -1,5 +1,11 @@
+pub(super) mod coreference;
+pub(super) mod identities;
+pub(super) mod ids;
+pub(super) mod kinds;
+pub(super) mod names;
+pub(super) mod register;
+use super::dialogue::quotes::QuoteMap;
 use super::pack::LanguagePack;
-use super::quotes::QuoteMap;
 use std::collections::BTreeMap;
 
 /// A source mention with a half-open byte range in the input.

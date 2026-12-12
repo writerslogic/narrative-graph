@@ -86,7 +86,7 @@ Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64, arm64; glibc and mu
 | `bindings` | TypeScript declarations via `ts-rs` | `serde`, `ts-rs` |
 | `node-api` | The Node addon | `napi`, `napi-derive`, `napi-build` |
 | `cli` | The `narrative-graph` binary | `clap`, `anyhow` |
-| `model` | Local DeBERTa relation extraction and the narrative coreference model | Tract, SentencePiece, tokenizers, sha2 |
+| `model` | Local DeBERTa relation extraction, the narrative coreference model and the speaker model | Tract, SentencePiece, tokenizers, sha2, regex |
 
 ## What It Extracts
 

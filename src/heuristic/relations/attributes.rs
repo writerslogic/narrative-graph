@@ -1,10 +1,11 @@
-use super::coreference::genitive_head;
-use super::entities::EntityCandidate;
-use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
-use super::relations::{
+use crate::heuristic::entities::coreference::genitive_head;
+use crate::heuristic::entities::kinds::classify;
+use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::pack::{LanguagePack, Slot};
+use crate::heuristic::relations::{
     clitic_len, conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use crate::text::skip_space;
 use crate::types::AttributeEvidence;
 
 const COLOURS: &[&str] = &[
@@ -75,7 +76,7 @@ const NUMBERS: &[&str] = &[
 
 type Vocabulary = &'static [&'static [&'static str]];
 
-pub(super) fn extract(
+pub(crate) fn extract(
     text: &str,
     offset: usize,
     mentions: &[EntityCandidate],
@@ -269,10 +270,6 @@ fn core(text: &str, words: &[(usize, usize)], vocabulary: Vocabulary) -> bool {
             .split('-')
             .any(|piece| vocabulary.iter().any(|list| list.contains(&piece)))
     })
-}
-
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
 }
 
 fn next_word(text: &str, at: usize) -> Option<(usize, usize)> {

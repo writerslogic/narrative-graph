@@ -390,7 +390,7 @@ $ echo "Elena is Marco's sister. Marco mentors Dev, who works at the Archive." \
 ]
 ```
 
-Confidence is `score_confidence(base, gap)` (`src/heuristic/cooccurrence.rs`):
+Confidence is `score_confidence(base, gap)` (`src/heuristic/relations/cooccurrence.rs`):
 a base score carried by the pattern that matched — stated kinship and role
 highest, then direct verb patterns, then social stance and relative-clause
 patterns — reduced by up to 15% as the character gap between subject and
@@ -925,15 +925,15 @@ tests that read none are slow in debug builds.
 | `tests/litbank.rs` `named_character_links_and_event_triggers` | `NG_LITBANK_ROOT` |
 | `tests/litbank.rs` `relation_calibration_matches_adjudications` | `NG_LITBANK_ROOT` |
 | `tests/perf_worst_case.rs` (four tests) | none |
-| `src/narrative_model/mod.rs` `quotations_with_many_spoken_spans` | none |
-| `src/heuristic/script.rs` `apply_on_a_long_script_with_one_speaker_runs` | none |
+| `src/narrative_model.rs` `quotations_with_many_spoken_spans` | none |
+| `src/heuristic/dialogue/script.rs` `apply_on_a_long_script_with_one_speaker_runs` | none |
 | `src/heuristic/chinese.rs` `vocatives_in_one_comma_only_sentence` | none |
 | `src/heuristic/relations.rs` `extract_relations_on_an_unpunctuated_name_list` | none |
 | `src/speaker_model/runtime/tests.rs` `a_real_export_names_the_speakers_of_a_scene` | `SPEAKER_MODEL_DIR` |
 | `src/speaker_model/runtime/tests.rs` `analyze_writes_the_scored_prediction_format` | `SPEAKER_MODEL_DIR`, `SPEAKER_PARITY_IN`, `SPEAKER_PARITY_OUT` |
 | `src/speaker_model/runtime/tests.rs` `a_real_export_gives_one_result_serial_reordered_and_threaded` | `SPEAKER_MODEL_DIR` |
 | `src/speaker_model/manifest.rs` `exported_manifest_matches_its_artifacts` | `SPEAKER_MANIFEST_DIR`, `SPEAKER_MANIFEST_MODEL` |
-| `src/joint/mod.rs` `roster_preparation_matches_the_training_build` | `JOINT_ROSTER_IN`, `JOINT_ROSTER_OUT`, `JOINT_WINDOWS_OUT` (optional), `JOINT_TOKENIZER` (with `JOINT_WINDOWS_OUT`), `JOINT_NOMINAL` (optional) |
-| `src/joint/mod.rs` `speakers_match_the_scored_predictions` | `JOINT_MODEL`, `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_PREDICTIONS`, `JOINT_FROM_TEXT` (optional) |
-| `src/joint/mod.rs` `reader_stages` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_STAGES_OUT`, `JOINT_FROM_TEXT` (optional) |
-| `src/joint/mod.rs` `scorer_inputs` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_SCORER_OUT`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint.rs` `roster_preparation_matches_the_training_build` | `JOINT_ROSTER_IN`, `JOINT_ROSTER_OUT`, `JOINT_WINDOWS_OUT` (optional), `JOINT_TOKENIZER` (with `JOINT_WINDOWS_OUT`), `JOINT_NOMINAL` (optional) |
+| `src/joint.rs` `speakers_match_the_scored_predictions` | `JOINT_MODEL`, `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_PREDICTIONS`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint.rs` `reader_stages` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_STAGES_OUT`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint.rs` `scorer_inputs` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_SCORER_OUT`, `JOINT_FROM_TEXT` (optional) |

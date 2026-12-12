@@ -7,11 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `as_str` on the output enums returns the same name as their JSON and Node
+  output.
+- `PartialEq` on `TripleCandidate`, `AggregateTriple`, `Conflict`, `Analysis`,
+  `Options`, `DocumentAnalysis`, `FactOccurrence` and `SeriesAggregate`;
+  `PartialEq` and `Eq` on `PropositionEvidence`; `Clone` and `PartialEq` on
+  `NarrativeGraphError`.
+
+### Fixed
+
+- Node: series chapters with non-ASCII text no longer panic when an analysis
+  span is absent from the timeline.
+- Node: `analyzeAsyncNapi` rejects over-limit text before queuing work.
+- Proposition keys trim whitespace around entity ids.
+
 ## [0.5.0] - 2026-12-12
 
 The npm package does not include the speaker model runtime. The default
-`npm run build` is lean; `npm run build:model` is an opt-in build that adds
-`SpeakerModel`. Released npm archives therefore have no `SpeakerModel` export.
+`npm run build` is lean, and `SpeakerModel.load` and `fromBytes` throw in it;
+`npm run build:model` is an opt-in build that runs the model.
 
 ### Added
 
@@ -30,11 +46,12 @@ The npm package does not include the speaker model runtime. The default
   and are re-exported at the crate root.
 - Roster slots map to canonical document characters, so a speaker can be
   matched to a character in the document analysis.
-- Node: `SpeakerModel` and the `SpeakerAnalysis`, `SpeakerCharacter` and
-  `SpeakerQuote` types, available when the addon is built with
-  `npm run build:model`. `npm run build:debug:model` is the debug variant.
-- `narrative_model::TEXT_LIMIT` and `narrative_graph::error::TEXT_LIMIT`
-  (1 MiB) document the largest text one call accepts.
+- Node: `SpeakerModel` (`load`, `fromBytes`, `analyzeSpeakers`) and the
+  `SpeakerAnalysis`, `SpeakerCharacter` and `SpeakerQuote` types, with UTF-16
+  offsets. The model runs only in an addon built with `npm run build:model`;
+  `npm run build:debug:model` is the debug variant.
+- `narrative_graph::error::TEXT_LIMIT` (1 MiB) is the largest text one call
+  accepts. `narrative_model::TEXT_LIMIT` is the same constant.
 - `narrative_model::quotations` collects quotation spans for the narrative
   model from Graph's dialogue spans, which include single-quoted speech, plus
   any double-quoted spans the dialogue output omits.
@@ -42,6 +59,9 @@ The npm package does not include the speaker model runtime. The default
 
 ### Changed
 
+- `ConflictKind`, `EventKind`, `KnowledgeKind`, `MentionKind` and
+  `RelationshipState` are `#[non_exhaustive]`, like the other extensible
+  output enums.
 - The narrative model fills speakers its attribution head leaves outside the
   window from the previous quotation across a short unpunctuated tag, from the
   quotation two back in a two-speaker exchange, or from the nearest preceding
@@ -53,58 +73,79 @@ The npm package does not include the speaker model runtime. The default
   the speaker output types are `#[non_exhaustive]`. Matches on the enums need
   a wildcard arm, and the structs cannot be built with a struct literal
   outside the crate.
-- Breaking: every heuristic entry point returns
+- Breaking: every document-level heuristic entry point returns
   `NarrativeGraphError::TextTooLong` for text longer than `TEXT_LIMIT` bytes
-  instead of working on it.
+  instead of working on it. The Node functions and the CLI fail with the same
+  message, and the CLI reads no more than the limit into memory.
+  `extract_entities`, which reads one sentence, is unchanged.
 - Breaking: `narrative_model::SPAN_LIMIT` rises from 10,000 to `TEXT_LIMIT / 8`
   (131,072), so a maximal text can carry a span for every eight bytes.
 - Breaking: `SpannedTriple` is removed. It was unused.
-- Breaking: `narrative_model` quotations that no window carried are reported
-  with `SpeakerSource::Unscored` and confidence 0.0, instead of a guessed
-  speaker. `SpeakerAnalysis` lists every quotation.
+- Breaking: `heuristic::pack::LanguagePack` gains `ambiguous_abbreviations`,
+  which takes the conditional abbreviations listed below out of
+  `abbreviations`.
+- Breaking: `narrative_model` quotations that no window carried have
+  confidence 0.0 instead of 1.0, and `SpeakerSource::Unscored` unless a
+  fallback rule supplies the speaker.
 - `content_key` and `canonical_key` values change for verbs. The same verb now
   gets one key across base, past, third-person and `-ing` forms (`added`,
   `decided`, `agreed`, `going`, `goes`, `died` and `dies` previously
-  diverged). Stored keys for these verbs will not match new output.
-- Sentences end after an abbreviation such as `Mr.` only when a lowercase word
-  or digit does not follow, and also end at a pronoun or stray capital letter
-  before a period.
+  diverged). A base ending in `c` is read as taking a silent `e`, so `synced`
+  keys as `synce` while `sync` keys as `sync`. Stored keys for these verbs
+  will not match new output.
+- `al.`, `est.`, `min.`, `max.`, `ave.`, `no.`, `ed.` and `fig.` end a
+  sentence unless a lowercase word or digit follows. `Mr.`, `Co.`, `Ft.`,
+  `Vol.`, `pp.` and the other titles never do, as before. A single capital
+  letter and a period are read as an initial when another initial follows;
+  otherwise they end a sentence when the letter is `I` or the next word is a
+  pronoun or a common sentence opener.
 - Capitalized name runs end at a blank line, and blank lines are detected the
   same way for LF and CRLF text.
-- Quotes pair by opener kind, so German and guillemet quotations close.
+- Quotes pair by opener kind, so German and guillemet quotations close, also
+  when the quotation runs across sentences.
 - A `when` or `while` overlap link runs from the governing event to the
-  subordinate event on every backend.
-- Words ending in `-ed` that are not verbs are no longer read as participles.
-- A verb reached through `then` or `and` is read as one event.
+  subordinate event when events are read from dependency syntax, as it
+  already did elsewhere.
+- Common `-ed` words that are not verbs, such as `hundred`, `sacred`, `aged`
+  and `indeed`, are no longer read as participles.
+- A lock or transfer verb after `then` or `and` is reported once, not twice.
 - `pursued` and `persisted` count as speech verbs, so resume cues resolve.
 - Transfer evidence is emitted in document order.
 - A lock stated after any number of `of` phrases is found.
 - A character's identity evidence outranks name lists and place or
   organization head classes, so a person is no longer filed as a place or
-  organization.
-- Section headings are no longer read as play-script speakers.
-- Kin nouns after a hyphen are rejected unless listed. Chinese kin terms must
-  end in the copula rule, and surnames that end an ordinary Chinese word are
-  ignored.
+  organization. Against a head class such as `Park` or `Hall` it takes a
+  title or two pronouns.
+- Section headings, including hyphenated numbers such as `CHAPTER
+  TWENTY-ONE`, are no longer read as play-script speakers, and a script
+  needs a speaker who speaks more than once.
+- Kin nouns after a hyphen are rejected unless listed. In the Chinese copula
+  rule a kin term must end the clause or be followed by punctuation or a
+  sentence particle, so 女婿 no longer reads as 女. The last character of a
+  common word such as 对方 or 东方 is not read as a surname before a title.
 - `fiancé` and `fiancée` match with accents. Relation phrases without a
   copula match, and `been` is treated as filler.
 - `one year old` reads as an age.
-- `will` and `may` stay given names when reader ids are cleaned.
 - Character ids are renamed and purged consistently in the analysis, timeline
-  and every evidence field.
-- The CLI writes each JSON result through one line writer. A closed pipe ends
-  a run quietly.
+  and every evidence field, including event locations and knowledge topics.
+  A dialogue line whose speaker is dropped loses its
+  `speaker` and `tag_span` instead of naming a character that is not listed.
+- `document --speaker-candidates` output ends in a newline, like the other
+  JSON output, and a closed pipe ends a run quietly.
 
 ### Fixed
 
 - Role matches that fold to a non-role word no longer panic.
 - The speaker model runs only the speaker head, so windows with one quotation
-  work on tract 0.23.11.
+  work on current tract 0.23 releases.
 - Quotations merge across an interruption using the speech verbs the model
   was trained with.
-- Raw-text windows name characters the way the training reader did, so
-  leading function words, salutations and clause-break punctuation no longer
-  end up in character ids.
+- The speaker model's raw-text windows name characters the way the training
+  reader did, so leading function words, salutations and clause-break
+  punctuation no longer end up in character ids. A leading `will` or `may` is
+  kept where the text shows it is a given name. The speaker model's reader
+  uses the speech verbs it was trained with, without `pursued` and
+  `persisted`.
 - Speed: quote lookups, vocative and attribution lookups in Chinese, script
   turn lookups, clause and question lookups for relation candidates, and
   anaphoric object resolution no longer rescan the text for each query.

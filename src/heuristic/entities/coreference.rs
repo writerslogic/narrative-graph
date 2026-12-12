@@ -2,37 +2,38 @@ mod epithets;
 mod narration;
 mod reporters;
 
-use super::context::Context;
-use super::entities::{self, EntityCandidate, Pronoun};
-use super::kinds::{self, Kind};
-use super::pack::LanguagePack;
-use super::quotes::QuoteMap;
-use super::register::{self, PronounClass, Register};
-use super::relations::{self, Scope, Stance};
-use super::{dialogue, identities, segment};
+use crate::heuristic::context::Context;
+use crate::heuristic::dialogue::quotes::QuoteMap;
+use crate::heuristic::entities::kinds::{self, Kind};
+use crate::heuristic::entities::register::{self, PronounClass, Register};
+use crate::heuristic::entities::{self, EntityCandidate, Pronoun};
+use crate::heuristic::pack::LanguagePack;
+use crate::heuristic::relations::{self, Scope, Stance};
+use crate::heuristic::{dialogue, entities::identities, segment};
+use crate::text::unique;
 use crate::types::{CharacterProfile, FamilyLink, Gender, Options};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-pub(super) struct Sentence<'a> {
+pub(crate) struct Sentence<'a> {
     pub text: &'a str,
     pub start: usize,
     pub quotes: QuoteMap,
     pub opened: bool,
     pub paragraph_start: bool,
-    pub(super) blank_line: bool,
+    pub(crate) blank_line: bool,
     named: Vec<EntityCandidate>,
     definitions: Vec<[usize; 2]>,
     descriptions: Vec<EntityCandidate>,
 }
 
-pub(super) struct ReportedSpeaker {
+pub(crate) struct ReportedSpeaker {
     pub profile: CharacterProfile,
     pub mentions: Vec<(usize, EntityCandidate)>,
 }
 
-pub(super) struct Document<'a> {
+pub(crate) struct Document<'a> {
     pub sentences: Vec<Sentence<'a>>,
-    pub(super) single_quotes: Vec<[usize; 2]>,
+    pub(crate) single_quotes: Vec<[usize; 2]>,
     pub register: Register,
     narrator: Option<String>,
     cast: BTreeSet<String>,
@@ -40,6 +41,7 @@ pub(super) struct Document<'a> {
     descriptions: BTreeMap<String, BTreeSet<String>>,
     roles: BTreeMap<(String, &'static str), BTreeSet<String>>,
     distinct_titles: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) speech_verbs: &'static [&'static str],
 }
 
 impl<'a> Document<'a> {
@@ -54,7 +56,7 @@ impl<'a> Document<'a> {
         let mut document = Self {
             sentences: Vec::new(),
             single_quotes: if revise_identities {
-                super::resolver::single_quote_spans(text).collect()
+                crate::heuristic::dialogue::resolver::single_quote_spans(text).collect()
             } else {
                 Vec::new()
             },
@@ -65,11 +67,11 @@ impl<'a> Document<'a> {
             descriptions: BTreeMap::new(),
             roles: BTreeMap::new(),
             distinct_titles: BTreeMap::new(),
+            speech_verbs: pack.speech_verbs,
         };
         let mut previous_end = 0;
-        let mut open = false;
-        let mut single = false;
-        let paragraph_break = if super::context::has_blank_line(text) {
+        let mut open = None;
+        let paragraph_break = if crate::heuristic::context::has_blank_line(text) {
             2
         } else {
             1
@@ -81,21 +83,21 @@ impl<'a> Document<'a> {
                 .count();
             let paragraph_start = breaks >= paragraph_break;
             // A quote left open continues onto a new line unless that line opens with its own mark.
-            let opened = open
-                && (!paragraph_start
-                    || !sentence
-                        .trim_start()
-                        .starts_with(|c: char| super::quotes::is_speech_mark(c)));
-            let quotes = QuoteMap::scan_carrying(sentence, opened, single);
-            open = quotes.open_at_end;
-            single = quotes.single_at_end;
+            let opened = open.filter(|_| {
+                !paragraph_start
+                    || !sentence.trim_start().starts_with(|c: char| {
+                        crate::heuristic::dialogue::quotes::is_speech_mark(c)
+                    })
+            });
+            let quotes = QuoteMap::scan_carrying(sentence, opened);
+            open = quotes.opener_at_end;
             previous_end = start + sentence.len();
             document.sentences.push(Sentence {
                 text: sentence,
                 start,
                 named: entities::named_mentions(sentence, aliases, pack, &quotes),
                 quotes,
-                opened,
+                opened: opened.is_some(),
                 paragraph_start,
                 blank_line: breaks >= 2,
                 definitions: Vec::new(),
@@ -111,7 +113,11 @@ impl<'a> Document<'a> {
             revise_identities.then_some(&mut document.distinct_titles),
         );
         if revise_identities {
-            super::resolver::asserted_aliases(&document.sentences, &mut redirects, opts);
+            crate::heuristic::dialogue::resolver::asserted_aliases(
+                &document.sentences,
+                &mut redirects,
+                opts,
+            );
         }
         if !opts.cast.is_empty() || !opts.separate.is_empty() {
             let mut forms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -422,17 +428,17 @@ impl<'a> Document<'a> {
         profiles.into_values().collect()
     }
 
-    pub(super) fn title_distinguishes(&self, title: &str, full: &str) -> bool {
+    pub(crate) fn title_distinguishes(&self, title: &str, full: &str) -> bool {
         self.distinct_titles
             .get(title)
             .is_some_and(|ids| ids.contains(full))
     }
 
-    pub(super) fn narrator(&self) -> Option<&str> {
+    pub(crate) fn narrator(&self) -> Option<&str> {
         self.narrator.as_deref()
     }
 
-    pub(super) fn description_options<'s>(
+    pub(crate) fn description_options<'s>(
         &'s self,
         sentence: &Sentence<'_>,
         pack: &LanguagePack,
@@ -445,11 +451,11 @@ impl<'a> Document<'a> {
             })
     }
 
-    pub(super) fn has_ambiguous_descriptions(&self) -> bool {
+    pub(crate) fn has_ambiguous_descriptions(&self) -> bool {
         self.descriptions.values().any(|owners| owners.len() > 1)
     }
 
-    pub(super) fn described_reporters(
+    pub(crate) fn described_reporters(
         &self,
         mentions: &[Vec<EntityCandidate>],
         pack: &LanguagePack,
@@ -562,7 +568,9 @@ impl<'a> Document<'a> {
                 .find(|m| {
                     m.end <= pronoun.start
                         && !m.quoted
-                        && super::knowledge::tell_verb(sentence.text[m.end..pronoun.start].trim())
+                        && crate::heuristic::relations::knowledge::tell_verb(
+                            sentence.text[m.end..pronoun.start].trim(),
+                        )
                 })
                 .map(|m| m.normalized.as_str())
         } else {
@@ -611,14 +619,13 @@ impl<'a> Document<'a> {
             }
         }
         if !agreeing.is_empty() {
-            return unique(agreeing.into_iter());
+            return unique(agreeing);
         }
         if compatible.len() > 1 {
             return None;
         }
         if !possessive && pack.subject_pronouns.contains(&pronoun.text) {
-            if let Some(name) =
-                unique(compatible.into_iter()).filter(|name| self.register.is_established(name))
+            if let Some(name) = unique(compatible).filter(|name| self.register.is_established(name))
             {
                 return Some(name);
             }
@@ -751,7 +758,7 @@ impl<'a> Document<'a> {
 const RECENT_SENTENCES: usize = 3;
 
 #[derive(Default)]
-pub(super) struct Recent {
+pub(crate) struct Recent {
     sentences: VecDeque<Vec<String>>,
 }
 
@@ -798,11 +805,6 @@ fn narrator_introductions<'a>(
             })
         })
         .collect()
-}
-
-fn unique<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
-    let only = values.next()?;
-    values.next().is_none().then_some(only)
 }
 
 fn overlaps(mentions: &[EntityCandidate], start: usize, end: usize) -> bool {
@@ -970,7 +972,7 @@ fn describes(
     if !sentence.quotes.contains_span(text, first, last)
         || relations::conditioned_before(text, first, pack)
         || text
-            .trim_end_matches(super::quotes::is_quote_mark)
+            .trim_end_matches(crate::heuristic::dialogue::quotes::is_quote_mark)
             .ends_with('?')
     {
         return false;
@@ -1060,7 +1062,7 @@ fn inverse_role(role: &str, gender: Option<Gender>) -> Option<&'static str> {
     (!name.is_empty()).then_some(name)
 }
 
-pub(super) fn genitive_head(
+pub(crate) fn genitive_head(
     text: &str,
     start: usize,
     pack: &LanguagePack,
@@ -1098,7 +1100,7 @@ fn role_gender(role: &str) -> Option<Gender> {
     }
 }
 
-pub(super) fn role_gender_agrees(register: &Register, name: &str, role: &str) -> bool {
+pub(crate) fn role_gender_agrees(register: &Register, name: &str, role: &str) -> bool {
     role_gender(role)
         .zip(register.gender(name))
         .map_or(true, |(a, b)| a == b)

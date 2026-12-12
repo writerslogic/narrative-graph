@@ -9,11 +9,14 @@ pub mod heuristic;
 #[cfg_attr(not(test), allow(dead_code))]
 mod joint;
 pub mod narrative_model;
+#[cfg(all(test, feature = "model"))]
+mod onnx_test;
 mod propositions;
 mod series;
 #[cfg(feature = "model")]
 pub mod speaker_model;
 pub mod syntax;
+mod text;
 pub mod types;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};

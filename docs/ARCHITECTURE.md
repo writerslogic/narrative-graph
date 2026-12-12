@@ -1,7 +1,7 @@
 # Architecture
 
 The default extractor runs its rules in-process, sentence by sentence,
-inside `extract_candidate_triples` (`src/heuristic/mod.rs`). The opt-in
+inside `extract_candidate_triples` (`src/heuristic.rs`). The opt-in
 `StudentModel` runs a local encoder alongside the rules. It builds pairs
 from the names in each window and scores them with an ONNX checkpoint.
 
@@ -38,7 +38,7 @@ text
 split_sentences            (src/heuristic/segment.rs)
   |  honorifics, initials, ellipses, quoted dialogue
   v
-character profiles          (src/heuristic/coreference.rs)
+character profiles          (src/heuristic/entities/coreference.rs)
   |  named mentions, narrator vote, alias and family evidence
   v
 for each sentence:
@@ -48,13 +48,13 @@ for each sentence:
   extract relations and events
     |  pattern match using the resolved mentions
     v
-  score_confidence          (src/heuristic/cooccurrence.rs)
+  score_confidence          (src/heuristic/relations/cooccurrence.rs)
     |  rule strength scaled by subject-object character distance
     v
   TripleCandidate { subject, relation, object, confidence, span, rule }
   |
   v
-one of two collapses      (src/heuristic/mod.rs, src/heuristic/aggregate.rs)
+one of two collapses      (src/heuristic.rs, src/heuristic/relations/aggregate.rs)
   |  dedup_candidates: highest confidence per (subject, relation, object)
   |  aggregate:        every span per (subject, relation, object, polarity)
   v
@@ -117,7 +117,7 @@ therefore enough only for a language sharing all three; deciding otherwise is
 what the second pack is for. Selecting a pack is not yet caller-facing, since
 there is nothing to select.
 
-## The mention register (`src/heuristic/register.rs`)
+## The mention register (`src/heuristic/entities/register.rs`)
 
 Cross-sentence resolution needs facts a single sentence cannot supply: whether
 a capitalized word is a name at all, whether the name is a person, and whether
@@ -350,7 +350,7 @@ resolve to a referent. `extract_aggregates_in`, `extract_candidate_triples_in`
 and `find_conflicts_in` take it; the original entry points are unchanged and
 use an empty context.
 
-## Confidence scoring (`src/heuristic/cooccurrence.rs`)
+## Confidence scoring (`src/heuristic/relations/cooccurrence.rs`)
 
 `score_confidence(rule, gap)` starts from a base score keyed on which pattern
 matched (possessive patterns score highest, then direct verb patterns, then

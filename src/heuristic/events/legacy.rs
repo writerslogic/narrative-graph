@@ -1,10 +1,11 @@
-use super::super::coreference::genitive_head;
+use super::super::entities::coreference::genitive_head;
+use super::super::entities::kinds::{classify, Kind};
 use super::super::entities::EntityCandidate;
-use super::super::kinds::{classify, Kind};
 use super::super::pack::{LanguagePack, Slot};
 use super::super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use crate::text::skip_space;
 use crate::types::{EventCandidate, EventKind};
 
 const PREDICATES: &[(EventKind, &[&str])] = &[
@@ -115,10 +116,6 @@ pub(in crate::heuristic) fn extract(
         });
     }
     events
-}
-
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
 }
 
 fn predicate(text: &str, at: usize) -> Option<(EventKind, usize)> {

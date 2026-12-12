@@ -1,5 +1,5 @@
 use super::{Nominal, ACTOR_VERBS};
-use crate::heuristic::coreference::{
+use crate::heuristic::entities::coreference::{
     description_head, description_mention, person_descriptions, role_gender, words, Document,
 };
 use crate::heuristic::{dialogue, entities::EntityCandidate, pack::LanguagePack};

@@ -96,7 +96,7 @@ pub struct EvidenceCoverage {
 }
 
 /// An occurrence-preserving view over document evidence partitioned into passages.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct PropositionEvidence<'a> {
     pub passages: &'a [SourcePassage],
@@ -135,9 +135,7 @@ impl DocumentAnalysis {
                 return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
             }
             let i = passages.partition_point(|p| p.span[1] <= span[0]);
-            let placement = passages
-                .get(i)
-                .filter(|p| p.span[0] <= span[0] && span[1] <= p.span[1]);
+            let placement = passages.get(i).filter(|p| contains(p.span, span));
             Ok(EvidenceAnchor {
                 span,
                 owner: placement.map(|_| i),
@@ -150,7 +148,7 @@ impl DocumentAnalysis {
         for proposition in &self.propositions {
             let predicate = locate(proposition.predicate)?;
             if predicates
-                .insert(proposition.predicate, proposition)
+                .insert(proposition.predicate, (proposition, predicate))
                 .is_some()
             {
                 return Err(NarrativeGraphError::InvalidEvidenceSpan(
@@ -222,8 +220,8 @@ impl DocumentAnalysis {
                     .copied()
                     .ok_or(NarrativeGraphError::InvalidEvidenceSpan(span))
             };
-            let (state, transition) = (endpoint(link.from)?, endpoint(link.to)?);
-            let (from, to, cue) = (locate(link.from)?, locate(link.to)?, locate(link.cue)?);
+            let ((state, from), (transition, to)) = (endpoint(link.from)?, endpoint(link.to)?);
+            let cue = locate(link.cue)?;
             coverage.cross_passage_links +=
                 usize::from(matches!((from.owner, to.owner), (Some(a), Some(b)) if a != b));
             coverage.unowned_link_anchors += [from, to, cue]
@@ -272,27 +270,29 @@ impl DocumentAnalysis {
                 .binary_search_by_key(&utterance.span, |l| l.span)
                 .map(|i| &self.dialogue.lines[i])
                 .map_err(|_| NarrativeGraphError::InvalidEvidenceSpan(utterance.span))?;
-            let spoken = |span| {
-                if line
-                    .spoken_spans
+            let is_spoken = |span| {
+                line.spoken_spans
                     .iter()
                     .any(|piece| contains(utterance.span, *piece) && contains(*piece, span))
-                {
+            };
+            let spoken = |span| {
+                if is_spoken(span) {
                     locate(span)
                 } else {
                     Err(NarrativeGraphError::InvalidEvidenceSpan(span))
                 }
             };
-            let antecedent = locate(response.antecedent)?;
-            if !predicates
-                .get(&antecedent.span)
-                .and_then(|p| p.utterance)
-                .is_some_and(|piece| {
-                    contains(piece, antecedent.span) && piece[1] <= utterance.span[0]
+            let antecedent = predicates
+                .get(&response.antecedent)
+                .filter(|(p, _)| {
+                    p.utterance.is_some_and(|piece| {
+                        contains(piece, response.antecedent) && piece[1] <= utterance.span[0]
+                    })
                 })
-            {
-                return Err(NarrativeGraphError::InvalidEvidenceSpan(antecedent.span));
-            }
+                .map(|&(_, anchor)| anchor)
+                .ok_or(NarrativeGraphError::InvalidEvidenceSpan(
+                    response.antecedent,
+                ))?;
             let cue = spoken(response.cue)?;
             let argument = response
                 .argument
@@ -302,16 +302,15 @@ impl DocumentAnalysis {
             let replacement = response
                 .replacement
                 .map(|span| {
-                    if !predicates
+                    predicates
                         .get(&span)
-                        .and_then(|p| p.utterance)
-                        .is_some_and(|piece| {
-                            line.spoken_spans.contains(&piece) && contains(piece, span)
+                        .filter(|(p, _)| {
+                            p.utterance.is_some_and(|piece| {
+                                line.spoken_spans.contains(&piece) && contains(piece, span)
+                            }) && is_spoken(span)
                         })
-                    {
-                        return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
-                    }
-                    spoken(span)
+                        .map(|&(_, anchor)| anchor)
+                        .ok_or(NarrativeGraphError::InvalidEvidenceSpan(span))
                 })
                 .transpose()?;
             coverage.unowned_response_anchors += [

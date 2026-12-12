@@ -1,6 +1,6 @@
-use super::entities::EntityCandidate;
-use super::pack::{LanguagePack, Slot};
-use super::register::Register;
+use crate::heuristic::entities::register::Register;
+use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::pack::{LanguagePack, Slot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -38,8 +38,15 @@ pub fn classify(
         return Kind::Person;
     }
 
-    // Pronoun or title evidence outranks name-list and head/lead classes.
-    if register.is_person(&entity.normalized) {
+    let org = words.len() > 1 && pack.org_heads.contains(&last.as_str());
+    let place = words.len() > 1
+        && (pack.place_heads.contains(&last.as_str())
+            || pack.place_leads.contains(&first.as_str()));
+    // Pronoun or title evidence outranks name-list and head/lead classes, but one pronoun after
+    // "Hollis Hall" may mean somebody else.
+    if register.is_person(&entity.normalized)
+        && (!(org || place) || register.is_repeatedly_personal(&entity.normalized))
+    {
         return Kind::Person;
     }
 
@@ -50,13 +57,11 @@ pub fn classify(
     if pack.thing_names.contains(&whole.as_str()) || pack.temporal_names.contains(&whole.as_str()) {
         return Kind::Thing;
     }
-    if words.len() > 1 {
-        if pack.org_heads.contains(&last.as_str()) {
-            return Kind::Org;
-        }
-        if pack.place_heads.contains(&last.as_str()) || pack.place_leads.contains(&first.as_str()) {
-            return Kind::Place;
-        }
+    if org {
+        return Kind::Org;
+    }
+    if place {
+        return Kind::Place;
     }
 
     if register.is_thing(&entity.normalized) {

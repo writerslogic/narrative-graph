@@ -5,8 +5,8 @@ use PropositionKind::{
     Action, Belief, Commitment, Communication, Goal, Intention, Knowledge, Resolution, StateChange,
 };
 
+use super::super::dialogue::quotes::is_quote_mark;
 use super::super::entities::EntityCandidate;
-use super::super::quotes::is_quote_mark;
 
 const MAX_TOKENS: usize = 256;
 const MAX_NOMINAL: usize = 12;
