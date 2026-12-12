@@ -587,7 +587,22 @@ pub fn quotations(text: &str, dialogue: &crate::types::Dialogue) -> Vec<(usize, 
         .flat_map(|line| line.spoken_spans.iter().map(|&[start, end]| (start, end)))
         .filter(|&(start, end)| start < end && end <= text.len())
         .collect();
-    let spoken = spans.len();
+    // A span overlaps a spoken one when some spoken span starts before it ends and ends after it
+    // starts: the furthest end among those starting early answers that, whatever the input order.
+    let mut by_start = spans.clone();
+    by_start.sort_unstable();
+    let mut furthest_end = Vec::with_capacity(by_start.len());
+    for &(_, end) in &by_start {
+        furthest_end.push(
+            furthest_end
+                .last()
+                .map_or(end, |&last: &usize| last.max(end)),
+        );
+    }
+    let overlaps_spoken = |start: usize, end: usize| {
+        let before = by_start.partition_point(|&(a, _)| a < end);
+        before > 0 && furthest_end[before - 1] > start
+    };
     let mut open: Option<(usize, char)> = None;
     for (index, ch) in text.char_indices() {
         match (open, ch) {
@@ -595,7 +610,7 @@ pub fn quotations(text: &str, dialogue: &crate::types::Dialogue) -> Vec<(usize, 
             (None, '\u{201c}') => open = Some((index, '\u{201d}')),
             (Some((start, close)), ch) if ch == close => {
                 let end = index + ch.len_utf8();
-                if !spans[..spoken].iter().any(|&(a, b)| start < b && a < end) {
+                if !overlaps_spoken(start, end) {
                     spans.push((start, end));
                 }
                 open = None;
@@ -1058,5 +1073,128 @@ mod tests {
                 at(text, "\u{201c}Now.\u{201d}", 0)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod quotation_overlap_tests {
+    use super::quotations;
+    use crate::types::{Dialogue, DialogueLine};
+
+    fn dialogue(spoken: &[(usize, usize)]) -> Dialogue {
+        Dialogue {
+            lines: spoken
+                .iter()
+                .map(|&(start, end)| DialogueLine {
+                    speaker: None,
+                    listener: None,
+                    span: [start, end],
+                    spoken_spans: vec![[start, end]],
+                    tag_span: None,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The scan over every spoken span that the search replaced.
+    fn quotations_reference(text: &str, dialogue: &Dialogue) -> Vec<(usize, usize)> {
+        let mut spans: Vec<(usize, usize)> = dialogue
+            .lines
+            .iter()
+            .flat_map(|line| line.spoken_spans.iter().map(|&[start, end]| (start, end)))
+            .filter(|&(start, end)| start < end && end <= text.len())
+            .collect();
+        let spoken = spans.len();
+        let mut open: Option<(usize, char)> = None;
+        for (index, ch) in text.char_indices() {
+            match (open, ch) {
+                (None, '"') => open = Some((index, '"')),
+                (None, '\u{201c}') => open = Some((index, '\u{201d}')),
+                (Some((start, close)), ch) if ch == close => {
+                    let end = index + ch.len_utf8();
+                    if !spans[..spoken].iter().any(|&(a, b)| start < b && a < end) {
+                        spans.push((start, end));
+                    }
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        spans.sort_unstable();
+        spans.dedup();
+        let mut kept: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for span in spans {
+            if kept.last().map_or(true, |last| span.0 >= last.1) {
+                kept.push(span);
+            }
+        }
+        kept
+    }
+
+    #[test]
+    fn spoken_overlap_matches_a_scan_for_unordered_nested_and_touching_spans() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        let mut changed = 0;
+        for case in 0..600 {
+            let pieces = [
+                "\"a\"",
+                " ",
+                "\u{201c}b\u{201d}",
+                "x",
+                "\"",
+                "\u{201c}",
+                "\u{201d}",
+                "ccc",
+            ];
+            let text: String = (0..4 + next(30))
+                .map(|_| pieces[next(pieces.len())])
+                .collect();
+            let spoken: Vec<(usize, usize)> = (0..next(8))
+                .map(|_| {
+                    let start = next(text.len() + 2);
+                    (start, start + next(7))
+                })
+                .collect();
+            let dialogue = dialogue(&spoken);
+            let expected = quotations_reference(&text, &dialogue);
+            assert_eq!(
+                quotations(&text, &dialogue),
+                expected,
+                "case {case}: {text:?} {spoken:?}"
+            );
+            changed += usize::from(
+                expected.len() != quotations_reference(&text, &Dialogue::default()).len(),
+            );
+        }
+        assert!(
+            changed > 50,
+            "too few cases mixed spoken and unreported quotes"
+        );
+    }
+
+    /// Wall-clock only; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn quotations_with_many_spoken_spans() {
+        for n in [30_000usize, 60_000, 120_000] {
+            let mut text = " ".repeat(n);
+            text.push_str(&"\"a\" ".repeat(n));
+            let spoken: Vec<(usize, usize)> = (0..n).map(|i| (i, i + 1)).collect();
+            let dialogue = dialogue(&spoken);
+            let started = std::time::Instant::now();
+            let found = quotations(&text, &dialogue);
+            eprintln!(
+                "quotations: {n} spoken, {} spans, {:?}",
+                found.len(),
+                started.elapsed()
+            );
+        }
     }
 }

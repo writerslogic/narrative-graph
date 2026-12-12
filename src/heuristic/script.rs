@@ -1,5 +1,7 @@
 //! Speech written as a script: `NAME: words` or `NAME [direction]: words`, one turn per line.
 
+use std::collections::BTreeSet;
+
 use crate::types::{
     CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis, MentionKind,
 };
@@ -80,28 +82,57 @@ fn turns(text: &str) -> Vec<Turn> {
     found
 }
 
+/// Turns come one per line, so they are ordered and disjoint; any other slice is scanned whole.
+struct TurnSpans<'a> {
+    turns: &'a [Turn],
+    ordered: bool,
+}
+
+impl<'a> TurnSpans<'a> {
+    fn new(turns: &'a [Turn]) -> Self {
+        let ordered = turns.iter().all(|t| t.tag[0] <= t.spoken[1])
+            && turns.windows(2).all(|w| w[0].spoken[1] <= w[1].tag[0]);
+        Self { turns, ordered }
+    }
+
+    /// Whether some turn runs from its tag through its words over all of `[a, b]`.
+    fn inside(&self, a: usize, b: usize) -> bool {
+        let covers = |t: &Turn| t.tag[0] <= a && b <= t.spoken[1];
+        if !self.ordered || b < a {
+            return self.turns.iter().any(covers);
+        }
+        // Every earlier turn ends no later than the last one opening at or before `a` begins.
+        let opened = self.turns.partition_point(|t| t.tag[0] <= a);
+        opened
+            .checked_sub(1)
+            .is_some_and(|i| covers(&self.turns[i]))
+    }
+}
+
 /// Replace whatever the reader found inside script turns with one line per turn.
 pub(super) fn apply(text: &str, document: &mut DocumentAnalysis) {
     let turns = turns(text);
     if turns.is_empty() {
         return;
     }
-    let inside = |a: usize, b: usize| turns.iter().any(|t| t.tag[0] <= a && b <= t.spoken[1]);
+    let spans = TurnSpans::new(&turns);
+    let inside = |a: usize, b: usize| spans.inside(a, b);
     let mut lines: Vec<DialogueLine> = std::mem::take(&mut document.dialogue.lines)
         .into_iter()
         .filter(|l| !inside(l.span[0], l.span[1]))
         .collect();
     document.mentions.retain(|m| !inside(m.span[0], m.span[1]));
+    let mut known: BTreeSet<String> = document.characters.iter().map(|c| c.id.clone()).collect();
+    let mut listener: Option<String> = None;
     for (n, t) in turns.iter().enumerate() {
         // The listener of a turn is the previous different speaker, as in a two-party exchange.
-        let listener = turns[..n]
-            .iter()
-            .rev()
-            .find(|p| p.id != t.id)
-            .map(|p| p.id.clone());
+        // Within a run of one speaker it stays the speaker before the run.
+        if let Some(previous) = n.checked_sub(1).map(|p| &turns[p]).filter(|p| p.id != t.id) {
+            listener = Some(previous.id.clone());
+        }
         lines.push(DialogueLine {
             speaker: Some(t.id.clone()),
-            listener,
+            listener: listener.clone(),
             span: t.spoken,
             spoken_spans: vec![t.spoken],
             tag_span: Some(t.tag),
@@ -111,7 +142,7 @@ pub(super) fn apply(text: &str, document: &mut DocumentAnalysis) {
             kind: MentionKind::Name,
             span: t.tag,
         });
-        if !document.characters.iter().any(|c| c.id == t.id) {
+        if known.insert(t.id.clone()) {
             document.characters.push(CharacterProfile {
                 id: t.id.clone(),
                 aliases: vec![t.name.clone()],
@@ -145,5 +176,162 @@ mod tests {
     fn one_speaker_or_two_lines_is_not_a_script() {
         assert!(turns("NOTE: remember this.\nNOTE: and this.\nNOTE: and that.\n").is_empty());
         assert!(turns("A: one.\nB: two.\n").is_empty());
+    }
+
+    use super::{apply, id, TurnSpans};
+    use crate::types::{
+        CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis, MentionKind,
+    };
+    use crate::{analyze_document, Options};
+
+    const SCRIPT: &str = "Opening words before any turn.\nMIRA: One.\n\nWARDEN 2ND [aside]: Two words here.\nWARDEN 2ND: Three.\nWARDEN 2ND: Four.\nNote: lower case is prose.\nBO:   Five  \n  \nMIRA: Six\r\nBO: Seven.\nBO: Eight.\nMIRA: Nine.\nTrailing prose with no newline";
+
+    fn blank() -> DocumentAnalysis {
+        analyze_document("", &Options::default()).unwrap()
+    }
+
+    /// The scans `apply` used before turns were searched by position.
+    fn apply_reference(text: &str, document: &mut DocumentAnalysis) {
+        let turns = turns(text);
+        if turns.is_empty() {
+            return;
+        }
+        let inside = |a: usize, b: usize| turns.iter().any(|t| t.tag[0] <= a && b <= t.spoken[1]);
+        let mut lines: Vec<DialogueLine> = std::mem::take(&mut document.dialogue.lines)
+            .into_iter()
+            .filter(|l| !inside(l.span[0], l.span[1]))
+            .collect();
+        document.mentions.retain(|m| !inside(m.span[0], m.span[1]));
+        for (n, t) in turns.iter().enumerate() {
+            let listener = turns[..n]
+                .iter()
+                .rev()
+                .find(|p| p.id != t.id)
+                .map(|p| p.id.clone());
+            lines.push(DialogueLine {
+                speaker: Some(t.id.clone()),
+                listener,
+                span: t.spoken,
+                spoken_spans: vec![t.spoken],
+                tag_span: Some(t.tag),
+            });
+            document.mentions.push(CharacterMention {
+                id: t.id.clone(),
+                kind: MentionKind::Name,
+                span: t.tag,
+            });
+            if !document.characters.iter().any(|c| c.id == t.id) {
+                document.characters.push(CharacterProfile {
+                    id: t.id.clone(),
+                    aliases: vec![t.name.clone()],
+                    gender: None,
+                    family: Vec::new(),
+                });
+            }
+        }
+        lines.sort_by_key(|l| l.span);
+        document.mentions.sort_by_key(|m| m.span);
+        document.dialogue = Dialogue::from_lines(lines);
+    }
+
+    #[test]
+    fn turn_containment_matches_a_scan_for_every_span() {
+        for text in [SCRIPT, "A: x\nB: y\nA: z\n", "A: x\nB: y\n"] {
+            let found = turns(text);
+            let spans = TurnSpans::new(&found);
+            assert!(spans.ordered);
+            for a in 0..=text.len() + 2 {
+                for b in 0..=text.len() + 2 {
+                    let scan = found.iter().any(|t| t.tag[0] <= a && b <= t.spoken[1]);
+                    assert_eq!(spans.inside(a, b), scan, "{text:?} [{a}, {b}]");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn apply_matches_the_scanning_version_on_a_busy_document() {
+        let mut document = blank();
+        let len = SCRIPT.len();
+        for a in (0..len).step_by(3) {
+            for width in [0, 1, 4, 9] {
+                let b = (a + width).min(len);
+                document.dialogue.lines.push(DialogueLine {
+                    speaker: (a % 2 == 0).then(|| "someone".to_string()),
+                    listener: None,
+                    span: [a, b],
+                    spoken_spans: vec![[a, b]],
+                    tag_span: None,
+                });
+                document.mentions.push(CharacterMention {
+                    id: id("Bo"),
+                    kind: MentionKind::Name,
+                    span: [a, b],
+                });
+            }
+        }
+        for known in ["mira", "elsewhere"] {
+            document.characters.push(CharacterProfile {
+                id: known.to_string(),
+                aliases: vec![known.to_string()],
+                gender: None,
+                family: Vec::new(),
+            });
+        }
+        let mut expected = document.clone();
+        apply_reference(SCRIPT, &mut expected);
+        apply(SCRIPT, &mut document);
+        assert_eq!(format!("{document:?}"), format!("{expected:?}"));
+        assert!(document.dialogue.lines.len() > 9);
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use super::apply;
+    use crate::types::{CharacterMention, DialogueLine, MentionKind};
+    use crate::{analyze_document, Options};
+
+    /// Wall-clock only; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn apply_on_a_long_script_with_one_speaker_runs() {
+        for turns in [10_000usize, 20_000, 40_000] {
+            // One long run of ALPHA after a short alternation, a mention and a line per turn.
+            let mut text = String::new();
+            for i in 0..turns {
+                let name = if i < 100 && i % 2 == 1 {
+                    "BETA"
+                } else {
+                    "ALPHA"
+                };
+                text.push_str(&format!("{name}: line {i}\n"));
+            }
+            let mut document = analyze_document("", &Options::default()).unwrap();
+            let mut at = 0;
+            for line in text.split_inclusive('\n') {
+                let span = [at + 7, at + line.len() - 1];
+                document.dialogue.lines.push(DialogueLine {
+                    speaker: None,
+                    listener: None,
+                    span,
+                    spoken_spans: vec![span],
+                    tag_span: None,
+                });
+                document.mentions.push(CharacterMention {
+                    id: "alpha".to_string(),
+                    kind: MentionKind::Name,
+                    span: [at, at + 5],
+                });
+                at += line.len();
+            }
+            let started = std::time::Instant::now();
+            apply(&text, &mut document);
+            eprintln!(
+                "apply: {turns} turns, {} lines, {:?}",
+                document.dialogue.lines.len(),
+                started.elapsed()
+            );
+        }
     }
 }

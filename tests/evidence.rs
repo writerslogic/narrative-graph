@@ -332,3 +332,86 @@ fn hedges_and_unresolved_pronouns_state_nothing() {
         .collect();
     assert_eq!(transfers, [("marco", "elena", "keys")]);
 }
+
+fn analyze_with_stack(text: String, stack: usize) -> DocumentAnalysis {
+    std::thread::Builder::new()
+        .stack_size(stack)
+        .spawn(move || analyze_document(&text, &Options::default()).unwrap())
+        .unwrap()
+        .join()
+        .expect("analysis must not panic")
+}
+
+#[test]
+fn long_of_chains_before_a_lock_phrase_do_not_exhaust_the_stack() {
+    const SMALL_STACK: usize = 512 * 1024;
+    let control = analyze_with_stack(
+        "The door of the room of the house was locked.".into(),
+        SMALL_STACK,
+    );
+    assert_eq!(control.locks.len(), 1, "{:?}", control.locks);
+    assert_eq!(control.locks[0].object, "door");
+    assert_eq!(control.locks[0].state, LockState::Locked);
+
+    let single = analyze_with_stack("The door of the study was locked.".into(), SMALL_STACK);
+    assert_eq!(single.locks.len(), 1, "{:?}", single.locks);
+    assert_eq!(single.locks[0].object, "door");
+
+    let chain = format!("{}the door was locked", "the door of ".repeat(5_000));
+    analyze_with_stack(chain, SMALL_STACK);
+}
+
+#[test]
+fn a_then_or_and_before_the_verb_reads_each_event_once() {
+    let doc = analyze_document("Elena then locked the study door.", &Options::default()).unwrap();
+    assert_eq!(doc.locks.len(), 1, "{:?}", doc.locks);
+
+    let doc = analyze_document(
+        "Elena unlocked the gate and then locked it.",
+        &Options::default(),
+    )
+    .unwrap();
+    let states: Vec<_> = doc.locks.iter().map(|l| l.state).collect();
+    assert_eq!(
+        states,
+        [LockState::Unlocked, LockState::Locked],
+        "{:?}",
+        doc.locks
+    );
+
+    let doc = analyze_document(
+        "Marco gave Nora the key and then took the lamp from Dev.",
+        &Options::default(),
+    )
+    .unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &doc.transfers {
+        assert!(
+            seen.insert((&t.giver, &t.receiver, t.trigger)),
+            "duplicate {t:?} in {:?}",
+            doc.transfers
+        );
+    }
+    let kinds: Vec<_> = doc
+        .transfers
+        .iter()
+        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("marco", "nora", "key"), ("dev", "marco", "lamp")],
+        "{:?}",
+        doc.transfers
+    );
+}
+
+#[test]
+fn of_chains_longer_than_any_fixed_hop_still_reach_the_lockable_noun() {
+    const SMALL_STACK: usize = 512 * 1024;
+    for hops in [9, 10, 40, 5_000] {
+        let chain = format!("{}the door was locked", "the door of ".repeat(hops));
+        let analysis = analyze_with_stack(chain, SMALL_STACK);
+        assert_eq!(analysis.locks.len(), 1, "hops {hops}: {:?}", analysis.locks);
+        assert_eq!(analysis.locks[0].object, "door", "hops {hops}");
+    }
+}
