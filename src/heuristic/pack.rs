@@ -413,6 +413,8 @@ const POSSESSIVE_NOUNS: &[(&str, &str, f32)] = &[
     ("twin", "twin_of", base::POSSESSIVE_FACTUAL),
     ("fiance", "fiance_of", base::POSSESSIVE_FACTUAL),
     ("fiancee", "fiance_of", base::POSSESSIVE_FACTUAL),
+    ("fiancé", "fiance_of", base::POSSESSIVE_FACTUAL),
+    ("fiancée", "fiance_of", base::POSSESSIVE_FACTUAL),
     ("girlfriend", "girlfriend_of", base::POSSESSIVE_FACTUAL),
     ("boyfriend", "boyfriend_of", base::POSSESSIVE_FACTUAL),
     ("partner", "partner_of", base::POSSESSIVE_STANCE),

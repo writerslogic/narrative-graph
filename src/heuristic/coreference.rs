@@ -1030,8 +1030,8 @@ fn role_phrase(
 fn is_family_role(role: &str) -> bool {
     const ROLES: &[&str] = &[
         "mother", "father", "sister", "brother", "daughter", "son", "wife", "husband", "widow",
-        "cousin", "aunt", "uncle", "niece", "nephew", "twin", "fiance", "fiancee", "parent",
-        "child", "sibling", "spouse",
+        "cousin", "aunt", "uncle", "niece", "nephew", "twin", "fiance", "fiancee", "fiancé",
+        "fiancée", "parent", "child", "sibling", "spouse",
     ];
     ROLES.contains(&role)
         || ["step", "grand", "god", "ex-"]

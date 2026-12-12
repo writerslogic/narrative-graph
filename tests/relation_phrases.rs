@@ -106,3 +106,15 @@ fn copula_and_negation_forms_reach_the_same_phrase_rule() {
         );
     }
 }
+
+#[test]
+fn accented_and_plain_fiance_spellings_agree() {
+    for noun in ["fiance", "fiancee", "fiancé", "fiancée", "Fiancé"] {
+        let text = format!("Elena was Marco's {noun}.");
+        assert!(
+            has(&text, "elena", "fiance_of", "marco", Polarity::Asserted),
+            "{text}: {:?}",
+            relations(&text)
+        );
+    }
+}

@@ -134,7 +134,8 @@ impl PatternMatch {
     }
 }
 
-/// Case-insensitive (ASCII case only) whole-word search. A match preceded by
+/// Case-insensitive (ASCII case only) whole-word search; non-ASCII needle
+/// bytes compare exactly, so matches stay on char boundaries. A match preceded by
 /// '-' is rejected so "half-brother" never matches the bare "brother"; listed
 /// hyphenated nouns start with a letter and are matched whole.
 fn find_ascii_ci_word(haystack: &str, needle: &str) -> Option<(usize, usize)> {
