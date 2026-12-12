@@ -149,7 +149,7 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | Item | What it does |
 |------|-------------|
 | `extract_candidate_triples(text, &Options)` | Run the heuristic pipeline over a passage |
-| `Options { aliases, min_confidence, rejections, ontology, language }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, and the text's language (`Language::English` by default, or `Language::Chinese`) |
+| `Options { aliases, min_confidence, rejections, ontology, language }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, and the text's language (`Language::English` by default, `Language::Chinese`, or `Language::Spanish`) |
 | `TripleCandidate { subject, relation, object, confidence, span, rule }` | One candidate fact; `span` is a byte range into the input, `rule` names the pattern that produced it |
 | `extract_aggregates(text, &Options)` | Same pipeline, collapsed per fact instead of per sentence: one entry per triple, ordered by where the document first states it |
 | `AggregateTriple { subject, relation, object, polarity, confidence, spans, rules }` | One fact with every span that stated it; `confidence` is the best of them, and repetition does not raise it |
@@ -207,7 +207,7 @@ cargo run --release --features model --example narrative_model -- /path/to/expor
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.
 
-`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, and `language` (`'english'` or `'chinese'`). The package exports TypeScript definitions through `index.d.ts`.
+`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, and `language` (`'english'`, `'chinese'` or `'spanish'`). The package exports TypeScript definitions through `index.d.ts`.
 
 </details>
 

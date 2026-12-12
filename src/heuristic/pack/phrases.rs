@@ -58,7 +58,7 @@ pub(super) const PHRASE_FILLERS: &[&str] = &[
 pub(super) const PHRASE_TRAILERS: &[&str] =
     &["the", "a", "an", "his", "her", "their", "its", "our"];
 
-const fn rule(
+pub(super) const fn rule(
     phrases: &'static [&'static str],
     relation: &'static str,
     rule: &'static str,
@@ -77,7 +77,7 @@ const fn rule(
     }
 }
 
-const fn passive(
+pub(super) const fn passive(
     phrases: &'static [&'static str],
     relation: &'static str,
     rule: &'static str,

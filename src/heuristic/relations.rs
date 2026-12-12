@@ -706,7 +706,7 @@ fn match_plural_pair(
     between: &str,
     gap: usize,
 ) -> Option<PatternMatch> {
-    if between.trim() != "and" || subj.pronoun || obj.pronoun {
+    if between.trim() != pack.phrase_conjunction.trim() || subj.pronoun || obj.pronoun {
         return None;
     }
     // Pairwise extraction would attribute a three-person subject to just its last two members.

@@ -1,4 +1,4 @@
-use super::pack::LanguagePack;
+use super::pack::{eq_ci, LanguagePack};
 use super::quotes::QuoteMap;
 use std::collections::BTreeMap;
 
@@ -105,7 +105,7 @@ fn opens_sentence_by_position(
 ) -> bool {
     pack.sentence_openers
         .iter()
-        .any(|opener| word.eq_ignore_ascii_case(opener))
+        .any(|opener| eq_ci(word, opener))
         && is_sentence_start(text, word_start)
 }
 
@@ -126,7 +126,7 @@ fn push_entity(
         ),
         None => (run, end),
     };
-    let is_pronoun = |list: &[&str]| list.iter().any(|p| run.eq_ignore_ascii_case(p));
+    let is_pronoun = |list: &[&str]| list.iter().any(|p| eq_ci(run, p));
     if run.is_empty() || is_pronoun(pack.pronouns) || is_pronoun(pack.deictic_pronouns) {
         return;
     }
@@ -413,7 +413,7 @@ pub(super) fn extract_pronouns(text: &str, pack: &LanguagePack) -> Vec<Pronoun> 
         }
         if let Some(start) = word_start.take() {
             let word = &text[start..byte_pos];
-            if let Some(pronoun) = pack.pronouns.iter().find(|p| word.eq_ignore_ascii_case(p)) {
+            if let Some(pronoun) = pack.pronouns.iter().find(|p| eq_ci(word, p)) {
                 found.push(Pronoun {
                     text: pronoun,
                     start,
@@ -473,7 +473,7 @@ pub(super) fn personal_mentions(
             continue;
         };
         let word = &text[start..byte_pos];
-        if forms.iter().any(|p| word.eq_ignore_ascii_case(p)) && !quotes.inside(start) {
+        if forms.iter().any(|p| eq_ci(word, p)) && !quotes.inside(start) {
             found.push(EntityCandidate {
                 text: word.to_string(),
                 normalized: identity.to_string(),
@@ -495,10 +495,7 @@ pub(super) fn carried_referents(
     let mut carried: Vec<String> = Vec::new();
 
     for entity in entities {
-        let is_pronoun = pack
-            .pronouns
-            .iter()
-            .any(|p| entity.text.eq_ignore_ascii_case(p));
+        let is_pronoun = pack.pronouns.iter().any(|p| eq_ci(&entity.text, p));
         let is_possessor = super::relations::opens_possessive(sentence, entity.end, pack);
 
         if is_pronoun

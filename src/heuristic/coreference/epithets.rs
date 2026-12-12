@@ -133,7 +133,10 @@ fn phrase_boundary(tail: &str, pack: &LanguagePack) -> bool {
     tail.is_empty()
         || !tail.starts_with(char::is_alphabetic)
         || words(tail).next().is_some_and(|(_, w)| {
-            pack.speech_verbs.iter().any(|v| w.eq_ignore_ascii_case(v)) || w.ends_with("ly")
+            pack.speech_verbs
+                .iter()
+                .any(|v| crate::heuristic::pack::eq_ci(w, v))
+                || w.ends_with("ly")
         })
 }
 

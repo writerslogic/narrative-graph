@@ -229,6 +229,22 @@ require an overt cue and an unambiguous preceding assertion. This can span
 a paragraph boundary.
 Chinese continues to produce the established evidence arrays.
 
+### Spanish
+
+`Options.language = Language::Spanish` (`"spanish"` in Node, `--language spanish`
+in the CLI) selects the Spanish pack. It reads honorifics (Sr., Sra., Srta.,
+Don, Doña, Dr., Dra.), subject pronouns (él, ella, ellos, ellas), speech verbs,
+kinship nouns joined by "de" ("Elena es la hermana de Marco"), plural kinship
+("son hermanos"), "se casó con", and "trabaja en". Dialogue in « » or curly
+quotes is attributed to the speaker named by a tag such as "dijo Marco".
+
+Limitations: dialogue introduced by a raya (a line opening with —) is not
+segmented, so those lines carry no speaker; use quoted dialogue or supply
+`cast`. Spanish uses the original mention and dialogue proposals rather than
+the contextual resolver, so `Resolution` has no effect. Clitic pronouns (lo,
+la, le), possessives (su) and null subjects are not resolved. Events,
+propositions and knowledge extraction remain English-only.
+
 All spans are half-open. Rust and CLI JSON report UTF-8 bytes. Node uses
 UTF-16 code units, including for arguments, utterances and link endpoints.
 Keep the original input or a revision key next to any stored evidence.

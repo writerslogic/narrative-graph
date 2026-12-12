@@ -84,6 +84,7 @@ enum Command {
 enum Lang {
     English,
     Chinese,
+    Spanish,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -257,6 +258,7 @@ impl From<Lang> for Language {
         match value {
             Lang::English => Self::English,
             Lang::Chinese => Self::Chinese,
+            Lang::Spanish => Self::Spanish,
         }
     }
 }

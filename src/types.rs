@@ -38,6 +38,8 @@ pub enum Language {
     English,
     /// Traditional or simplified Chinese.
     Chinese,
+    /// Spanish prose: honorifics, speech verbs, kinship nouns and « » or quoted dialogue.
+    Spanish,
 }
 
 #[derive(Debug, Clone, Default)]
