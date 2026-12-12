@@ -6,6 +6,7 @@ use super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
 use crate::types::{LockEvidence, LockState, TransferEvidence};
+use std::collections::BTreeSet;
 
 const LOCK_VERBS: &[(&str, LockState)] = &[
     ("had unlocked", LockState::Unlocked),
@@ -389,6 +390,9 @@ pub(super) fn extract(
             predicates.push((actor, verb));
         }
     }
+    // A subject before "then" or "and" reaches the same verb from both loops above.
+    let mut seen = BTreeSet::new();
+    predicates.retain(|&(actor, verb_start)| seen.insert((actor.start, actor.end, verb_start)));
     for (actor, verb_start) in predicates {
         let later = || mentions.iter().filter(move |m| m.start >= verb_start);
         let mention_at = |at: usize| {

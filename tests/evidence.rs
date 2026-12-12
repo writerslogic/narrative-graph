@@ -360,3 +360,47 @@ fn long_of_chains_before_a_lock_phrase_do_not_exhaust_the_stack() {
     let chain = format!("{}the door was locked", "the door of ".repeat(5_000));
     analyze_with_stack(chain, SMALL_STACK);
 }
+
+#[test]
+fn a_then_or_and_before_the_verb_reads_each_event_once() {
+    let doc = analyze_document("Elena then locked the study door.", &Options::default()).unwrap();
+    assert_eq!(doc.locks.len(), 1, "{:?}", doc.locks);
+
+    let doc = analyze_document(
+        "Elena unlocked the gate and then locked it.",
+        &Options::default(),
+    )
+    .unwrap();
+    let states: Vec<_> = doc.locks.iter().map(|l| l.state).collect();
+    assert_eq!(
+        states,
+        [LockState::Unlocked, LockState::Locked],
+        "{:?}",
+        doc.locks
+    );
+
+    let doc = analyze_document(
+        "Marco gave Nora the key and then took the lamp from Dev.",
+        &Options::default(),
+    )
+    .unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &doc.transfers {
+        assert!(
+            seen.insert((&t.giver, &t.receiver, t.trigger)),
+            "duplicate {t:?} in {:?}",
+            doc.transfers
+        );
+    }
+    let kinds: Vec<_> = doc
+        .transfers
+        .iter()
+        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("marco", "nora", "key"), ("dev", "marco", "lamp")],
+        "{:?}",
+        doc.transfers
+    );
+}
