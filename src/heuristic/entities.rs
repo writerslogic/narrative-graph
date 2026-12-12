@@ -187,8 +187,14 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
     let mut word_start = 0;
     let mut entity_end = 0;
     let mut pending_particles = String::new();
+    let mut newlines = 0;
 
     for (byte_pos, c) in text.char_indices() {
+        if c == '\n' {
+            newlines += 1;
+        } else if !c.is_whitespace() {
+            newlines = 0;
+        }
         let dash =
             c == '-' && (text[..byte_pos].ends_with('-') || text[byte_pos + 1..].starts_with('-'));
         let is_sep =
@@ -237,7 +243,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                 }
                 current_word.clear();
             }
-            if (is_hard_break(c) || dash) && !current_entity.is_empty() {
+            if (is_hard_break(c) || dash || newlines >= 2) && !current_entity.is_empty() {
                 push_entity(
                     &mut entities,
                     text,

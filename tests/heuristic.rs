@@ -1438,3 +1438,27 @@ fn text_over_the_limit_is_rejected_before_analysis() {
         ));
     }
 }
+
+#[test]
+fn only_a_blank_line_ends_a_capitalized_run() {
+    let names = |text: &str| -> Vec<String> {
+        extract_entities(text, &Default::default())
+            .into_iter()
+            .map(|m| m.normalized)
+            .collect()
+    };
+    for newline in ["\n", "\r\n"] {
+        let split = format!("CHAPTER ONE{newline}{newline}Mara walked home.");
+        let found = names(&split);
+        assert!(found.iter().any(|n| n == "mara"), "{found:?}");
+        assert!(
+            !found.iter().any(|n| n.contains("chapter_one_mara")),
+            "{found:?}"
+        );
+
+        let wrapped = format!("Lady{newline}Corwin spoke.");
+        let found = names(&wrapped);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("corwin"), "{found:?}");
+    }
+}
