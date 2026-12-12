@@ -138,15 +138,6 @@ pub struct Conflict {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-pub struct SpannedTriple {
-    pub candidate: TripleCandidate,
-    /// Exact slice of the input covered by the candidate.
-    pub text: String,
-}
-
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Analysis {
     pub candidates: Vec<TripleCandidate>,
     pub aggregates: Vec<AggregateTriple>,
