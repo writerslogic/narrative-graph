@@ -170,6 +170,9 @@ const KIN: &[(&str, &str)] = &[
 
 const GENITIVES: &[&str] = &["的", "之"];
 
+/// Sentence particles that may follow a complete copular kin term.
+const KIN_TAILS: &[&str] = &["了", "啊", "呀", "呢", "吧", "罢", "罷"];
+
 const APPOSITIVE_FILLERS: &[&str] = &["", "名叫", "叫做", "名", "叫"];
 
 const COPULAS: &[&str] = &["乃是", "便是", "就是", "即是", "是", "乃", "即", "係", "系"];
@@ -466,11 +469,15 @@ impl Sentence<'_> {
         let after = &self.chars[b.end..self.end];
         let after = strip_any(after, GENITIVES)?;
         let (kin, relation) = longest_prefix(after, KIN)?;
-        // A second possessive makes the kinship indirect.
-        if after
-            .get(kin)
-            .is_some_and(|c| GENITIVES.iter().any(|g| equals(&[*c], g)))
-        {
+        // The kin term must end the clause (or be followed by punctuation or
+        // a sentence particle); otherwise 女婿 would read as 女, and a second
+        // possessive makes the kinship indirect.
+        let tail = &after[kin..];
+        let ends = tail.first().map_or(true, |c| !c.is_alphanumeric())
+            || KIN_TAILS.iter().any(|t| {
+                strip(tail, t).is_some_and(|r| r.first().map_or(true, |c| !c.is_alphanumeric()))
+            });
+        if !ends {
             return None;
         }
         Some(Found {

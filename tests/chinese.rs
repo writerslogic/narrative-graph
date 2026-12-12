@@ -280,3 +280,26 @@ fn a_quotation_carried_into_a_paragraph_ends_at_its_first_mark() {
     let found = extract(text, &cast);
     assert_eq!(triples(&found), vec![("xiren", "speaks_to", "林姑娘")]);
 }
+
+#[test]
+fn a_copula_kin_term_must_end_before_it_names_a_relation() {
+    let cast = [("王夫人", "wang")];
+    for tail in ["女婿", "女朋友", "妹夫", "子孙", "父母"] {
+        let text = format!("李氏是王夫人的{tail}。");
+        let found = extract(&text, &cast);
+        assert!(
+            found.iter().all(|c| c.rule != "zh-copula"),
+            "{tail}: {:?}",
+            triples(&found)
+        );
+    }
+    for tail in ["女儿。", "女儿了。", "女儿，"] {
+        let text = format!("李氏是王夫人的{tail}");
+        let found = extract(&text, &cast);
+        assert_eq!(
+            triples(&found),
+            vec![("李氏", "daughter_of", "wang")],
+            "{tail}"
+        );
+    }
+}
