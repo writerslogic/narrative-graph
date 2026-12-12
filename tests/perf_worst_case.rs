@@ -30,3 +30,22 @@ fn anaphoric_objects_in_one_unpunctuated_sentence() {
         time_document("objects", &text, Duration::from_secs(120));
     }
 }
+
+fn invented_name(mut n: usize) -> String {
+    let mut name = String::from("Q");
+    for _ in 0..4 {
+        name.push((b'a' + (n % 26) as u8) as char);
+        n /= 26;
+    }
+    name
+}
+
+#[test]
+#[ignore]
+fn relation_candidates_in_one_unpunctuated_name_list() {
+    for names in [5_000, 10_000, 20_000] {
+        let list: Vec<_> = (0..names).map(invented_name).collect();
+        let text = format!("The roster reads {}", list.join(", "));
+        time_document("relations", &text, Duration::from_secs(120));
+    }
+}
