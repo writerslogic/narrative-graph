@@ -24,6 +24,7 @@ type Failure = NarrativeModelError;
 
 /// A verified `speaker_multihead_v1` export. Load once and reuse across texts; calls take
 /// `&self` and may run concurrently.
+#[non_exhaustive]
 pub struct SpeakerModel {
     manifest: SpeakerManifest,
     tokenizer: Tokenizer,
@@ -43,6 +44,7 @@ impl std::fmt::Debug for SpeakerModel {
 /// [`SpeakerAnalysis::characters`], which [`SpeakerQuote::speaker`] indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct SpeakerCharacter {
     /// The character's identity from roster preparation, unique within one analysis and the
     /// same in every window the character appears in.
@@ -60,6 +62,7 @@ pub struct SpeakerCharacter {
 /// A quotation and the speaker the model chose for it.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct SpeakerQuote {
     /// UTF-8 byte offset where the quotation starts: the first quoted span, opening mark
     /// included.
@@ -83,6 +86,7 @@ pub struct SpeakerQuote {
 /// The speakers of a text.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct SpeakerAnalysis {
     /// The characters the reader found, ordered by id.
     pub characters: Vec<SpeakerCharacter>,
@@ -104,6 +108,7 @@ struct Site {
 }
 
 /// A window of a [`SpeakerPlan`].
+#[non_exhaustive]
 pub struct SpeakerWindow {
     /// SHA-256 of the window's encoded model inputs and of the model's identity (the manifest's
     /// model digest). Windows with the same key score the same, so a caller may cache a
@@ -127,6 +132,7 @@ impl std::fmt::Debug for SpeakerWindow {
 /// A text prepared for one model: owned windows and everything needed to decode their scores.
 /// Nothing in it refers to the text or the reader's analysis.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct SpeakerPlan {
     model: String,
     windows: Vec<SpeakerWindow>,
@@ -145,6 +151,7 @@ impl SpeakerPlan {
 /// probability. Scores depend on the window's key alone, so a result is valid for every window
 /// with that key (see [`WindowResult::at_window`]).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct WindowResult {
     index: usize,
     key: [u8; 32],
