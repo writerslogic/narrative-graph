@@ -75,4 +75,5 @@ mary	speaks_to	st_john_rivers	Asserted	1	821964	dialogue-turn
 st_john_rivers	speaks_to	mary	Asserted	1	822045	dialogue-turn
 miss_adèle	pupil_of	jane	Asserted	1	848348	kin-prefix-pupil-pattern
 st_john_rivers	speaks_to	jane	Asserted	54	871122	dialogue-turn
+st_john	kissed	jane	Asserted	1	918158	phrase-kiss
 jane	speaks_to	mary	Asserted	1	1034307	dialogue-vocative
