@@ -49,3 +49,25 @@ fn relation_candidates_in_one_unpunctuated_name_list() {
         time_document("relations", &text, Duration::from_secs(120));
     }
 }
+
+#[test]
+#[ignore]
+fn chinese_vocatives_in_one_comma_only_sentence() {
+    let options = Options {
+        language: narrative_graph::Language::Chinese,
+        ..Default::default()
+    };
+    for units in [20_000, 40_000, 80_000] {
+        let text = "王夫人說道：「李先生，」，".repeat(units);
+        let started = Instant::now();
+        let document = analyze_document(&text, &options).expect("analysis failed");
+        let elapsed = started.elapsed();
+        eprintln!(
+            "chinese: {} chars, {} mentions, {} lines, {elapsed:?}",
+            text.chars().count(),
+            document.mentions.len(),
+            document.dialogue.lines.len()
+        );
+        assert!(elapsed < Duration::from_secs(120), "took {elapsed:?}");
+    }
+}
