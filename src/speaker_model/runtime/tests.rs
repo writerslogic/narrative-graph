@@ -381,6 +381,27 @@ fn every_window_decodes_to_one_character_list() {
 }
 
 #[test]
+fn every_quotation_is_in_exactly_one_window() {
+    let model = stub();
+    let plan = model.plan(&long_text()).unwrap();
+    assert!(plan.windows.len() > 2);
+    for site in &plan.sites {
+        let carriers = plan
+            .windows
+            .iter()
+            .filter(|window| window.scene.turns.contains(&site.turn))
+            .count();
+        assert_eq!(carriers, 1, "turn {}", site.turn);
+    }
+    let carried: usize = plan
+        .windows
+        .iter()
+        .map(|window| window.scene.turns.len())
+        .sum();
+    assert_eq!(carried, plan.sites.len());
+}
+
+#[test]
 fn a_quotation_keeps_its_most_probable_decision() {
     let model = stub();
     let text = long_text();

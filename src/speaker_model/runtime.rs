@@ -77,9 +77,8 @@ pub struct SpeakerQuote {
     /// The model's softmax probability of the chosen character, rounded to four places. It is
     /// `0.0`, meaning no decision and not a probability of zero, when `speaker` is `None`.
     pub probability: f32,
-    /// Index of the window the decision was kept from, the earliest window on a tie. When
-    /// `speaker` is `None`, the first window that carried the quotation; `None` when no window
-    /// carried it.
+    /// Index of the window that carried the quotation: each quotation is in at most one window,
+    /// so this is the window whose decision was kept. `None` when no window carried it.
     pub window: Option<usize>,
 }
 
@@ -230,7 +229,7 @@ impl SpeakerModel {
     ///
     /// The text is read with the crate's default [`Options`], the reader's quotations and
     /// characters are prepared into windows as the model was trained and scored, and each
-    /// quotation keeps the highest-probability decision over the windows that carry it. All
+    /// quotation is scored in the one window that carries it. All
     /// offsets in the result are UTF-8 byte offsets into `text`.
     ///
     /// Errors are `execution`: an empty text (`speaker_text_empty`), a text longer than
