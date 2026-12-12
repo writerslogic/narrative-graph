@@ -67,16 +67,17 @@ pub struct SpeakerQuote {
     /// UTF-8 byte offset just past the quotation: the end of its last quoted span. A quotation
     /// interrupted by a speech tag (`"Yes," she said, "now."`) covers the tag as well.
     pub end: usize,
-    /// Index into [`SpeakerAnalysis::characters`], or `None` when no window could score the
-    /// quotation (its windows carried no roster).
+    /// Index into [`SpeakerAnalysis::characters`], or `None` when the quotation was not scored:
+    /// no window carried it (it is longer than a window body or lies past a window's 2,000-token
+    /// limit) or the window that carried it had no roster.
     pub speaker: Option<usize>,
-    /// The model's softmax probability of the chosen character, rounded to four places;
-    /// `0.0` when `speaker` is `None`.
+    /// The model's softmax probability of the chosen character, rounded to four places. It is
+    /// `0.0`, meaning no decision and not a probability of zero, when `speaker` is `None`.
     pub probability: f32,
-    /// Index of the window the decision was kept from. Quotations are carried by overlapping
-    /// windows and keep the decision with the highest probability, the earliest window on a
-    /// tie. When `speaker` is `None`, the first window that carried the quotation.
-    pub window: usize,
+    /// Index of the window the decision was kept from, the earliest window on a tie. When
+    /// `speaker` is `None`, the first window that carried the quotation; `None` when no window
+    /// carried it.
+    pub window: Option<usize>,
 }
 
 /// The speakers of a text.
@@ -85,7 +86,8 @@ pub struct SpeakerQuote {
 pub struct SpeakerAnalysis {
     /// The characters the reader found, ordered by id.
     pub characters: Vec<SpeakerCharacter>,
-    /// Every quotation some window carried, in text order.
+    /// Every quotation the text preparation found, in text order, including those no window
+    /// carried (see [`SpeakerQuote::speaker`]).
     pub quotes: Vec<SpeakerQuote>,
     /// Number of windows prepared; each quotation's [`SpeakerQuote::window`] indexes them. A
     /// window without quotations or roster is counted but not scored.
@@ -98,7 +100,7 @@ struct Site {
     turn: usize,
     start: usize,
     end: usize,
-    first_window: usize,
+    first_window: Option<usize>,
 }
 
 /// A window of a [`SpeakerPlan`].
@@ -216,7 +218,8 @@ impl SpeakerModel {
         &self.manifest
     }
 
-    /// The speaker of every quotation in `text`.
+    /// The speaker of every quotation in `text`. A quotation no window could score is still
+    /// listed, with no speaker (see [`SpeakerQuote::speaker`]).
     ///
     /// The text is read with the crate's default [`Options`], the reader's quotations and
     /// characters are prepared into windows as the model was trained and scored, and each
@@ -265,14 +268,14 @@ impl SpeakerModel {
             .lines
             .iter()
             .enumerate()
-            .filter_map(|(turn, line)| {
+            .map(|(turn, line)| {
                 let [start, end] = source.byte_span(hull(&line.spoken_spans));
-                Some(Site {
+                Site {
                     turn,
                     start,
                     end,
-                    first_window: first_window[turn]?,
-                })
+                    first_window: first_window[turn],
+                }
             })
             .collect();
 
@@ -423,7 +426,7 @@ impl SpeakerPlan {
                         end: site.end,
                         speaker: Some(speaker),
                         probability: choice.probability,
-                        window: choice.window,
+                        window: Some(choice.window),
                     },
                     None => SpeakerQuote {
                         start: site.start,
