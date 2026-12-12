@@ -367,12 +367,14 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
             None | Some("english") => Language::English,
             Some("chinese") => Language::Chinese,
             Some("spanish") => Language::Spanish,
-            Some(other) => return Err(napi::Error::new(
-                napi::Status::InvalidArg,
-                format!(
+            Some(other) => {
+                return Err(napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!(
                     "Unknown language {other:?}; expected \"english\", \"chinese\" or \"spanish\""
                 ),
-            )),
+                ))
+            }
         },
     })
 }
