@@ -423,3 +423,23 @@ fn transfers_are_emitted_in_document_order() {
     assert_eq!(doc.transfers.len(), 2, "{:?}", doc.transfers);
     assert!(doc.transfers.windows(2).all(|w| w[0].span <= w[1].span));
 }
+
+#[test]
+fn singular_and_plural_ages_are_read() {
+    for (text, value) in [
+        ("Nora was one year old.", "one"),
+        ("Dev was 1 year old.", "1"),
+        ("Nora was 2 years old.", "2"),
+    ] {
+        let doc = analyze_document(text, &Options::default()).unwrap();
+        let ages: Vec<_> = doc
+            .attributes
+            .iter()
+            .filter(|a| a.attribute == "age")
+            .map(|a| &text[a.value_span[0]..a.value_span[1]])
+            .collect();
+        assert_eq!(ages, [value], "{text}");
+    }
+    let doc = analyze_document("Nora was 2 year old.", &Options::default()).unwrap();
+    assert!(doc.attributes.is_empty(), "{:?}", doc.attributes);
+}
