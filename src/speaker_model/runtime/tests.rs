@@ -3,7 +3,7 @@
 //! preparation and decoding; `SPEAKER_MODEL_DIR` points the ignored test at a real export.
 
 use super::*;
-use crate::joint::runtime::{choose, INPUTS, MAX_ROSTER};
+use crate::joint::runtime::{choose, pick, INPUTS, MAX_ROSTER};
 use crate::narrative_model::NarrativeFailureKind;
 use crate::speaker_model::SpeakerQuantization;
 use crate::CharacterProfile;
@@ -605,6 +605,33 @@ fn a_padded_slot_is_never_the_speaker() {
         let speaker = quote.speaker.unwrap();
         assert!(window.roster.contains(&analysis.characters[speaker].id));
     }
+}
+
+fn row(scores: &[(usize, f32)]) -> Vec<f32> {
+    let mut row = vec![-1.0e4; MAX_ROSTER];
+    for &(slot, score) in scores {
+        row[slot] = score;
+    }
+    row
+}
+
+#[test]
+fn equal_scores_keep_the_earlier_roster_slot() {
+    let logits = [
+        row(&[(0, 1.0), (1, 1.0), (2, 0.0)]),
+        row(&[(0, 0.0), (1, 2.0), (2, 2.0)]),
+        // The tie is with a padded slot, which never wins.
+        row(&[(0, 1.0), (1, 0.5), (3, 1.0)]),
+    ];
+    let slots: Vec<_> = pick(&logits, 3).iter().map(|&(slot, _)| slot).collect();
+    assert_eq!(slots, [0, 1, 0]);
+}
+
+#[test]
+fn a_one_slot_roster_always_picks_its_slot() {
+    // The probability is a softmax over every slot, padding included: e^-5 / (1 + e^-5).
+    let logits = [row(&[(0, 0.0), (1, 5.0)]), row(&[(0, 3.0)])];
+    assert_eq!(pick(&logits, 1), [(0, 0.0067), (0, 1.0)]);
 }
 
 #[test]
