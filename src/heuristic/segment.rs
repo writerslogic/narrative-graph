@@ -80,7 +80,8 @@ fn is_boundary(
 
     if run == "." && !closed_quote {
         let preceding = preceding_word(text, run_start);
-        if is_abbreviation(preceding, pack) {
+        let next_char = next_word_start(text, next);
+        if is_abbreviation(preceding, next_char, text, next, pack) {
             return false;
         }
     }
@@ -132,19 +133,49 @@ fn preceding_word(text: &str, end: usize) -> &str {
     &text[start..end]
 }
 
-fn is_abbreviation(word: &str, pack: &LanguagePack) -> bool {
+/// Words that open a sentence far more often than they follow an initial.
+const SENTENCE_STARTERS: &[&str] = &[
+    "the", "a", "an", "then", "and", "but", "so", "when", "as", "after", "before", "there", "this",
+    "that", "these", "those", "if", "while", "now", "later", "once", "we", "i", "you",
+];
+
+fn is_abbreviation(
+    word: &str,
+    next_char: Option<char>,
+    text: &str,
+    next: usize,
+    pack: &LanguagePack,
+) -> bool {
     if word.is_empty() {
         return false;
     }
     let mut chars = word.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
-        if c.is_uppercase() {
-            return true;
-        }
+        // A lone capital is an initial unless it is the pronoun "I" or the next word
+        // plainly starts a new sentence ("Plan B. Then ...").
+        return c.is_uppercase();
     }
-    pack.abbreviations
+    if pack
+        .abbreviations
         .iter()
         .any(|abbr| abbr.eq_ignore_ascii_case(word))
+    {
+        return true;
+    }
+    pack.ambiguous_abbreviations
+        .iter()
+        .any(|abbr| abbr.eq_ignore_ascii_case(word))
+        && next_char.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit())
+}
+
+fn starts_sentence(text: &str, from: usize, pack: &LanguagePack) -> bool {
+    let Some(word) = text[from..].split_whitespace().next() else {
+        return false;
+    };
+    let word = word
+        .trim_matches(|c: char| !c.is_alphabetic())
+        .to_lowercase();
+    SENTENCE_STARTERS.contains(&word.as_str()) || pack.pronouns.contains(&word.as_str())
 }
 
 fn next_word_start(text: &str, from: usize) -> Option<char> {
@@ -199,6 +230,35 @@ mod tests {
             "Elena went home",
         ] {
             assert_eq!(texts(input), vec![input]);
+        }
+    }
+
+    #[test]
+    fn ordinary_words_and_names_before_a_period_end_the_sentence() {
+        for (input, expected) in [
+            (
+                "She said no. Bob left the room.",
+                vec!["She said no.", "Bob left the room."],
+            ),
+            (
+                "Alice kissed Max. Bob watched.",
+                vec!["Alice kissed Max.", "Bob watched."],
+            ),
+            (
+                "They called Ed. Nora answered.",
+                vec!["They called Ed.", "Nora answered."],
+            ),
+        ] {
+            assert_eq!(texts(input), expected, "{input:?}");
+        }
+        for input in [
+            "See no. 5 for details.",
+            "Read vol. 2 first.",
+            "Smith et al. showed it.",
+            "Then J. Morrow arrived.",
+            "Elena met J. Morrow at dawn.",
+        ] {
+            assert_eq!(texts(input), vec![input], "{input:?}");
         }
     }
 

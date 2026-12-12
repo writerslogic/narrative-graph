@@ -71,6 +71,8 @@ pub struct LanguagePack {
     pub locative_prepositions: &'static [&'static str],
     pub temporal_names: &'static [&'static str],
     pub abbreviations: &'static [&'static str],
+    /// Abbreviations that double as ordinary words or names; they abbreviate only before a lowercase word or digit.
+    pub ambiguous_abbreviations: &'static [&'static str],
     pub possessive_nouns: &'static [(&'static str, &'static str, f32)],
     pub possessive_copulas: &'static [&'static str],
     pub appositive_modifiers: &'static [&'static str],
@@ -234,6 +236,7 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "midsummer",
     ],
     abbreviations: ABBREVIATIONS,
+    ambiguous_abbreviations: AMBIGUOUS_ABBREVIATIONS,
     possessive_nouns: POSSESSIVE_NOUNS,
     possessive_copulas: POSSESSIVE_COPULAS,
     appositive_modifiers: APPOSITIVE_MODIFIERS,
@@ -341,8 +344,13 @@ const PRONOUNS: &[&str] = &[
 const ABBREVIATIONS: &[&str] = &[
     "mr", "mrs", "ms", "dr", "prof", "rev", "fr", "sr", "jr", "st", "hon", "msgr", "lt", "capt",
     "col", "gen", "sgt", "maj", "adm", "cmdr", "gov", "sen", "rep", "det", "insp", "supt", "etc",
-    "vs", "viz", "cf", "al", "ibid", "approx", "est", "min", "max", "inc", "ltd", "co", "corp",
-    "dept", "univ", "mt", "ft", "ave", "blvd", "no", "vol", "ed", "pp", "fig",
+    "vs", "viz", "cf", "ibid", "approx", "inc", "ltd", "corp", "dept", "univ", "mt", "blvd",
+];
+
+/// Words that are also ordinary words or names: an abbreviation only when a
+/// lowercase word or a digit follows ("no. 5", "vol. 2", "et al. said").
+const AMBIGUOUS_ABBREVIATIONS: &[&str] = &[
+    "al", "est", "min", "max", "co", "ft", "ave", "no", "vol", "ed", "pp", "fig",
 ];
 
 // Each tuple maps “X is Y's noun” to relation(X, Y) and a base confidence.
