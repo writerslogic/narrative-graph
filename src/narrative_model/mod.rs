@@ -149,7 +149,10 @@ pub struct NarrativeQuote {
     /// Index into [`NarrativeAnalysis::mentions`] of the chosen speaker mention.
     pub speaker: Option<usize>,
     /// Softmax probability of the model's choice: its speaker, or "speaker
-    /// outside the window" when `speaker_source` is not `Model`.
+    /// outside the window" when `speaker_source` is `Model`. It is `0.0` when
+    /// the quotation fell in no window and was never scored, including when a
+    /// fallback rule later supplied the speaker; the fallback rules carry no
+    /// probability.
     pub confidence: f64,
     pub speaker_source: SpeakerSource,
 }
@@ -160,8 +163,13 @@ pub struct NarrativeQuote {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum SpeakerSource {
-    /// The attribution head, or no speaker at all.
+    /// The attribution head scored the quotation in at least one window; the
+    /// speaker may be `None` when the head chose "outside the window".
     Model,
+    /// The quotation lies in no model window (it is longer than the window,
+    /// or straddles every window boundary) and was never scored. It has no
+    /// speaker and confidence `0.0` unless a fallback rule below supplies one.
+    Unscored,
     /// The previous quotation, joined to this one by a short unpunctuated tag
     /// (`"Yes," she said, "now."`).
     Continued,
@@ -427,8 +435,8 @@ pub fn analyze_with(
             start,
             end,
             speaker: None,
-            confidence: 1.0,
-            speaker_source: SpeakerSource::Model,
+            confidence: 0.0,
+            speaker_source: SpeakerSource::Unscored,
         })
         .collect();
     // Overlapping windows score a mention twice; the decision from the window
@@ -477,6 +485,7 @@ pub fn analyze_with(
         if let Some((_, speaker, probability)) = choice {
             quote_results[global].speaker = speaker;
             quote_results[global].confidence = probability;
+            quote_results[global].speaker_source = SpeakerSource::Model;
         }
     }
     // Identical proper-name surfaces name one character across windows.
@@ -862,6 +871,29 @@ mod tests {
         assert_eq!(analysis.cluster_names, [Some("Alice".to_string())]);
         assert_eq!(analysis.speaker_name(0), Some("Alice"));
         assert_eq!(analysis.quotes[0].speaker, Some(0));
+    }
+
+    #[test]
+    fn a_quotation_in_no_window_is_unscored_not_confident() {
+        let filler = "x".repeat(SPEAKER_GAP + 1);
+        let owned = format!("Ann spoke. \"Go on,\" {filler}. \"then | stay.\"");
+        let text = owned.as_str();
+        let split = text.find('|').unwrap();
+        let ann = at(text, "Ann", 0);
+        let inside = at(text, "\"Go on,\"", 0);
+        let straddling = (text.find("\"then").unwrap(), text.len());
+        let model = Scripted {
+            entities: vec![("Ann".to_string(), "PER".to_string(), ann.0, ann.1)],
+            nominals: vec![],
+            splits: vec![split],
+        };
+        let analysis = model.analyze(text, &[inside, straddling]);
+        let scored = &analysis.quotes[0];
+        assert_eq!(scored.speaker_source, SpeakerSource::Model);
+        assert!(scored.confidence > 0.0);
+        let unscored = &analysis.quotes[1];
+        assert_eq!(unscored.speaker_source, SpeakerSource::Unscored);
+        assert_eq!((unscored.speaker, unscored.confidence), (None, 0.0));
     }
 
     #[test]

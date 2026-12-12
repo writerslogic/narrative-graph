@@ -514,6 +514,21 @@ mod tests {
     }
 
     #[test]
+    fn a_quotation_is_planned_only_when_it_fits_one_window() {
+        let text: String = (0..WINDOW + 2)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let tokens = tokens(&text);
+        for length in [WINDOW - 1, WINDOW, WINDOW + 1] {
+            let quote = (tokens.offsets[0].0, tokens.offsets[length - 1].1);
+            let plans = plan_windows(&tokens, &[], &[quote], WINDOW).unwrap();
+            let planned = plans.iter().any(|plan| !plan.quotes.is_empty());
+            assert_eq!(planned, length <= WINDOW, "{length}");
+        }
+    }
+
+    #[test]
     fn a_window_holds_at_most_the_span_limit() {
         let text: String = (0..WINDOW_SPAN_LIMIT + 1)
             .map(|i| format!("w{i}"))
