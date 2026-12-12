@@ -11,8 +11,9 @@ use crate::{CharacterProfile, DocumentAnalysis};
 use super::scene::{includes, PRONOUNS};
 
 /// Closed-class words, imperatives and salutations that open a sentence or address a name and
-/// are read as part of it.
-const LEADING: &str = "dear dearest a an the and but or nor so yet if as than that then when whenever while where whereas because although though unless until since after before once for of to by at in on with from into upon about over under between through during without within against among tell send ask bring give take let call said says asked oh ah yes no not do does did is are was were be been have has had may might can could shall should will would must please";
+/// are read as part of it. `will` and `may` are omitted: they are also given names, and a
+/// stripped given name leaves a bare surname that can merge with another character.
+const LEADING: &str = "dear dearest a an the and but or nor so yet if as than that then when whenever while where whereas because although though unless until since after before once for of to by at in on with from into upon about over under between through during without within against among tell send ask bring give take let call said says asked oh ah yes no not do does did is are was were be been have has had might can could shall should would must please";
 
 fn token_is_name_debris(token: &str) -> bool {
     includes(LEADING, token) || includes(PRONOUNS, token)
@@ -124,6 +125,10 @@ mod tests {
             ("jean-paul", "jean-paul"),
             ("may_i", "may_i"),
             ("if_i", "if_i"),
+            ("will_garrow", "will_garrow"),
+            ("may_dunmore", "may_dunmore"),
+            ("will_i", "will_i"),
+            ("would_garrow", "garrow"),
             ("the", "the"),
             ("mr_x", "mr_x"),
         ] {
