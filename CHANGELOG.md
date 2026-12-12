@@ -25,9 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.0] - 2026-12-12
 
-The npm package does not include the speaker model runtime. The default
-`npm run build` is lean, and `SpeakerModel.load` and `fromBytes` throw in it;
-`npm run build:model` is an opt-in build that runs the model.
+The npm binaries include the model runtime (feature `model`), so
+`SpeakerModel.load` and `fromBytes` run an export you supply; no speaker model
+export is published yet. `npm run build:lean` builds an addon without the
+runtime, in which both throw.
 
 ### Added
 

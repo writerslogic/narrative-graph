@@ -24,7 +24,7 @@ test('speaker model attributes a quotation', { skip: !directory || !hasModel }, 
 })
 
 test('lean build reports that the speaker model is unavailable', { skip: hasModel }, () => {
-  assert.throws(() => SpeakerModel.load('/nonexistent/speaker-model'), /no speaker model.*npm run build:model/)
+  assert.throws(() => SpeakerModel.load('/nonexistent/speaker-model'), /no speaker model.*npm run build`/)
   assert.throws(
     () => SpeakerModel.fromBytes(new Uint8Array(), new Uint8Array(), new Uint8Array()),
     /no speaker model/

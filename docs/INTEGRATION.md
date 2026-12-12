@@ -440,9 +440,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Node
 
-The published npm package is lean and has no speaker model: `SpeakerModel.load` throws there.
-Build the addon from source with `npm run build:model`, which adds the `model` feature. The
-Node API runs the whole analysis (`analyzeSpeakers`); the window plan API is Rust only.
+The npm binaries include the model runtime (feature `model`). No speaker model export is
+published yet: pass your own export directory to `SpeakerModel.load`, or its three files to
+`SpeakerModel.fromBytes`. `npm run build:lean` builds an addon without the runtime, in which both
+throw. The Node API runs the whole analysis (`analyzeSpeakers`); the window plan API is Rust only.
 `analyzeSpeakers` is synchronous and blocks the event loop for the model run. Failures throw an
 `Error` whose message is the stable failure code.
 

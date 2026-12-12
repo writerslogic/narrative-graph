@@ -10,6 +10,9 @@ export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Arra
 
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
 
+/** Returns the analysis as JSON with UTF-16 offsets into `text`. */
+export declare function analyzeSpeakersNapi(model: unknown, text: string): string
+
 export declare function createSeries(opts?: NapiOptions | undefined | null): unknown
 
 /** Includes all supporting spans. Facts are ordered by their first occurrence. */
@@ -19,6 +22,8 @@ export declare function extractCandidateTriplesNapi(text: string, opts?: NapiOpt
 
 /** Returns both claims and their spans for denials and single-subject cardinality conflicts. */
 export declare function findConflictsNapi(text: string, opts?: NapiOptions | undefined | null): Array<NapiConflict>
+
+export declare function loadSpeakerModel(directory: string): unknown
 
 export interface NapiAggregateTriple {
   subject: string
@@ -281,5 +286,7 @@ export declare function seriesChapter(binding: unknown, book: number, chapter: n
 export declare function seriesCharacters(binding: unknown): Array<NapiCharacterProfile>
 
 export declare function seriesRelationshipHistory(binding: unknown, person: string, other: string): Array<NapiChapterFactOccurrence>
+
+export declare function speakerModelFromBytes(manifest: Buffer, model: Buffer, tokenizer: Buffer): unknown
 
 export declare function updateSeriesChapter(binding: unknown, book: number, chapter: number, revision: number, text: string): boolean
