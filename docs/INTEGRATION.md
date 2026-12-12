@@ -283,6 +283,150 @@ cross-sentence links. Translate both endpoints before storing them. Enable
 automatic use of a new role or link only when its projection is validated
 for reader visibility and temporal scope.
 
+## Speaker model
+
+`SpeakerModel` (Rust feature `model`, module `narrative_graph::speaker_model`) attributes each
+quotation of a text to a character. It sits beside `NarrativeModel` (`narrative_model`): that
+model clusters mentions and names a speaker for quotations the caller supplies, while the
+speaker model reads the raw text itself with the heuristic reader (`analyze_document`), prepares
+its own windows, and returns characters and quotations with byte offsets. The two are separate
+exports and load independently.
+
+### Model directory
+
+```
+speaker-model/
+  manifest.json
+  model.onnx
+  tokenizer.json
+```
+
+`SpeakerModel::load(directory)` reads the three files and checks the model and tokenizer against
+the manifest. `SpeakerModel::from_bytes(manifest, model, tokenizer)` does the same for bytes the
+host already holds. The manifest (`SpeakerManifest::from_json`; unknown fields are rejected) has
+these fields:
+
+| Field | Value |
+|---|---|
+| `schemaVersion` | `1` |
+| `kind` | `"speaker_multihead"` |
+| `profile` | `"speaker_multihead_v1"` |
+| `modelSha256` | lowercase hex SHA-256 of `model.onnx` |
+| `tokenizerSha256` | lowercase hex SHA-256 of `tokenizer.json` |
+| `maxTokens` | `2000`, the fixed token axis |
+| `rosterSlots` | `24`, the most characters one window carries |
+| `paddingTokenId` | `50283` |
+| `quantization` | `"none"` or `"weight_only_int8"` |
+| `inputs` | the graph's input names, in the profile's order |
+
+`SpeakerManifest` and `SpeakerQuantization` are exported at the crate root. They, like every
+speaker result type, are `#[non_exhaustive]`: read their fields, do not construct them.
+
+### Trust model
+
+The manifest digests detect corruption or partial replacement of the model files. They do not
+detect a coordinated replacement of all three files by someone who can write the model
+directory, because that party can write a matching manifest. Tract parses the ONNX graph, so load
+a model only from a directory you control. Loading checks the graph's input and output shapes and
+element types against the profile before any run; a graph that does not match is refused as
+`incompatible`.
+
+### Output contract
+
+- Offsets: `SpeakerQuote.start` and `end` and `SpeakerCharacter.mentions` are UTF-8 byte offsets
+  into the text passed in (Rust: `&text[start..end]`). In Node they are UTF-16 code units, so
+  `text.slice(start, end)` is the quotation.
+- A quotation spans from its first quoted span to the end of its last; a speech tag between
+  two spans is inside it.
+- Characters: `analysis.characters` is ordered by `id`, and `SpeakerQuote.speaker` is an index
+  into it. Ids start from the character ids of `analyze_document` run with default options on
+  the same text, and the model path trims leading function words and trailing punctuation from
+  ids that the reader built from a sentence start. Do not rely on id equality with a separate
+  `analyze_document` call; join on `mentions` byte ranges or on `name` and `aliases`.
+  A character the windows listed but the reader kept no profile for has a name taken from its id
+  and no mentions.
+- `probability` is the softmax probability of the chosen character, rounded to four places. It
+  is `0.0` when the quotation was not scored; that means no decision.
+- Quotations not scored: every quotation the reader found is listed in `quotes`. One that no
+  window carried (too long for a window body, or past a window's 2,000-token limit), or whose
+  window had no roster, has `speaker: None`, `probability: 0.0` and `window: None`. Check
+  `speaker` before indexing `characters`.
+- Windows: `analysis.windows` counts the windows prepared. A scored quotation's `window` is
+  the index of the single window that carried it.
+
+### Window plan API
+
+`analyze` is three steps. `plan(text)` reads the text and prepares owned windows;
+`run_window(&plan, index)` scores one window and takes `&self`, so windows can run on several
+threads; `plan.decode(&results)` turns the results, given in any order, into the
+`SpeakerAnalysis`. Each `SpeakerWindow.key` is a SHA-256 of the window's encoded inputs and the
+model identity: windows with equal keys score the same, so cache a `WindowResult` by key and
+reuse it for another window or text with `WindowResult::at_window(index)`. A window with nothing
+to score has a key of the model identity alone and an empty result, which `decode` still
+expects. `decode` rejects a missing, duplicate or foreign result.
+
+### Text limit
+
+`narrative_graph::error::TEXT_LIMIT` is 1 MiB (1,048,576 bytes). The heuristic entry points
+(`analyze`, `analyze_document` and their variants) and the model entry points reject longer text
+with a text-limit error; `SpeakerModel::plan` and `analyze` fail with `speaker_text_limit`, and
+an empty text fails with `speaker_text_empty`. Split a longer text into chapters first.
+
+### Rust
+
+`examples/speaker_model.rs`, built with
+`cargo build --example speaker_model --features model`:
+
+```rust
+use narrative_graph::SpeakerModel;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let model = SpeakerModel::load(std::env::var("SPEAKER_MODEL_DIR")?)?;
+    let text = "\"Come in,\" said Mara. \"The lamp is lit.\"";
+
+    let plan = model.plan(text)?;
+    let mut results = Vec::new();
+    for index in 0..plan.windows().len() {
+        results.push(model.run_window(&plan, index)?);
+    }
+    let analysis = plan.decode(&results)?; // or model.analyze(text)?
+
+    for quote in &analysis.quotes {
+        match quote.speaker {
+            Some(index) => println!(
+                "{} {:.4} {:?}",
+                analysis.characters[index].name,
+                quote.probability,
+                &text[quote.start..quote.end]
+            ),
+            None => println!("not scored {:?}", &text[quote.start..quote.end]),
+        }
+    }
+    Ok(())
+}
+```
+
+### Node
+
+The published npm package is lean and has no speaker model: `SpeakerModel.load` throws there.
+Build the addon from source with `npm run build:model`, which adds the `model` feature. The
+Node API runs the whole analysis (`analyzeSpeakers`); the window plan API is Rust only.
+`analyzeSpeakers` is synchronous and blocks the event loop for the model run. Failures throw an
+`Error` whose message is the stable failure code.
+
+```js
+const { SpeakerModel } = require('narrative-graph');
+
+const model = SpeakerModel.load(process.env.SPEAKER_MODEL_DIR);
+const text = '"Come in," said Mara. "The lamp is lit."';
+
+const analysis = model.analyzeSpeakers(text);
+for (const quote of analysis.quotes) {
+  const who = quote.speaker === null ? 'not scored' : analysis.characters[quote.speaker].name;
+  console.log(who, quote.probability, text.slice(quote.start, quote.end));
+}
+```
+
 ## CLI
 
 ```bash

@@ -78,6 +78,10 @@ required-features = ["model"]
 name = "narrative_model"
 required-features = ["model"]
 
+[[example]]
+name = "speaker_model"
+required-features = ["model"]
+
 [[bin]]
 name = "narrative-graph"
 path = "src/bin/main.rs"
