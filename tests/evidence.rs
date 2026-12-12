@@ -332,3 +332,31 @@ fn hedges_and_unresolved_pronouns_state_nothing() {
         .collect();
     assert_eq!(transfers, [("marco", "elena", "keys")]);
 }
+
+fn analyze_with_stack(text: String, stack: usize) -> DocumentAnalysis {
+    std::thread::Builder::new()
+        .stack_size(stack)
+        .spawn(move || analyze_document(&text, &Options::default()).unwrap())
+        .unwrap()
+        .join()
+        .expect("analysis must not panic")
+}
+
+#[test]
+fn long_of_chains_before_a_lock_phrase_do_not_exhaust_the_stack() {
+    const SMALL_STACK: usize = 512 * 1024;
+    let control = analyze_with_stack(
+        "The door of the room of the house was locked.".into(),
+        SMALL_STACK,
+    );
+    assert_eq!(control.locks.len(), 1, "{:?}", control.locks);
+    assert_eq!(control.locks[0].object, "door");
+    assert_eq!(control.locks[0].state, LockState::Locked);
+
+    let single = analyze_with_stack("The door of the study was locked.".into(), SMALL_STACK);
+    assert_eq!(single.locks.len(), 1, "{:?}", single.locks);
+    assert_eq!(single.locks[0].object, "door");
+
+    let chain = format!("{}the door was locked", "the door of ".repeat(5_000));
+    analyze_with_stack(chain, SMALL_STACK);
+}

@@ -811,48 +811,55 @@ fn object_at(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<
     .then(|| phrase(text, start, det_end, end))
 }
 
-fn object_before(text: &str, at: usize) -> Option<Phrase> {
-    let end = text[..at].trim_end().len();
-    if end == at {
-        return None;
-    }
-    let mut words = Vec::new();
-    let mut cursor = end;
-    while words.len() < 4 {
-        let start = text[..cursor]
-            .char_indices()
-            .rev()
-            .take_while(|&(_, c)| is_word_char(c))
-            .last()
-            .map_or(cursor, |(i, _)| i);
-        if start == cursor {
-            break;
+/// Hops through "of" phrases ("the door of the room of the house") before giving up. Real lock
+/// phrases need one or two; the bound keeps a pathological chain from costing a pass per hop.
+const MAX_OF_HOPS: usize = 8;
+
+fn object_before(text: &str, mut at: usize) -> Option<Phrase> {
+    for _ in 0..=MAX_OF_HOPS {
+        let end = text[..at].trim_end().len();
+        if end == at {
+            return None;
         }
-        words.push((start, cursor));
-        if is_determiner(&text[start..cursor]) {
-            break;
+        let mut words = Vec::new();
+        let mut cursor = end;
+        while words.len() < 4 {
+            let start = text[..cursor]
+                .char_indices()
+                .rev()
+                .take_while(|&(_, c)| is_word_char(c))
+                .last()
+                .map_or(cursor, |(i, _)| i);
+            if start == cursor {
+                break;
+            }
+            words.push((start, cursor));
+            if is_determiner(&text[start..cursor]) {
+                break;
+            }
+            let before = text[..start].trim_end().len();
+            if before == start {
+                break;
+            }
+            cursor = before;
         }
-        let before = text[..start].trim_end().len();
-        if before == start {
-            break;
+        let (&(start, det_end), nouns) = words.split_last()?;
+        let &(head_start, head_end) = nouns.first()?;
+        let previous = text[..start]
+            .trim_end()
+            .rsplit(|c: char| !c.is_alphabetic())
+            .next()
+            .unwrap_or("");
+        if previous.eq_ignore_ascii_case("of") {
+            at = text[..start].trim_end().len() - previous.len();
+            continue;
         }
-        cursor = before;
+        return (is_determiner(&text[start..det_end])
+            && !nouns
+                .iter()
+                .any(|&(s, _)| text[s..].starts_with(char::is_uppercase))
+            && LOCKABLE.contains(&text[head_start..head_end].to_lowercase().as_str()))
+        .then(|| phrase(text, start, det_end, end));
     }
-    let (&(start, det_end), nouns) = words.split_last()?;
-    let &(head_start, head_end) = nouns.first()?;
-    let previous = text[..start]
-        .trim_end()
-        .rsplit(|c: char| !c.is_alphabetic())
-        .next()
-        .unwrap_or("");
-    if previous.eq_ignore_ascii_case("of") {
-        let of = text[..start].trim_end().len() - previous.len();
-        return object_before(text, of);
-    }
-    (is_determiner(&text[start..det_end])
-        && !nouns
-            .iter()
-            .any(|&(s, _)| text[s..].starts_with(char::is_uppercase))
-        && LOCKABLE.contains(&text[head_start..head_end].to_lowercase().as_str()))
-    .then(|| phrase(text, start, det_end, end))
+    None
 }
