@@ -41,6 +41,7 @@ pub struct NarrativeModelError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum NarrativeFailureKind {
     /// No model, or a missing artifact file.
     Unavailable,
@@ -107,10 +108,10 @@ pub struct NarrativeWindow {
     pub speakers: Vec<Vec<f32>>,
 }
 
-/// Longest text one call accepts.
-pub const TEXT_LIMIT: usize = 1024 * 1024;
-/// Most mention candidates or quotations one call accepts.
-pub const SPAN_LIMIT: usize = 10_000;
+pub use crate::error::TEXT_LIMIT;
+/// Most mention candidates or quotations one call accepts: one per eight bytes
+/// of a maximal text.
+pub const SPAN_LIMIT: usize = TEXT_LIMIT / 8;
 /// Probability the alias pass needs before two proper surfaces merge into one
 /// character; below it the surfaces stay separate clusters.
 pub const ALIAS_MIN_CONFIDENCE: f64 = 0.5;
@@ -148,7 +149,10 @@ pub struct NarrativeQuote {
     /// Index into [`NarrativeAnalysis::mentions`] of the chosen speaker mention.
     pub speaker: Option<usize>,
     /// Softmax probability of the model's choice: its speaker, or "speaker
-    /// outside the window" when `speaker_source` is not `Model`.
+    /// outside the window" when `speaker_source` is `Model`. It is `0.0` when
+    /// the quotation fell in no window and was never scored, including when a
+    /// fallback rule later supplied the speaker; the fallback rules carry no
+    /// probability.
     pub confidence: f64,
     pub speaker_source: SpeakerSource,
 }
@@ -157,9 +161,15 @@ pub struct NarrativeQuote {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
 pub enum SpeakerSource {
-    /// The attribution head, or no speaker at all.
+    /// The attribution head scored the quotation in at least one window; the
+    /// speaker may be `None` when the head chose "outside the window".
     Model,
+    /// The quotation lies in no model window (it is longer than the window,
+    /// or straddles every window boundary) and was never scored. It has no
+    /// speaker and confidence `0.0` unless a fallback rule below supplies one.
+    Unscored,
     /// The previous quotation, joined to this one by a short unpunctuated tag
     /// (`"Yes," she said, "now."`).
     Continued,
@@ -425,8 +435,8 @@ pub fn analyze_with(
             start,
             end,
             speaker: None,
-            confidence: 1.0,
-            speaker_source: SpeakerSource::Model,
+            confidence: 0.0,
+            speaker_source: SpeakerSource::Unscored,
         })
         .collect();
     // Overlapping windows score a mention twice; the decision from the window
@@ -475,6 +485,7 @@ pub fn analyze_with(
         if let Some((_, speaker, probability)) = choice {
             quote_results[global].speaker = speaker;
             quote_results[global].confidence = probability;
+            quote_results[global].speaker_source = SpeakerSource::Model;
         }
     }
     // Identical proper-name surfaces name one character across windows.
@@ -587,7 +598,22 @@ pub fn quotations(text: &str, dialogue: &crate::types::Dialogue) -> Vec<(usize, 
         .flat_map(|line| line.spoken_spans.iter().map(|&[start, end]| (start, end)))
         .filter(|&(start, end)| start < end && end <= text.len())
         .collect();
-    let spoken = spans.len();
+    // A span overlaps a spoken one when some spoken span starts before it ends and ends after it
+    // starts: the furthest end among those starting early answers that, whatever the input order.
+    let mut by_start = spans.clone();
+    by_start.sort_unstable();
+    let mut furthest_end = Vec::with_capacity(by_start.len());
+    for &(_, end) in &by_start {
+        furthest_end.push(
+            furthest_end
+                .last()
+                .map_or(end, |&last: &usize| last.max(end)),
+        );
+    }
+    let overlaps_spoken = |start: usize, end: usize| {
+        let before = by_start.partition_point(|&(a, _)| a < end);
+        before > 0 && furthest_end[before - 1] > start
+    };
     let mut open: Option<(usize, char)> = None;
     for (index, ch) in text.char_indices() {
         match (open, ch) {
@@ -595,7 +621,7 @@ pub fn quotations(text: &str, dialogue: &crate::types::Dialogue) -> Vec<(usize, 
             (None, '\u{201c}') => open = Some((index, '\u{201d}')),
             (Some((start, close)), ch) if ch == close => {
                 let end = index + ch.len_utf8();
-                if !spans[..spoken].iter().any(|&(a, b)| start < b && a < end) {
+                if !overlaps_spoken(start, end) {
                     spans.push((start, end));
                 }
                 open = None;
@@ -705,6 +731,20 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn span_validation_accepts_the_span_limit_and_rejects_one_over() {
+        assert_eq!(SPAN_LIMIT, TEXT_LIMIT / 8);
+        let text = "a".repeat(SPAN_LIMIT + 1);
+        for count in [SPAN_LIMIT - 1, SPAN_LIMIT, SPAN_LIMIT + 1] {
+            let spans: Vec<_> = (0..count).map(|i| (i, i + 1)).collect();
+            assert_eq!(
+                validate_spans(&text, &spans, "bad").is_ok(),
+                count <= SPAN_LIMIT,
+                "{count}"
+            );
+        }
+    }
 
     /// Scripted model: pass one (no mentions) reports the given entity and
     /// nominal spans; pass two links every non-proper mention to the latest
@@ -845,6 +885,29 @@ mod tests {
         assert_eq!(analysis.cluster_names, [Some("Alice".to_string())]);
         assert_eq!(analysis.speaker_name(0), Some("Alice"));
         assert_eq!(analysis.quotes[0].speaker, Some(0));
+    }
+
+    #[test]
+    fn a_quotation_in_no_window_is_unscored_not_confident() {
+        let filler = "x".repeat(SPEAKER_GAP + 1);
+        let owned = format!("Ann spoke. \"Go on,\" {filler}. \"then | stay.\"");
+        let text = owned.as_str();
+        let split = text.find('|').unwrap();
+        let ann = at(text, "Ann", 0);
+        let inside = at(text, "\"Go on,\"", 0);
+        let straddling = (text.find("\"then").unwrap(), text.len());
+        let model = Scripted {
+            entities: vec![("Ann".to_string(), "PER".to_string(), ann.0, ann.1)],
+            nominals: vec![],
+            splits: vec![split],
+        };
+        let analysis = model.analyze(text, &[inside, straddling]);
+        let scored = &analysis.quotes[0];
+        assert_eq!(scored.speaker_source, SpeakerSource::Model);
+        assert!(scored.confidence > 0.0);
+        let unscored = &analysis.quotes[1];
+        assert_eq!(unscored.speaker_source, SpeakerSource::Unscored);
+        assert_eq!((unscored.speaker, unscored.confidence), (None, 0.0));
     }
 
     #[test]
@@ -1058,5 +1121,128 @@ mod tests {
                 at(text, "\u{201c}Now.\u{201d}", 0)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod quotation_overlap_tests {
+    use super::quotations;
+    use crate::types::{Dialogue, DialogueLine};
+
+    fn dialogue(spoken: &[(usize, usize)]) -> Dialogue {
+        Dialogue {
+            lines: spoken
+                .iter()
+                .map(|&(start, end)| DialogueLine {
+                    speaker: None,
+                    listener: None,
+                    span: [start, end],
+                    spoken_spans: vec![[start, end]],
+                    tag_span: None,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The scan over every spoken span that the search replaced.
+    fn quotations_reference(text: &str, dialogue: &Dialogue) -> Vec<(usize, usize)> {
+        let mut spans: Vec<(usize, usize)> = dialogue
+            .lines
+            .iter()
+            .flat_map(|line| line.spoken_spans.iter().map(|&[start, end]| (start, end)))
+            .filter(|&(start, end)| start < end && end <= text.len())
+            .collect();
+        let spoken = spans.len();
+        let mut open: Option<(usize, char)> = None;
+        for (index, ch) in text.char_indices() {
+            match (open, ch) {
+                (None, '"') => open = Some((index, '"')),
+                (None, '\u{201c}') => open = Some((index, '\u{201d}')),
+                (Some((start, close)), ch) if ch == close => {
+                    let end = index + ch.len_utf8();
+                    if !spans[..spoken].iter().any(|&(a, b)| start < b && a < end) {
+                        spans.push((start, end));
+                    }
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        spans.sort_unstable();
+        spans.dedup();
+        let mut kept: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for span in spans {
+            if kept.last().map_or(true, |last| span.0 >= last.1) {
+                kept.push(span);
+            }
+        }
+        kept
+    }
+
+    #[test]
+    fn spoken_overlap_matches_a_scan_for_unordered_nested_and_touching_spans() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        let mut changed = 0;
+        for case in 0..600 {
+            let pieces = [
+                "\"a\"",
+                " ",
+                "\u{201c}b\u{201d}",
+                "x",
+                "\"",
+                "\u{201c}",
+                "\u{201d}",
+                "ccc",
+            ];
+            let text: String = (0..4 + next(30))
+                .map(|_| pieces[next(pieces.len())])
+                .collect();
+            let spoken: Vec<(usize, usize)> = (0..next(8))
+                .map(|_| {
+                    let start = next(text.len() + 2);
+                    (start, start + next(7))
+                })
+                .collect();
+            let dialogue = dialogue(&spoken);
+            let expected = quotations_reference(&text, &dialogue);
+            assert_eq!(
+                quotations(&text, &dialogue),
+                expected,
+                "case {case}: {text:?} {spoken:?}"
+            );
+            changed += usize::from(
+                expected.len() != quotations_reference(&text, &Dialogue::default()).len(),
+            );
+        }
+        assert!(
+            changed > 50,
+            "too few cases mixed spoken and unreported quotes"
+        );
+    }
+
+    /// Wall-clock only; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn quotations_with_many_spoken_spans() {
+        for n in [30_000usize, 60_000, 120_000] {
+            let mut text = " ".repeat(n);
+            text.push_str(&"\"a\" ".repeat(n));
+            let spoken: Vec<(usize, usize)> = (0..n).map(|i| (i, i + 1)).collect();
+            let dialogue = dialogue(&spoken);
+            let started = std::time::Instant::now();
+            let found = quotations(&text, &dialogue);
+            eprintln!(
+                "quotations: {n} spoken, {} spans, {:?}",
+                found.len(),
+                started.elapsed()
+            );
+        }
     }
 }

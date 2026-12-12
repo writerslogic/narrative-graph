@@ -1419,3 +1419,22 @@ fn a_name_running_past_its_closing_quote_does_not_panic() {
     extract_aggregates(&text, &opts).expect("aggregation failed");
     find_conflicts(&text, &opts).expect("conflict search failed");
 }
+
+#[test]
+fn text_over_the_limit_is_rejected_before_analysis() {
+    use narrative_graph::narrative_model::TEXT_LIMIT;
+    use narrative_graph::{analyze, analyze_document, NarrativeGraphError};
+    let text = " ".repeat(TEXT_LIMIT + 1);
+    let opts = Options::default();
+    for error in [
+        extract_aggregates(&text, &opts).unwrap_err(),
+        analyze(&text, &opts).unwrap_err(),
+        analyze_document(&text, &opts).unwrap_err(),
+    ] {
+        assert!(matches!(
+            error,
+            NarrativeGraphError::TextTooLong { length, limit }
+                if length == TEXT_LIMIT + 1 && limit == TEXT_LIMIT
+        ));
+    }
+}
