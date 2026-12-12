@@ -138,6 +138,9 @@ pub(crate) struct Passage<'a> {
     spoken: Vec<Span>,
     cuts: Vec<usize>,
     pub directional_tags: bool,
+    /// Words that precede names without belonging to them (see `constraints::modifier_words`);
+    /// set only for readers whose clusters were not built like the training data's.
+    pub name_modifiers: Option<BTreeSet<String>>,
     pub narrator: Option<String>,
     pub reporting: Vec<Option<String>>,
     pub reporting_profiles: BTreeSet<String>,
@@ -215,6 +218,7 @@ impl<'a> Passage<'a> {
             spoken,
             cuts,
             directional_tags: false,
+            name_modifiers: None,
             narrator: None,
             reporting: Vec::new(),
             reporting_profiles: BTreeSet::new(),
