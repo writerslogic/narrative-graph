@@ -144,6 +144,22 @@ try {
 }
 ```
 
+## WebAssembly
+
+The opt-in `wasm` feature (wasm-bindgen, target `wasm32-unknown-unknown`) exports one
+function, `analyze(text, optionsJson?)`, that takes the `Options` as a JSON object (field
+names as in the Rust struct, e.g. `min_confidence`) and returns the `Analysis` as a JSON
+string. Invalid options throw. Offsets are UTF-8 byte offsets. The feature does not include
+`model`; do not combine them for wasm builds.
+
+```sh
+cargo build --release --target wasm32-unknown-unknown --features wasm
+wasm-bindgen --target nodejs --out-dir pkg target/wasm32-unknown-unknown/release/narrative_graph.wasm
+```
+
+The `wasm-bindgen` CLI version must equal the pinned `wasm-bindgen` crate version. The
+generated `pkg/` is a build output and is not committed or published.
+
 ## Rust
 
 ```toml
