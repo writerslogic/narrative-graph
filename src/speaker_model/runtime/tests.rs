@@ -450,6 +450,24 @@ fn a_quotation_without_a_decision_has_no_speaker() {
         && quote.window == Some(0)));
 }
 
+#[test]
+fn an_unscored_quotation_names_its_first_window() {
+    let model = stub();
+    let text = long_text();
+    let plan = model.plan(&text).unwrap();
+    let analysis = plan.assemble(&vec![Vec::new(); plan.windows.len()]);
+    assert_eq!(analysis.quotes.len(), 180);
+    for (quote, site) in analysis.quotes.iter().zip(&plan.sites) {
+        let first = plan
+            .windows
+            .iter()
+            .position(|window| window.scene.turns.contains(&site.turn));
+        assert!(quote.speaker.is_none() && quote.probability == 0.0);
+        assert_eq!(quote.window, first);
+    }
+    assert!(analysis.quotes.iter().any(|quote| quote.window > Some(0)));
+}
+
 /// Invented text with one quotation far longer than a window body, between two short ones.
 fn text_with_a_very_long_quotation() -> String {
     let speech = "the barley is stored and the mill is quiet. ".repeat(400);
