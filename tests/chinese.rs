@@ -303,3 +303,17 @@ fn a_copula_kin_term_must_end_before_it_names_a_relation() {
         );
     }
 }
+
+#[test]
+fn a_surname_inside_an_ordinary_word_is_not_a_name_with_its_title() {
+    let found = analyze_document("對方夫人是他的妻子。地方先生來了。", &chinese(&[]))
+        .expect("analysis failed");
+    let json = format!("{:?}{:?}", found.mentions, found.characters);
+    assert!(
+        !json.contains("方夫人") && !json.contains("方先生"),
+        "{json}"
+    );
+
+    let named = extract("李氏是王夫人的女儿。", &[]);
+    assert_eq!(triples(&named), vec![("李氏", "daughter_of", "王夫人")]);
+}

@@ -170,6 +170,13 @@ const KIN: &[(&str, &str)] = &[
 
 const GENITIVES: &[&str] = &["的", "之"];
 
+/// Two-character words ending in a surname character; a title after them
+/// does not make the final character a name.
+const SURNAME_COMPOUNDS: &[&str] = &[
+    "地方", "對方", "对方", "雙方", "双方", "前方", "後方", "后方", "各方", "四方", "多方", "東方",
+    "东方", "西方", "南方", "北方", "遠方", "远方", "官方", "我方", "敵方", "敌方", "男方", "女方",
+];
+
 /// Sentence particles that may follow a complete copular kin term.
 const KIN_TAILS: &[&str] = &["了", "啊", "呀", "呢", "吧", "罢", "罷"];
 
@@ -1014,6 +1021,13 @@ fn mentions(
             continue;
         };
         let after = start + surname.len();
+        let inside_word = start > 0
+            && SURNAME_COMPOUNDS
+                .iter()
+                .any(|w| equals(&chars[start - 1..start + 1], w));
+        if inside_word {
+            continue;
+        }
         if let Some(title) = titles.iter().find(|t| chars[after..].starts_with(t)) {
             let end = after + title.len();
             claim(start, end, chars[start..end].iter().collect(), &mut out);
