@@ -7,7 +7,8 @@ pub struct QuoteMap {
     pub single_at_end: bool,
 }
 
-const OPENERS: [char; 4] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{300C}'];
+const OPENERS: [char; 5] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{00BB}', '\u{300C}'];
+const REVERSED_OPENER: char = '\u{00BB}';
 const SINGLE_OPENER: char = '\u{2018}';
 const CLOSERS: [char; 3] = ['\u{201D}', '\u{00BB}', '\u{300D}'];
 const SINGLE_CLOSER: char = '\u{2019}';
@@ -46,6 +47,15 @@ fn opens_speech(before: &str) -> bool {
     }
 }
 
+/// Whether `c` closes a quote begun by `kind`: `„` closes with either curly double mark and `»` with `«`.
+fn closes(kind: Option<char>, c: char) -> bool {
+    match kind {
+        Some('\u{201E}') => c == '\u{201C}' || c == '\u{201D}',
+        Some(REVERSED_OPENER) => c == '\u{00AB}',
+        _ => CLOSERS.contains(&c),
+    }
+}
+
 impl QuoteMap {
     pub(super) fn ranges(&self) -> &[(usize, usize)] {
         &self.ranges
@@ -62,6 +72,8 @@ impl QuoteMap {
         let mut open_from = open.then_some(0usize);
         let mut single: Option<bool> = open.then_some(single);
         let mut nested = 0usize;
+        // The opener of the current double-mark quote; a quote carried in from the previous sentence has none.
+        let mut kind = None::<char>;
 
         let mut chars = text.char_indices().peekable();
         let mut before = None::<char>;
@@ -111,18 +123,20 @@ impl QuoteMap {
                         nested = 0;
                     }
                 }
-            } else if OPENERS.contains(&c) {
-                if open_from.is_none() {
-                    single = Some(false);
-                    nested = 0;
-                }
-                open_from.get_or_insert(pos);
-            } else if CLOSERS.contains(&c) {
+            } else if open_from.is_some() && closes(kind, c) {
                 if let Some(from) = open_from.take() {
                     ranges.push((from, pos + c.len_utf8()));
                     single = None;
                     nested = 0;
+                    kind = None;
                 }
+            } else if OPENERS.contains(&c) {
+                if open_from.is_none() {
+                    single = Some(false);
+                    nested = 0;
+                    kind = Some(c);
+                }
+                open_from.get_or_insert(pos);
             }
         }
 
@@ -179,6 +193,34 @@ mod tests {
         let rest = QuoteMap::scan("You don't.\" she says.", open.open_at_end);
         assert!(rest.inside(0));
         assert!(!rest.inside(rest_pos("she")));
+    }
+
+    #[test]
+    fn pairs_quotes_by_opener_kind() {
+        for (text, spoken, narration) in [
+            (
+                "\u{201E}Hallo\u{201C}, sagte er. He left.",
+                "Hallo",
+                "sagte",
+            ),
+            (
+                "\u{00BB}Hallo\u{00AB}, sagte er. He left.",
+                "Hallo",
+                "sagte",
+            ),
+            (
+                "\u{00AB}Hallo\u{00BB}, sagte er. He left.",
+                "Hallo",
+                "sagte",
+            ),
+            ("\u{201C}Hello,\u{201D} he said. He left.", "Hello", "said"),
+        ] {
+            let map = QuoteMap::scan(text, false);
+            assert!(!map.open_at_end, "{text}");
+            assert!(map.inside(text.find(spoken).unwrap()), "{text}");
+            assert!(!map.inside(text.find(narration).unwrap()), "{text}");
+            assert!(!map.inside(text.find("left").unwrap()), "{text}");
+        }
     }
 
     fn rest_pos(word: &str) -> usize {
