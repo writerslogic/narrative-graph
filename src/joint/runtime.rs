@@ -267,7 +267,7 @@ impl MultiHead {
         let inference = tract_onnx::onnx()
             .model_for_read(&mut reader)
             .map_err(|e| anyhow!("reading the model: {e}"))?;
-        let typed = inference
+        let mut typed = inference
             .into_typed()
             .map_err(|e| anyhow!("typing the model: {e}"))?;
         let names: Vec<_> = typed
@@ -322,6 +322,12 @@ impl MultiHead {
                 ));
             }
         }
+        // Only the speaker head is read: dropping the other heads keeps their pairwise ops over
+        // consecutive quotations, which are empty for a window of one quotation, out of the run.
+        typed
+            .select_output_outlets(&[speaker])
+            .map_err(|e| anyhow!("{e}"))?;
+        typed.compact().map_err(|e| anyhow!("{e}"))?;
         let tokens = typed.symbols.sym("tokens");
         let fixed = std::collections::HashMap::from([(tokens, TDim::Val(LONG_TOKENS as i64))]);
         let network = typed

@@ -208,6 +208,15 @@ fn a_graph_the_runtime_cannot_read_its_scores_from_is_incompatible() {
 }
 
 #[test]
+fn a_window_of_one_quotation_runs_with_a_pairwise_head_in_the_graph() {
+    let model = load(&scoring_graph_with("pairs", |_| {}, &["speaker", "pairs"])).unwrap();
+    let analysis = model
+        .analyze("Mrs. \u{c9}lodie Varga met Mr. Tomas Brandt. \u{201c}Good morning,\u{201d} said \u{c9}lodie.\n")
+        .unwrap();
+    assert_eq!((analysis.windows, analysis.quotes.len()), (1, 1));
+}
+
+#[test]
 fn a_missing_directory_is_unavailable() {
     let missing = std::env::temp_dir().join("speaker-model-directory-that-does-not-exist");
     assert_eq!(
@@ -780,15 +789,50 @@ fn scoring_graph_with(name: &str, edit: impl FnOnce(&mut Table), outputs: &[&str
     bytes_field(1, &tile, &mut graph);
     bytes_field(2, name.as_bytes(), &mut graph);
     bytes_field(5, &repeats, &mut graph);
+    if outputs.contains(&"pairs") {
+        // A head over the quotations after the first, like the export's pairwise heads: with
+        // one quotation its matrix product has no rows.
+        let (mut slice, mut product) = (Vec::new(), Vec::new());
+        for input in ["spans", "from", "to_end", "axis"] {
+            bytes_field(1, input.as_bytes(), &mut slice);
+        }
+        bytes_field(2, b"rest", &mut slice);
+        bytes_field(4, b"Slice", &mut slice);
+        bytes_field(1, b"rest", &mut product);
+        bytes_field(1, b"weights", &mut product);
+        bytes_field(2, b"pairs", &mut product);
+        bytes_field(4, b"MatMul", &mut product);
+        bytes_field(1, &slice, &mut graph);
+        bytes_field(1, &product, &mut graph);
+        let constant = |name: &str, dims: &[u64], element: u64, raw: Vec<u8>| {
+            let mut tensor = Vec::new();
+            for &dim in dims {
+                varint_field(1, dim, &mut tensor);
+            }
+            varint_field(2, element, &mut tensor);
+            bytes_field(8, name.as_bytes(), &mut tensor);
+            bytes_field(9, &raw, &mut tensor);
+            tensor
+        };
+        let ints = |values: [i64; 1]| values.iter().flat_map(|n| n.to_le_bytes()).collect();
+        for tensor in [
+            constant("from", &[1], 7, ints([1])),
+            constant("to_end", &[1], 7, ints([i64::from(i32::MAX)])),
+            constant("axis", &[1], 7, ints([1])),
+            constant("weights", &[2, 96], 1, vec![0; 2 * 96 * 4]),
+        ] {
+            bytes_field(5, &tensor, &mut graph);
+        }
+    }
     for (input, element, dims) in &inputs {
         bytes_field(11, &value_info(input, *element, dims), &mut graph);
     }
     for output in outputs {
-        bytes_field(
-            12,
-            &value_info(output, float, &[Ok(1), q, Ok(24)]),
-            &mut graph,
-        );
+        let shape = match *output {
+            "pairs" => [Ok(1), Err("pairs"), Ok(96)],
+            _ => [Ok(1), q, Ok(24)],
+        };
+        bytes_field(12, &value_info(output, float, &shape), &mut graph);
     }
     let mut opset = Vec::new();
     varint_field(2, 13, &mut opset);
