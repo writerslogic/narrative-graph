@@ -174,8 +174,7 @@ fn main() -> anyhow::Result<()> {
                 resolution.map(Resolution::from).unwrap_or_default(),
                 merging,
             )?;
-            serde_json::to_writer(&mut out, &analysis)?;
-            return output_result(out.flush());
+            return write_json_line(&mut out, &analysis);
         }
         let document = if let Some(path) = syntax {
             let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
@@ -187,20 +186,14 @@ fn main() -> anyhow::Result<()> {
         } else {
             analyze_document(&text, &options)?
         };
-        let encoded = if let Some(path) = passages {
+        if let Some(path) = passages {
             let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
             let passages: Vec<SourcePassage> = serde_json::from_reader(BufReader::new(file))
                 .with_context(|| format!("Read source passages from {}", path.display()))?;
             let evidence = document.proposition_evidence(&text, &passages)?;
-            serde_json::to_writer(&mut out, &evidence)
-        } else {
-            serde_json::to_writer(&mut out, &document)
-        };
-        let result = encoded.map_err(io::Error::from).and_then(|()| {
-            writeln!(out)?;
-            out.flush()
-        });
-        return output_result(result);
+            return write_json_line(&mut out, &evidence);
+        }
+        return write_json_line(&mut out, &document);
     }
     let Command::Extract {
         input,
@@ -257,6 +250,16 @@ fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
     }
 }
 
+fn write_json_line(mut out: impl Write, value: &impl serde::Serialize) -> anyhow::Result<()> {
+    let result = serde_json::to_writer(&mut out, value)
+        .map_err(io::Error::from)
+        .and_then(|()| {
+            writeln!(out)?;
+            out.flush()
+        });
+    output_result(result)
+}
+
 fn output_result(result: io::Result<()>) -> anyhow::Result<()> {
     match result {
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
@@ -285,4 +288,32 @@ fn write_candidates(
         }
     }
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn json_output_ends_in_a_newline() {
+        let mut out = Vec::new();
+        write_json_line(&mut out, &vec![1, 2]).unwrap();
+        assert_eq!(out, b"[1,2]\n");
+    }
+
+    #[test]
+    fn json_output_treats_a_closed_pipe_as_success() {
+        write_json_line(ClosedPipe, &vec![1, 2]).unwrap();
+    }
 }
