@@ -34,8 +34,8 @@ pub use narrative_model::NarrativeModel;
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
 #[cfg(feature = "model")]
 pub use speaker_model::{
-    SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerPlan, SpeakerQuote, SpeakerWindow,
-    WindowResult,
+    SpeakerAnalysis, SpeakerCharacter, SpeakerManifest, SpeakerModel, SpeakerPlan,
+    SpeakerQuantization, SpeakerQuote, SpeakerWindow, WindowResult,
 };
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{

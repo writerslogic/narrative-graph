@@ -8,6 +8,9 @@
 //! A quotation too long for its window's body is not scored. The decoding step still keeps the
 //! highest-probability decision over the windows that carry a quotation, the earliest on a tie,
 //! and that is the only decision whenever one window carries it.
+//!
+//! The result and plan types are `#[non_exhaustive]`: a consumer reads their public fields but
+//! cannot construct them or match them exhaustively; only [`SpeakerModel`] produces them.
 
 mod manifest;
 mod runtime;
