@@ -208,6 +208,18 @@ fn the_text_limit_is_inclusive() {
 
 const SCENE: &str = "Mrs. Élodie Varga met Mr. Tomas Brandt at the mill. “Good morning,” said Élodie.\n\n“Is the wheat ready?” asked Mr. Brandt. Élodie nodded. “It is,” she said, “but the cart is late.”\n\nTomas laughed. “Then we wait,” he said.\n";
 
+#[test]
+fn a_long_s_in_a_role_word_or_a_title_does_not_panic() {
+    let model = stub();
+    for text in [
+        "The nur\u{17f}e Orla Venn waited. \u{201c}Is it late?\u{201d} asked the nur\u{17f}e.\n",
+        "Mademoi\u{17f}elle Quill met Mr. Tomas Brandt. \u{201c}Good day,\u{201d} said Mademoi\u{17f}elle Quill.\n",
+        "The \u{17f}ervant bowed. General Brandt nodded. \u{201c}Go,\u{201d} said the general.\n",
+    ] {
+        model.plan(text).unwrap();
+    }
+}
+
 /// The first choice of every window's roster, with probability `0.5`.
 fn first_roster(plan: &SpeakerPlan) -> Vec<Vec<WindowChoice>> {
     plan.windows

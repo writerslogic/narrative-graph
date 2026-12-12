@@ -114,7 +114,9 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
         }
     }
     for m in ROLES.find_iter(text) {
-        let role = bare_role(m.as_str()).unwrap();
+        let Some(role) = bare_role(m.as_str()) else {
+            continue;
+        };
         if !m.as_str().starts_with(char::is_uppercase)
             && !norm(m.as_str()).starts_with("the ")
             && role != "mlle"
