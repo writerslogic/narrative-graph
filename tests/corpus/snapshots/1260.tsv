@@ -30,6 +30,7 @@ mr_rochester	speaks_to	jane	Asserted	114	276581	dialogue-turn,dialogue-vocative
 mr_rochester	speaks_to	mrs_fairfax	Asserted	3	277203	dialogue-turn
 mrs_fairfax	speaks_to	mr_rochester	Asserted	1	277375	dialogue-turn
 mr_miles	speaks_to	miss_eyre	Asserted	1	292319	dialogue-vocative
+mr_rochester	speaks_to	miss_eyre	Asserted	1	293499	dialogue-vocative
 jane	knows_about	mr_rochester	Asserted	3	333060	phrase-knows-about
 mrs_fairfax	speaks_to	john	Asserted	1	376262	dialogue-vocative
 mrs_fairfax	speaks_to	miss_ingram	Asserted	1	377144	dialogue-vocative

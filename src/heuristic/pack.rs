@@ -171,6 +171,8 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "returned",
         "rejoined",
         "added",
+        "pursued",
+        "persisted",
         "adds",
         "repeated",
         "pronounced",
@@ -530,3 +532,15 @@ const RELATIVE_RULES: &[VerbRule] = &[
         base: base::RELATIVE_CLAUSE,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::ENGLISH;
+
+    #[test]
+    fn every_resuming_verb_is_a_speech_verb() {
+        for verb in ENGLISH.resuming_verbs {
+            assert!(ENGLISH.speech_verbs.contains(verb), "{verb}");
+        }
+    }
+}
