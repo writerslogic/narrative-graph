@@ -3,9 +3,10 @@
 //! preparation and decoding; `SPEAKER_MODEL_DIR` points the ignored test at a real export.
 
 use super::*;
-use crate::joint::runtime::INPUTS;
+use crate::joint::runtime::{choose, INPUTS, MAX_ROSTER};
 use crate::narrative_model::NarrativeFailureKind;
 use crate::speaker_model::SpeakerQuantization;
+use crate::CharacterProfile;
 
 fn varint(mut value: u64, out: &mut Vec<u8>) {
     while value >= 0x80 {
@@ -278,9 +279,8 @@ fn offsets_are_byte_offsets_into_multi_byte_text() {
             .iter()
             .chain(&["Mrs. Élodie Varga", "she", "he"])
             .any(|name| &SCENE[start..end] == *name)));
-    assert_eq!(character.name, "Élodie");
-    assert!(character.aliases.contains(&"Mrs. Élodie Varga".to_string()));
-    assert!(!character.aliases.contains(&character.name));
+    assert_eq!(character.name, "Mrs. Élodie Varga");
+    assert_eq!(character.aliases, ["Élodie"]);
 }
 
 /// A text of many invented paragraphs: enough tokens for several windows.
@@ -367,6 +367,179 @@ fn a_quotation_without_a_decision_has_no_speaker() {
         .quotes
         .iter()
         .all(|quote| quote.speaker.is_none() && quote.probability == 0.0 && quote.window == 0));
+}
+
+/// Two invented speakers who trade the lead: the first half reports Tomas, the second Élodie, so
+/// the windows of the second half list the cast in the other order.
+fn two_voices() -> String {
+    let part = |lead: &str| -> String {
+        (0..120)
+            .map(|index| {
+                format!(
+                    "Mrs. Élodie Varga and Mr. Tomas Brandt walked past mill number {index}.\n\n“Is the wheat ready?” asked {lead}.\n\n“It is,” said {lead}, “but the cart is late.”\n\n"
+                )
+            })
+            .collect::<String>()
+    };
+    part("Tomas") + &part("Élodie")
+}
+
+fn slot(window: &Scene, id: &str) -> usize {
+    window.roster.iter().position(|slot| slot == id).unwrap()
+}
+
+/// A window's logits with `strength` on the slots `chosen` names and `0` elsewhere, padding
+/// slots included.
+fn favour(window: &Scene, chosen: &[(usize, f32)]) -> Vec<Vec<f32>> {
+    window
+        .turns
+        .iter()
+        .map(|_| {
+            let mut row = vec![0.0; MAX_ROSTER];
+            for &(at, strength) in chosen {
+                row[at] = strength;
+            }
+            row
+        })
+        .collect()
+}
+
+#[test]
+fn a_character_in_different_slots_is_one_character() {
+    let model = stub();
+    let plan = model.plan(&two_voices()).unwrap();
+    let ids: Vec<_> = plan.characters.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["tomas_brandt", "élodie_varga"]);
+    for window in &plan.windows {
+        assert!(window.roster.iter().all(|id| ids.contains(&id.as_str())));
+    }
+    let slots: Vec<_> = plan
+        .windows
+        .iter()
+        .map(|window| slot(window, "élodie_varga"))
+        .collect();
+    assert!(slots.contains(&0) && slots.contains(&1), "{slots:?}");
+
+    // Even windows pick Élodie and odd ones Tomas, each by its own slot.
+    let results: Vec<_> = plan
+        .windows
+        .iter()
+        .enumerate()
+        .map(|(index, window)| {
+            let id = if index % 2 == 0 {
+                "élodie_varga"
+            } else {
+                "tomas_brandt"
+            };
+            let strength = 3.0 + 0.1 * index as f32;
+            choose(window, &favour(window, &[(slot(window, id), strength)]))
+        })
+        .collect();
+    let analysis = plan.decode(&results);
+    assert_eq!(analysis.characters.len(), 2);
+    for (quote, site) in analysis.quotes.iter().zip(&plan.sites) {
+        let last = (0..plan.windows.len())
+            .rev()
+            .find(|&index| plan.windows[index].turns.contains(&site.turn))
+            .unwrap();
+        assert_eq!(quote.window, last);
+        let expected = if last % 2 == 0 {
+            "élodie_varga"
+        } else {
+            "tomas_brandt"
+        };
+        assert_eq!(analysis.characters[quote.speaker.unwrap()].id, expected);
+    }
+    // Quotations were decided in windows that list Élodie in each of the two slots.
+    let decided: Vec<_> = analysis
+        .quotes
+        .iter()
+        .map(|quote| slot(&plan.windows[quote.window], "élodie_varga"))
+        .collect();
+    assert!(decided.contains(&0) && decided.contains(&1));
+}
+
+#[test]
+fn a_padded_slot_is_never_the_speaker() {
+    let model = stub();
+    let plan = model.plan(SCENE).unwrap();
+    let window = &plan.windows[0];
+    let real = window.roster.len();
+    assert!(real < MAX_ROSTER);
+    // The best score of every row is on the last, padded slot; the best real slot is the second.
+    let logits = favour(window, &[(MAX_ROSTER - 1, 10.0), (1, 2.0), (0, 1.0)]);
+    let choices = choose(window, &logits);
+    assert_eq!(choices.len(), window.turns.len());
+    for choice in &choices {
+        assert_eq!(choice.speaker, window.roster[1]);
+    }
+    let mut results = vec![Vec::new(); plan.windows.len()];
+    results[0] = choices;
+    let analysis = plan.decode(&results);
+    for quote in &analysis.quotes {
+        let speaker = quote.speaker.unwrap();
+        assert!(window.roster.contains(&analysis.characters[speaker].id));
+    }
+}
+
+#[test]
+fn quotation_decisions_compare_the_rounded_probability() {
+    let model = stub();
+    let plan = model.plan(&two_voices()).unwrap();
+    // Windows 8 and 9 list the cast in opposite orders; window 9's first decision is given the
+    // turn of window 8's, as if both carried that quotation.
+    let (first, second) = (&plan.windows[8], &plan.windows[9]);
+    let shared = first.turns[0];
+    // A two-slot softmax with the padding switched off: `x` on one slot gives about 0.5 + x / 4.
+    let decide = |tomas: f32, elodie: f32| {
+        let row = |window: &Scene, id: &str, x: f32| {
+            let mut row = vec![-1.0e4; MAX_ROSTER];
+            row[0] = 0.0;
+            row[1] = 0.0;
+            row[slot(window, id)] = x;
+            vec![row; window.turns.len()]
+        };
+        let mut results = vec![Vec::new(); plan.windows.len()];
+        results[8] = choose(first, &row(first, "tomas_brandt", tomas));
+        results[9] = choose(second, &row(second, "élodie_varga", elodie));
+        results[9].truncate(1);
+        results[9][0].turn = shared;
+        let analysis = plan.decode(&results);
+        let site = plan
+            .sites
+            .iter()
+            .position(|site| site.turn == shared)
+            .unwrap();
+        let quote = &analysis.quotes[site];
+        (
+            analysis.characters[quote.speaker.unwrap()].id.clone(),
+            quote.window,
+            quote.probability,
+        )
+    };
+    // 0.50001 against 0.50004: both are stored as 0.5, so the earlier window keeps the quotation.
+    assert_eq!(decide(4.0e-5, 1.6e-4), ("tomas_brandt".into(), 8, 0.5));
+    // 0.5004 against 0.5000 once rounded: the later window is more probable.
+    assert_eq!(decide(4.0e-5, 1.6e-3), ("élodie_varga".into(), 9, 0.5004));
+}
+
+#[test]
+fn the_canonical_name_is_the_cast_line_of_the_character() {
+    let profile = |aliases: &[&str]| CharacterProfile {
+        id: "mara_voss".into(),
+        aliases: aliases.iter().map(|alias| (*alias).into()).collect(),
+        gender: None,
+        family: Vec::new(),
+    };
+    assert_eq!(canonical_name(None, "mara_voss"), "mara_voss");
+    assert_eq!(
+        canonical_name(Some(&profile(&[])), "mara_voss"),
+        "mara_voss"
+    );
+    assert_eq!(
+        canonical_name(Some(&profile(&[" ", "Mara \n Voss", "Mara"])), "mara_voss"),
+        "Mara Voss"
+    );
 }
 
 #[test]

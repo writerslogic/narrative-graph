@@ -954,16 +954,7 @@ impl<'a> Passage<'a> {
         let mut offset = input.len();
         let mut roster_spans = Vec::new();
         for id in cast {
-            let alias = self
-                .profiles
-                .get(id)
-                .into_iter()
-                .flat_map(|p| &p.aliases)
-                .find(|name| !name.trim().is_empty())
-                .map_or_else(
-                    || id.to_owned(),
-                    |name| name.split_whitespace().collect::<Vec<_>>().join(" "),
-                );
+            let alias = canonical_name(self.profiles.get(id), id);
             let display: String = alias.chars().take(64).collect();
             let display = display.trim_end();
             let end = offset + display.chars().count();
@@ -1073,6 +1064,20 @@ impl<'a> Passage<'a> {
             passage,
         })
     }
+}
+
+/// The name a character carries in a window's cast list, which the model reads: the first
+/// non-blank alias of its profile with whitespace collapsed, or the id when the profile has none.
+/// A roster entry is the profile's id, so this is the character's name in every window.
+pub(crate) fn canonical_name(profile: Option<&CharacterProfile>, id: &str) -> String {
+    profile
+        .into_iter()
+        .flat_map(|profile| &profile.aliases)
+        .find(|name| !name.trim().is_empty())
+        .map_or_else(
+            || id.to_owned(),
+            |name| name.split_whitespace().collect::<Vec<_>>().join(" "),
+        )
 }
 
 /// The slot order training used: the window's resolved reporting speakers first, in turn order,

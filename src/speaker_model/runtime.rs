@@ -9,9 +9,9 @@
 use super::manifest::SpeakerManifest;
 use crate::joint::document_windows;
 use crate::joint::runtime::{select, MultiHead, UnexpectedInputs, WindowChoice};
-use crate::joint::scene::{hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
+use crate::joint::scene::{canonical_name, hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
 use crate::narrative_model::{read_file, NarrativeModelError, TEXT_LIMIT};
-use crate::{analyze_document, CharacterMention, DocumentAnalysis, MentionKind, Options};
+use crate::{analyze_document, DocumentAnalysis, Options};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tokenizers::Tokenizer;
@@ -40,11 +40,13 @@ impl std::fmt::Debug for SpeakerModel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SpeakerCharacter {
-    /// The reader's identifier for the character, unique within one analysis.
+    /// The character's identity from roster preparation, unique within one analysis and the
+    /// same in every window the character appears in.
     pub id: String,
-    /// The surface the text uses most often to name the character.
+    /// The character's canonical name: the one its cast line carries in every window, the first
+    /// alias roster preparation kept (the id when it kept none).
     pub name: String,
-    /// The other surfaces the reader found for the character, in the reader's order.
+    /// The character's other aliases, whitespace collapsed, in the preparation's order.
     pub aliases: Vec<String>,
     /// UTF-8 byte ranges `(start, end)` of every mention of the character (names, pronouns and
     /// descriptions), in text order.
@@ -205,13 +207,15 @@ impl SpeakerModel {
             })
             .collect();
 
-        let mut characters = characters(text, &document);
-        // A roster id the reader's profiles lack still names a character.
+        let mut characters = characters(&document);
+        // A window can list an identity that has no profile (a name the reader linked but
+        // roster preparation kept none for). It is still one character across windows, and its
+        // cast line showed the id.
         for id in windows.iter().flat_map(|window| &window.roster) {
             if !characters.iter().any(|character| &character.id == id) {
                 characters.push(SpeakerCharacter {
                     id: id.clone(),
-                    name: humanize(id),
+                    name: canonical_name(None, id),
                     aliases: Vec::new(),
                     mentions: Vec::new(),
                 });
@@ -276,61 +280,37 @@ impl Plan {
     }
 }
 
-/// The reader's prepared characters with byte-offset mentions.
-fn characters(text: &str, document: &DocumentAnalysis) -> Vec<SpeakerCharacter> {
+/// The prepared characters with byte-offset mentions. A character is the profile that roster
+/// preparation produced, named as its windows' cast lists name it; a window's roster entries are
+/// these profile ids.
+fn characters(document: &DocumentAnalysis) -> Vec<SpeakerCharacter> {
     document
         .characters
         .iter()
         .map(|profile| {
-            let mut mentions: Vec<&CharacterMention> = document
+            let name = canonical_name(Some(profile), &profile.id);
+            let mut aliases: Vec<String> = Vec::new();
+            for alias in &profile.aliases {
+                let alias = alias.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !alias.is_empty() && alias != name && !aliases.contains(&alias) {
+                    aliases.push(alias);
+                }
+            }
+            let mut mentions: Vec<(usize, usize)> = document
                 .mentions
                 .iter()
                 .filter(|mention| mention.id == profile.id)
+                .map(|mention| (mention.span[0], mention.span[1]))
                 .collect();
-            mentions.sort_by_key(|mention| mention.span);
-            let name = most_named(text, &mentions)
-                .or_else(|| profile.aliases.first().cloned())
-                .unwrap_or_else(|| humanize(&profile.id));
-            let aliases = profile
-                .aliases
-                .iter()
-                .filter(|alias| **alias != name)
-                .cloned()
-                .collect();
+            mentions.sort_unstable();
             SpeakerCharacter {
                 id: profile.id.clone(),
                 name,
                 aliases,
-                mentions: mentions
-                    .iter()
-                    .map(|mention| (mention.span[0], mention.span[1]))
-                    .collect(),
+                mentions,
             }
         })
         .collect()
-}
-
-/// The name surface used most often, the earliest on a tie.
-fn most_named(text: &str, mentions: &[&CharacterMention]) -> Option<String> {
-    let mut counts: Vec<(&str, usize)> = Vec::new();
-    for mention in mentions.iter().filter(|m| m.kind == MentionKind::Name) {
-        let Some(surface) = text.get(mention.span[0]..mention.span[1]) else {
-            continue;
-        };
-        match counts.iter_mut().find(|(seen, _)| *seen == surface) {
-            Some((_, count)) => *count += 1,
-            None => counts.push((surface, 1)),
-        }
-    }
-    let top = counts.iter().map(|&(_, count)| count).max()?;
-    counts
-        .into_iter()
-        .find(|&(_, count)| count == top)
-        .map(|(surface, _)| surface.to_owned())
-}
-
-fn humanize(id: &str) -> String {
-    id.replace('_', " ")
 }
 
 #[cfg(test)]

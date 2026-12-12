@@ -78,6 +78,32 @@ pub(crate) fn select<'a>(
     best
 }
 
+/// The speaker of each quotation of a window from its `[quotes][MAX_ROSTER]` logits: the roster
+/// slot with the highest score, named by the character identity the window's roster holds in that
+/// slot (the id roster preparation gave the character, the same in every window). Slots past the roster are padding and never chosen,
+/// whatever they score. The probability is the softmax over all slots, rounded to four places as
+/// stored, since later windows were compared with the stored value.
+pub(crate) fn choose(scene: &Scene, logits: &[Vec<f32>]) -> Vec<WindowChoice> {
+    logits
+        .iter()
+        .zip(&scene.turns)
+        .map(|(row, &turn)| {
+            let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let total: f32 = row.iter().map(|value| (value - top).exp()).sum();
+            let (slot, value) = row[..scene.roster.len()].iter().copied().enumerate().fold(
+                (0, f32::NEG_INFINITY),
+                |a, (i, v)| if v > a.1 { (i, v) } else { a },
+            );
+            let probability = ((value - top).exp() / total * 10_000.).round() / 10_000.;
+            WindowChoice {
+                turn,
+                speaker: scene.roster[slot].clone(),
+                probability,
+            }
+        })
+        .collect()
+}
+
 pub(crate) struct MultiHead {
     network: Arc<TypedRunnableModel>,
 }
@@ -190,33 +216,14 @@ impl MultiHead {
             .collect())
     }
 
-    /// The speaker the model picks for each quotation of one window: the roster slot with the
-    /// highest probability. A window without quotations or roster has no choices.
+    /// The speaker the model picks for each quotation of one window. A window without
+    /// quotations or roster has no choices.
     pub fn window_choices(&self, scene: &Scene) -> Result<Vec<WindowChoice>> {
         if scene.quotes.is_empty() || scene.roster.is_empty() {
             return Ok(Vec::new());
         }
         let logits = self.speaker_logits(scene).context("window speakers")?;
-        Ok(logits
-            .iter()
-            .zip(&scene.turns)
-            .map(|(row, &turn)| {
-                let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-                let total: f32 = row.iter().map(|value| (value - top).exp()).sum();
-                let (slot, value) = row[..scene.roster.len()].iter().copied().enumerate().fold(
-                    (0, f32::NEG_INFINITY),
-                    |a, (i, v)| if v > a.1 { (i, v) } else { a },
-                );
-                // Rounded to four places as stored, since later windows were compared with the
-                // stored value.
-                let probability = ((value - top).exp() / total * 10_000.).round() / 10_000.;
-                WindowChoice {
-                    turn,
-                    speaker: scene.roster[slot].clone(),
-                    probability,
-                }
-            })
-            .collect())
+        Ok(choose(scene, &logits))
     }
 
     /// Each line's speaker over all windows, with the window it was kept from.
