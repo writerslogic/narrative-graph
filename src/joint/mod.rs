@@ -62,7 +62,7 @@ pub(crate) fn document_windows<'a>(
         }
     }
     document.dialogue = Dialogue::from_lines(lines);
-    training_windows(source, document, anchors, tokenizer, None)
+    windows(source, document, anchors, tokenizer, None, true)
 }
 
 /// Windows prepared the way the training data was: roster preparation over the reader's
@@ -75,7 +75,20 @@ pub(crate) fn training_windows<'a>(
     tokenizer: &Tokenizer,
     nominal: Option<&Regex>,
 ) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
-    *anchors = prepare_roster(source.text, document, Evidence::default())?;
+    windows(source, document, anchors, tokenizer, nominal, false)
+}
+
+/// `raw` marks a reader other than the one the training data came from, whose clusters join
+/// name forms that training clusters kept apart.
+fn windows<'a>(
+    source: &'a scene::Source<'a>,
+    document: &mut DocumentAnalysis,
+    anchors: &'a mut Vec<Option<String>>,
+    tokenizer: &Tokenizer,
+    nominal: Option<&Regex>,
+    raw: bool,
+) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
+    *anchors = prepare_roster_with(source.text, document, Evidence::default(), raw)?;
     let mut passage = scene::Passage::new(source, document)?;
     passage.directional_tags = true;
     let scenes = passage.expand_and_encode(
@@ -98,6 +111,15 @@ pub(crate) fn prepare_roster(
     document: &mut DocumentAnalysis,
     evidence: Evidence,
 ) -> Result<Vec<Option<String>>> {
+    prepare_roster_with(text, document, evidence, false)
+}
+
+fn prepare_roster_with(
+    text: &str,
+    document: &mut DocumentAnalysis,
+    evidence: Evidence,
+    raw: bool,
+) -> Result<Vec<Option<String>>> {
     ensure!(
         text.len() <= 1_048_576,
         "roster preparation accepts at most 1 MiB per input"
@@ -106,6 +128,9 @@ pub(crate) fn prepare_roster(
     evidence.validate(source.len())?;
     let mut passage = scene::Passage::new(&source, document)?;
     passage.directional_tags = true;
+    if raw {
+        passage.name_modifiers = Some(constraints::modifier_words(text));
+    }
     prepare_identities(&mut passage, &evidence, &Default::default(), true, true);
     let anchors = (0..passage.lines.len())
         .map(|index| passage.anchor(index).map(str::to_owned))
