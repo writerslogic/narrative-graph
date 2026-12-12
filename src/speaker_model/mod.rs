@@ -10,4 +10,7 @@ mod manifest;
 mod runtime;
 
 pub use manifest::{SpeakerManifest, SpeakerQuantization};
-pub use runtime::{SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerQuote};
+pub use runtime::{
+    SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerPlan, SpeakerQuote, SpeakerWindow,
+    WindowResult,
+};

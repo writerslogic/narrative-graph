@@ -33,7 +33,10 @@ pub use heuristic::{
 pub use narrative_model::NarrativeModel;
 pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
 #[cfg(feature = "model")]
-pub use speaker_model::{SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerQuote};
+pub use speaker_model::{
+    SpeakerAnalysis, SpeakerCharacter, SpeakerModel, SpeakerPlan, SpeakerQuote, SpeakerWindow,
+    WindowResult,
+};
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
     AggregateTriple, Analysis, AttributeEvidence, CastMember, CharacterMention, CharacterProfile,

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{anyhow, ensure, Context, Result};
+use sha2::{Digest, Sha256};
 use tract_onnx::prelude::{
     Framework, InferenceModelExt, IntoRunnable, TDim, TValue, TVec, Tensor, TypedRunnableModel,
 };
@@ -78,30 +79,153 @@ pub(crate) fn select<'a>(
     best
 }
 
-/// The speaker of each quotation of a window from its `[quotes][MAX_ROSTER]` logits: the roster
-/// slot with the highest score, named by the character identity the window's roster holds in that
-/// slot (the id roster preparation gave the character, the same in every window). Slots past the roster are padding and never chosen,
-/// whatever they score. The probability is the softmax over all slots, rounded to four places as
-/// stored, since later windows were compared with the stored value.
-pub(crate) fn choose(scene: &Scene, logits: &[Vec<f32>]) -> Vec<WindowChoice> {
+/// The slot with the highest score of each quotation of a window and its probability, from the
+/// window's `[quotes][MAX_ROSTER]` logits. Only the first `slots` slots (the roster) can be
+/// chosen: slots past it are padding and never chosen, whatever they score. The probability is the
+/// softmax over all slots, rounded to four places as stored, since later windows were compared
+/// with the stored value.
+pub(crate) fn pick(logits: &[Vec<f32>], slots: usize) -> Vec<(usize, f32)> {
     logits
         .iter()
-        .zip(&scene.turns)
-        .map(|(row, &turn)| {
+        .map(|row| {
             let top = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let total: f32 = row.iter().map(|value| (value - top).exp()).sum();
-            let (slot, value) = row[..scene.roster.len()].iter().copied().enumerate().fold(
+            let (slot, value) = row[..slots].iter().copied().enumerate().fold(
                 (0, f32::NEG_INFINITY),
-                |a, (i, v)| if v > a.1 { (i, v) } else { a },
+                |a, (i, v)| {
+                    if v > a.1 {
+                        (i, v)
+                    } else {
+                        a
+                    }
+                },
             );
-            let probability = ((value - top).exp() / total * 10_000.).round() / 10_000.;
-            WindowChoice {
-                turn,
-                speaker: scene.roster[slot].clone(),
-                probability,
-            }
+            (
+                slot,
+                ((value - top).exp() / total * 10_000.).round() / 10_000.,
+            )
         })
         .collect()
+}
+
+/// The speaker of each quotation of a window, named by the character identity the window's roster
+/// holds in the picked slot (the id roster preparation gave the character, the same in every
+/// window).
+pub(crate) fn choose(scene: &Scene, logits: &[Vec<f32>]) -> Vec<WindowChoice> {
+    pick(logits, scene.roster.len())
+        .into_iter()
+        .zip(&scene.turns)
+        .map(|((slot, probability), &turn)| WindowChoice {
+            turn,
+            speaker: scene.roster[slot].clone(),
+            probability,
+        })
+        .collect()
+}
+
+/// Whether a window has anything to score: a quotation and a roster to attribute it to.
+pub(crate) fn scorable(scene: &Scene) -> bool {
+    !scene.quotes.is_empty() && !scene.roster.is_empty()
+}
+
+/// The tensors of one window as the graph is fed them: the window's token ids padded to the
+/// graph's length, its spans, and its cue table padded to the roster slots. Everything the scores
+/// depend on is here or is the roster size.
+pub(crate) struct WindowInputs {
+    ids: Vec<i64>,
+    quotes: Vec<[i64; 2]>,
+    names: Vec<[i64; 2]>,
+    mentions: Vec<[i64; 2]>,
+    kind: Vec<i64>,
+    linked: Vec<i64>,
+    cue: Vec<bool>,
+    passage: [i64; 2],
+    slots: usize,
+}
+
+impl WindowInputs {
+    pub fn new(scene: &Scene) -> Result<Self> {
+        let quotes = scene.quotes.len();
+        ensure!(quotes > 0, "a window without quotations has no speakers");
+        ensure!(
+            scene.roster.len() <= MAX_ROSTER,
+            "roster exceeds the model's slots"
+        );
+        ensure!(
+            scene.ids.len() <= LONG_TOKENS,
+            "window exceeds the model's length"
+        );
+        let mut ids = scene.ids.clone();
+        ids.resize(LONG_TOKENS, PAD_ID);
+        let mut names = scene.names.clone();
+        names.resize(MAX_ROSTER, [0, 0]);
+        let mut cue = vec![false; quotes * MAX_ROSTER * 3];
+        let slots = scene.roster.len();
+        for quote in 0..quotes {
+            for slot in 0..slots {
+                for channel in 0..3 {
+                    cue[(quote * MAX_ROSTER + slot) * 3 + channel] =
+                        scene.cue[(quote * slots + slot) * 3 + channel];
+                }
+            }
+        }
+        // A window always carries at least one mention row; an unlinked placeholder when empty.
+        let (mentions, kind, linked) = if scene.mentions.is_empty() {
+            (vec![[0, 1]], vec![3], vec![0])
+        } else {
+            (
+                scene.mentions.clone(),
+                scene.kind.clone(),
+                scene.linked.clone(),
+            )
+        };
+        Ok(Self {
+            ids,
+            quotes: scene.quotes.clone(),
+            names,
+            mentions,
+            kind,
+            linked,
+            cue,
+            passage: scene.passage,
+            slots,
+        })
+    }
+
+    /// The SHA-256 of these inputs and the roster size, under the given model identity. Every part
+    /// is length-prefixed, so no two different inputs feed the hash the same bytes.
+    pub fn key(&self, model: &str) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        part(&mut hash, b"speaker_window_v1");
+        part(&mut hash, model.as_bytes());
+        part(&mut hash, &(self.slots as u64).to_le_bytes());
+        let numbers = |values: &mut dyn Iterator<Item = i64>| -> Vec<u8> {
+            values.flat_map(i64::to_le_bytes).collect()
+        };
+        part(&mut hash, &numbers(&mut self.ids.iter().copied()));
+        for spans in [&self.quotes, &self.names, &self.mentions] {
+            part(&mut hash, &numbers(&mut spans.iter().flatten().copied()));
+        }
+        part(&mut hash, &numbers(&mut self.kind.iter().copied()));
+        part(&mut hash, &numbers(&mut self.linked.iter().copied()));
+        let cue: Vec<u8> = self.cue.iter().map(|&on| u8::from(on)).collect();
+        part(&mut hash, &cue);
+        part(&mut hash, &numbers(&mut self.passage.into_iter()));
+        hash.finalize().into()
+    }
+
+    /// The key of a window with nothing to score.
+    pub fn empty_key(model: &str) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        part(&mut hash, b"speaker_window_v1_unscored");
+        part(&mut hash, model.as_bytes());
+        hash.finalize().into()
+    }
+}
+
+fn part(hash: &mut Sha256, bytes: &[u8]) {
+    hash.update((bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
 }
 
 pub(crate) struct MultiHead {
@@ -140,60 +264,32 @@ impl MultiHead {
 
     /// Speaker logits of one window, `[quotes][MAX_ROSTER]`.
     pub fn speaker_logits(&self, scene: &Scene) -> Result<Vec<Vec<f32>>> {
-        let quotes = scene.quotes.len();
-        ensure!(quotes > 0, "a window without quotations has no speakers");
-        ensure!(
-            scene.roster.len() <= MAX_ROSTER,
-            "roster exceeds the model's slots"
-        );
-        ensure!(
-            scene.ids.len() <= LONG_TOKENS,
-            "window exceeds the model's length"
-        );
-        let mut ids = scene.ids.clone();
-        ids.resize(LONG_TOKENS, PAD_ID);
+        self.logits(&WindowInputs::new(scene)?)
+    }
+
+    /// Speaker logits of encoded window inputs, `[quotes][MAX_ROSTER]`.
+    pub fn logits(&self, window: &WindowInputs) -> Result<Vec<Vec<f32>>> {
+        let quotes = window.quotes.len();
         let spans = |rows: &[[i64; 2]]| -> Result<Tensor> {
             let flat: Vec<i64> = rows.iter().flatten().copied().collect();
             Tensor::from_shape(&[1, rows.len(), 2], &flat)
         };
-        let mut names = scene.names.clone();
-        names.resize(MAX_ROSTER, [0, 0]);
-        let mut cue = vec![false; quotes * MAX_ROSTER * 3];
-        let slots = scene.roster.len();
-        for quote in 0..quotes {
-            for slot in 0..slots {
-                for channel in 0..3 {
-                    cue[(quote * MAX_ROSTER + slot) * 3 + channel] =
-                        scene.cue[(quote * slots + slot) * 3 + channel];
-                }
-            }
-        }
-        // A window always carries at least one mention row; an unlinked placeholder when empty.
-        let (mentions, kind, linked) = if scene.mentions.is_empty() {
-            (vec![[0, 1]], vec![3], vec![0])
-        } else {
-            (
-                scene.mentions.clone(),
-                scene.kind.clone(),
-                scene.linked.clone(),
-            )
-        };
-        let count = mentions.len();
+        let count = window.mentions.len();
         let inputs: [Tensor; 12] = [
-            Tensor::from_shape(&[1, LONG_TOKENS], &ids)?,
-            spans(&scene.quotes)?,
-            spans(&names)?,
-            spans(&mentions)?,
-            Tensor::from_shape(&[1, count], &kind)?,
-            Tensor::from_shape(&[1, count], &linked)?,
-            Tensor::from_shape(&[1, quotes, MAX_ROSTER, 3], &cue)?,
+            Tensor::from_shape(&[1, LONG_TOKENS], &window.ids)?,
+            spans(&window.quotes)?,
+            spans(&window.names)?,
+            spans(&window.mentions)?,
+            Tensor::from_shape(&[1, count], &window.kind)?,
+            Tensor::from_shape(&[1, count], &window.linked)?,
+            Tensor::from_shape(&[1, quotes, MAX_ROSTER, 3], &window.cue)?,
             // Speaker, speech, link and pair outputs do not read the act, storytime or
             // knowledge spans; the quotations stand in for acts.
-            spans(&scene.quotes)?,
+            spans(&window.quotes)?,
             spans(&[[0, 1]])?,
             spans(&[[0, 1]])?,
             Tensor::from_shape(&[1, 1], &[0i64])?,
-            spans(&[scene.passage])?,
+            spans(&[window.passage])?,
         ];
         let outputs = self
             .network
@@ -219,7 +315,7 @@ impl MultiHead {
     /// The speaker the model picks for each quotation of one window. A window without
     /// quotations or roster has no choices.
     pub fn window_choices(&self, scene: &Scene) -> Result<Vec<WindowChoice>> {
-        if scene.quotes.is_empty() || scene.roster.is_empty() {
+        if !scorable(scene) {
             return Ok(Vec::new());
         }
         let logits = self.speaker_logits(scene).context("window speakers")?;

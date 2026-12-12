@@ -1,14 +1,18 @@
 //! The speaker model over a text: preparing windows with the crate's reader, running each
 //! window, and decoding the kept decisions into byte-offset results.
 //!
-//! The three steps are kept apart: `plan` prepares the windows, `run_window` scores one of
-//! them, and `Plan::decode` turns the scores into a [`SpeakerAnalysis`].
+//! The three steps are kept apart: [`SpeakerModel::plan`] prepares the windows,
+//! [`SpeakerModel::run_window`] scores one of them, and [`SpeakerPlan::decode`] turns the
+//! scores into a [`SpeakerAnalysis`]. Each window has a key that identifies its model inputs, so
+//! a caller can cache scores and run windows on its own threads.
 //! Nothing a step returns refers to the reader's internal analysis, whose ids and spans the
 //! window preparation rewrites.
 
 use super::manifest::SpeakerManifest;
 use crate::joint::document_windows;
-use crate::joint::runtime::{select, MultiHead, UnexpectedInputs, WindowChoice};
+use crate::joint::runtime::{
+    pick, scorable, select, MultiHead, UnexpectedInputs, WindowChoice, WindowInputs,
+};
 use crate::joint::scene::{canonical_name, hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
 use crate::narrative_model::{read_file, NarrativeModelError, TEXT_LIMIT};
 use crate::{analyze_document, DocumentAnalysis, Options};
@@ -97,11 +101,71 @@ struct Site {
     first_window: usize,
 }
 
-/// A text prepared for the model: owned windows and everything needed to decode their scores.
-struct Plan {
-    windows: Vec<Scene>,
+/// A window of a [`SpeakerPlan`].
+pub struct SpeakerWindow {
+    /// SHA-256 of the window's encoded model inputs and of the model's identity (the manifest's
+    /// model digest). Windows with the same key score the same, so a caller may cache a
+    /// [`WindowResult`] by key. A window with nothing to score (no quotation or no roster) has a
+    /// key of the model identity alone.
+    pub key: [u8; 32],
+    scene: Scene,
+}
+
+impl std::fmt::Debug for SpeakerWindow {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let key: String = self.key.iter().map(|byte| format!("{byte:02x}")).collect();
+        formatter
+            .debug_struct("SpeakerWindow")
+            .field("key", &key)
+            .field("quotes", &self.scene.quotes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A text prepared for one model: owned windows and everything needed to decode their scores.
+/// Nothing in it refers to the text or the reader's analysis.
+#[derive(Debug)]
+pub struct SpeakerPlan {
+    model: String,
+    windows: Vec<SpeakerWindow>,
     characters: Vec<SpeakerCharacter>,
     sites: Vec<Site>,
+}
+
+impl SpeakerPlan {
+    /// The windows, in text order; [`SpeakerModel::run_window`] takes an index into them.
+    pub fn windows(&self) -> &[SpeakerWindow] {
+        &self.windows
+    }
+}
+
+/// The scores of one window: for each of its quotations the roster slot the model chose and the
+/// probability. Scores depend on the window's key alone, so a result is valid for every window
+/// with that key (see [`WindowResult::at_window`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowResult {
+    index: usize,
+    key: [u8; 32],
+    picks: Vec<(usize, f32)>,
+}
+
+impl WindowResult {
+    /// The index of the window the result was computed for.
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The key of the window the result was computed for.
+    pub fn key(&self) -> &[u8; 32] {
+        &self.key
+    }
+
+    /// The same scores for another window with the same key, such as the window of a later text
+    /// that a cached result answers.
+    pub fn at_window(mut self, index: usize) -> Self {
+        self.index = index;
+        self
+    }
 }
 
 impl SpeakerModel {
@@ -167,11 +231,16 @@ impl SpeakerModel {
         let results = (0..plan.windows.len())
             .map(|index| self.run_window(&plan, index))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(plan.decode(&results))
+        plan.decode(&results)
     }
 
-    /// Read `text` and prepare its windows.
-    fn plan(&self, text: &str) -> Result<Plan, Failure> {
+    /// Read `text` and prepare its windows, each with the key of its model inputs.
+    ///
+    /// Together with [`run_window`](Self::run_window) and [`SpeakerPlan::decode`] this is
+    /// [`analyze`](Self::analyze) in steps: a caller can reuse the [`WindowResult`] of a window
+    /// whose key it has seen and run the other windows on its own threads. Fails as `analyze`
+    /// does before any model run.
+    pub fn plan(&self, text: &str) -> Result<SpeakerPlan, NarrativeModelError> {
         if text.is_empty() {
             return Err(Failure::execution("speaker_text_empty"));
         }
@@ -222,24 +291,118 @@ impl SpeakerModel {
             }
         }
         characters.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(Plan {
+        let model = &self.manifest.model_sha256;
+        let windows = windows
+            .into_iter()
+            .map(|scene| {
+                let key = if scorable(&scene) {
+                    WindowInputs::new(&scene)
+                        .map_err(|_| Failure::execution("speaker_window_preparation"))?
+                        .key(model)
+                } else {
+                    WindowInputs::empty_key(model)
+                };
+                Ok(SpeakerWindow { key, scene })
+            })
+            .collect::<Result<_, Failure>>()?;
+        Ok(SpeakerPlan {
+            model: model.clone(),
             windows,
             characters,
             sites,
         })
     }
 
-    /// Score the quotations of one window.
-    fn run_window(&self, plan: &Plan, index: usize) -> Result<Vec<WindowChoice>, Failure> {
-        self.network
-            .window_choices(&plan.windows[index])
-            .map_err(|_| Failure::execution("speaker_model_execution"))
+    /// Score the quotations of window `index` of `plan`. Takes `&self` and shares nothing
+    /// mutable, so windows may run on several threads at once; the result does not depend on
+    /// which other windows run or in what order.
+    ///
+    /// Errors are `execution`: a plan made by another model (`speaker_plan_foreign`), an index
+    /// past the plan's windows (`speaker_window_index`), or a failed model run
+    /// (`speaker_model_execution`). A window with nothing to score gives an empty result, which
+    /// [`SpeakerPlan::decode`] still expects.
+    pub fn run_window(
+        &self,
+        plan: &SpeakerPlan,
+        index: usize,
+    ) -> Result<WindowResult, NarrativeModelError> {
+        if plan.model != self.manifest.model_sha256 {
+            return Err(Failure::execution("speaker_plan_foreign"));
+        }
+        let window = plan
+            .windows
+            .get(index)
+            .ok_or_else(|| Failure::execution("speaker_window_index"))?;
+        let picks = if scorable(&window.scene) {
+            let inputs = WindowInputs::new(&window.scene)
+                .map_err(|_| Failure::execution("speaker_window_preparation"))?;
+            let logits = self
+                .network
+                .logits(&inputs)
+                .map_err(|_| Failure::execution("speaker_model_execution"))?;
+            pick(&logits, window.scene.roster.len())
+        } else {
+            Vec::new()
+        };
+        Ok(WindowResult {
+            index,
+            key: window.key,
+            picks,
+        })
     }
 }
 
-impl Plan {
-    /// The analysis from every window's scores, given in window order.
-    fn decode(&self, results: &[Vec<WindowChoice>]) -> SpeakerAnalysis {
+impl SpeakerPlan {
+    /// The analysis from the result of every window, given in any order.
+    ///
+    /// Errors are `execution`: a window without a result (`speaker_result_missing`), two results
+    /// for one window (`speaker_result_duplicate`), or a result that is not for a window of this
+    /// plan, because its index is past the windows or its key differs from that window's
+    /// (`speaker_result_foreign`). The same results always decode to the same analysis.
+    pub fn decode(&self, results: &[WindowResult]) -> Result<SpeakerAnalysis, NarrativeModelError> {
+        let mut ordered: Vec<Option<&WindowResult>> = vec![None; self.windows.len()];
+        for result in results {
+            let window = self
+                .windows
+                .get(result.index)
+                .filter(|window| window.key == result.key)
+                .ok_or_else(|| Failure::execution("speaker_result_foreign"))?;
+            if result.picks.len() > window.scene.turns.len()
+                || result
+                    .picks
+                    .iter()
+                    .any(|&(slot, _)| slot >= window.scene.roster.len())
+            {
+                return Err(Failure::execution("speaker_result_foreign"));
+            }
+            if ordered[result.index].replace(result).is_some() {
+                return Err(Failure::execution("speaker_result_duplicate"));
+            }
+        }
+        let choices = self
+            .windows
+            .iter()
+            .zip(ordered)
+            .map(|(window, result)| {
+                let result = result.ok_or_else(|| Failure::execution("speaker_result_missing"))?;
+                let scene = &window.scene;
+                Ok(result
+                    .picks
+                    .iter()
+                    .zip(&scene.turns)
+                    .map(|(&(slot, probability), &turn)| WindowChoice {
+                        turn,
+                        speaker: scene.roster[slot].clone(),
+                        probability,
+                    })
+                    .collect())
+            })
+            .collect::<Result<Vec<_>, Failure>>()?;
+        Ok(self.assemble(&choices))
+    }
+
+    /// The analysis from every window's choices, given in window order.
+    fn assemble(&self, results: &[Vec<WindowChoice>]) -> SpeakerAnalysis {
         let kept = select(results.iter().map(Vec::as_slice));
         let index: BTreeMap<&str, usize> = self
             .characters

@@ -209,10 +209,11 @@ fn the_text_limit_is_inclusive() {
 const SCENE: &str = "Mrs. Élodie Varga met Mr. Tomas Brandt at the mill. “Good morning,” said Élodie.\n\n“Is the wheat ready?” asked Mr. Brandt. Élodie nodded. “It is,” she said, “but the cart is late.”\n\nTomas laughed. “Then we wait,” he said.\n";
 
 /// The first choice of every window's roster, with probability `0.5`.
-fn first_roster(plan: &Plan) -> Vec<Vec<WindowChoice>> {
+fn first_roster(plan: &SpeakerPlan) -> Vec<Vec<WindowChoice>> {
     plan.windows
         .iter()
         .map(|window| {
+            let window = &window.scene;
             window
                 .turns
                 .iter()
@@ -230,7 +231,7 @@ fn first_roster(plan: &Plan) -> Vec<Vec<WindowChoice>> {
 fn offsets_are_byte_offsets_into_multi_byte_text() {
     let model = stub();
     let plan = model.plan(SCENE).unwrap();
-    let analysis = plan.decode(&first_roster(&plan));
+    let analysis = plan.assemble(&first_roster(&plan));
     assert!(analysis.windows >= 1);
     let quotes: Vec<_> = analysis
         .quotes
@@ -300,7 +301,7 @@ fn every_window_decodes_to_one_character_list() {
     let text = long_text();
     let plan = model.plan(&text).unwrap();
     assert!(plan.windows.len() > 2, "{} windows", plan.windows.len());
-    let analysis = plan.decode(&first_roster(&plan));
+    let analysis = plan.assemble(&first_roster(&plan));
     assert_eq!(analysis.windows, plan.windows.len());
     assert_eq!(analysis.quotes.len(), 180);
     let ids: Vec<_> = analysis.characters.iter().map(|c| c.id.as_str()).collect();
@@ -314,6 +315,7 @@ fn every_window_decodes_to_one_character_list() {
         let speaker = quote.speaker.unwrap();
         assert!(speaker < analysis.characters.len());
         assert!(plan.windows[quote.window]
+            .scene
             .roster
             .contains(&analysis.characters[speaker].id));
     }
@@ -324,7 +326,7 @@ fn a_quotation_keeps_its_most_probable_decision() {
     let model = stub();
     let text = long_text();
     let plan = model.plan(&text).unwrap();
-    let turn = plan.windows[0].turns[0];
+    let turn = plan.windows[0].scene.turns[0];
     let choice = |speaker: &str, probability| WindowChoice {
         turn,
         speaker: speaker.into(),
@@ -333,7 +335,7 @@ fn a_quotation_keeps_its_most_probable_decision() {
     let mut results = first_roster(&plan);
     results[0] = vec![choice("tomas_brandt", 0.6)];
     let quote = |results: &[Vec<WindowChoice>]| {
-        let analysis = plan.decode(results);
+        let analysis = plan.assemble(results);
         let site = plan
             .sites
             .iter()
@@ -361,7 +363,7 @@ fn a_quotation_without_a_decision_has_no_speaker() {
     let model = stub();
     let plan = model.plan(SCENE).unwrap();
     let empty = vec![Vec::new(); plan.windows.len()];
-    let analysis = plan.decode(&empty);
+    let analysis = plan.assemble(&empty);
     assert_eq!(analysis.quotes.len(), 4);
     assert!(analysis
         .quotes
@@ -411,12 +413,16 @@ fn a_character_in_different_slots_is_one_character() {
     let ids: Vec<_> = plan.characters.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["tomas_brandt", "élodie_varga"]);
     for window in &plan.windows {
-        assert!(window.roster.iter().all(|id| ids.contains(&id.as_str())));
+        assert!(window
+            .scene
+            .roster
+            .iter()
+            .all(|id| ids.contains(&id.as_str())));
     }
     let slots: Vec<_> = plan
         .windows
         .iter()
-        .map(|window| slot(window, "élodie_varga"))
+        .map(|window| slot(&window.scene, "élodie_varga"))
         .collect();
     assert!(slots.contains(&0) && slots.contains(&1), "{slots:?}");
 
@@ -432,15 +438,16 @@ fn a_character_in_different_slots_is_one_character() {
                 "tomas_brandt"
             };
             let strength = 3.0 + 0.1 * index as f32;
+            let window = &window.scene;
             choose(window, &favour(window, &[(slot(window, id), strength)]))
         })
         .collect();
-    let analysis = plan.decode(&results);
+    let analysis = plan.assemble(&results);
     assert_eq!(analysis.characters.len(), 2);
     for (quote, site) in analysis.quotes.iter().zip(&plan.sites) {
         let last = (0..plan.windows.len())
             .rev()
-            .find(|&index| plan.windows[index].turns.contains(&site.turn))
+            .find(|&index| plan.windows[index].scene.turns.contains(&site.turn))
             .unwrap();
         assert_eq!(quote.window, last);
         let expected = if last % 2 == 0 {
@@ -454,7 +461,7 @@ fn a_character_in_different_slots_is_one_character() {
     let decided: Vec<_> = analysis
         .quotes
         .iter()
-        .map(|quote| slot(&plan.windows[quote.window], "élodie_varga"))
+        .map(|quote| slot(&plan.windows[quote.window].scene, "élodie_varga"))
         .collect();
     assert!(decided.contains(&0) && decided.contains(&1));
 }
@@ -463,7 +470,7 @@ fn a_character_in_different_slots_is_one_character() {
 fn a_padded_slot_is_never_the_speaker() {
     let model = stub();
     let plan = model.plan(SCENE).unwrap();
-    let window = &plan.windows[0];
+    let window = &plan.windows[0].scene;
     let real = window.roster.len();
     assert!(real < MAX_ROSTER);
     // The best score of every row is on the last, padded slot; the best real slot is the second.
@@ -475,7 +482,7 @@ fn a_padded_slot_is_never_the_speaker() {
     }
     let mut results = vec![Vec::new(); plan.windows.len()];
     results[0] = choices;
-    let analysis = plan.decode(&results);
+    let analysis = plan.assemble(&results);
     for quote in &analysis.quotes {
         let speaker = quote.speaker.unwrap();
         assert!(window.roster.contains(&analysis.characters[speaker].id));
@@ -488,7 +495,7 @@ fn quotation_decisions_compare_the_rounded_probability() {
     let plan = model.plan(&two_voices()).unwrap();
     // Windows 8 and 9 list the cast in opposite orders; window 9's first decision is given the
     // turn of window 8's, as if both carried that quotation.
-    let (first, second) = (&plan.windows[8], &plan.windows[9]);
+    let (first, second) = (&plan.windows[8].scene, &plan.windows[9].scene);
     let shared = first.turns[0];
     // A two-slot softmax with the padding switched off: `x` on one slot gives about 0.5 + x / 4.
     let decide = |tomas: f32, elodie: f32| {
@@ -504,7 +511,7 @@ fn quotation_decisions_compare_the_rounded_probability() {
         results[9] = choose(second, &row(second, "élodie_varga", elodie));
         results[9].truncate(1);
         results[9][0].turn = shared;
-        let analysis = plan.decode(&results);
+        let analysis = plan.assemble(&results);
         let site = plan
             .sites
             .iter()
@@ -641,4 +648,287 @@ fn analyze_writes_the_scored_prediction_format() {
         )
         .unwrap();
     }
+}
+
+fn value_info(name: &str, element: u64, dims: &[Result<u64, &str>]) -> Vec<u8> {
+    let mut shape = Vec::new();
+    for dim in dims {
+        let mut one = Vec::new();
+        match dim {
+            Ok(size) => varint_field(1, *size, &mut one),
+            Err(symbol) => bytes_field(2, symbol.as_bytes(), &mut one),
+        }
+        bytes_field(1, &one, &mut shape);
+    }
+    let mut tensor = Vec::new();
+    varint_field(1, element, &mut tensor);
+    bytes_field(2, &shape, &mut tensor);
+    let mut kind = Vec::new();
+    bytes_field(1, &tensor, &mut kind);
+    let mut info = Vec::new();
+    bytes_field(1, name.as_bytes(), &mut info);
+    bytes_field(2, &kind, &mut info);
+    info
+}
+
+/// An ONNX model with the profile's inputs that scores each quotation from its own token span:
+/// the `[1, quotes, 2]` span repeated across the 24 roster slots. Scores follow the quotations'
+/// positions, so windows score differently, and `name` only tells models apart.
+fn scoring_graph(name: &str) -> Vec<u8> {
+    let (int, float, boolean) = (7, 1, 9);
+    let (t, q, m) = (Err("tokens"), Err("quotes"), Err("mentions"));
+    let inputs = [
+        ("ids", int, vec![Ok(1), t]),
+        ("quote", int, vec![Ok(1), q, Ok(2)]),
+        ("name", int, vec![Ok(1), Ok(24), Ok(2)]),
+        ("mention", int, vec![Ok(1), m, Ok(2)]),
+        ("kind", int, vec![Ok(1), m]),
+        ("linked", int, vec![Ok(1), m]),
+        ("cue", boolean, vec![Ok(1), q, Ok(24), Ok(3)]),
+        ("act", int, vec![Ok(1), q, Ok(2)]),
+        ("st", int, vec![Ok(1), Ok(1), Ok(2)]),
+        ("kn", int, vec![Ok(1), Ok(1), Ok(2)]),
+        ("kn_char", int, vec![Ok(1), Ok(1)]),
+        ("ctx", int, vec![Ok(1), Ok(1), Ok(2)]),
+    ];
+    assert!(inputs.iter().map(|input| input.0).eq(INPUTS));
+    let mut cast = Vec::new();
+    bytes_field(1, b"quote", &mut cast);
+    bytes_field(2, b"spans", &mut cast);
+    bytes_field(4, b"Cast", &mut cast);
+    let mut to = Vec::new();
+    bytes_field(1, b"to", &mut to);
+    varint_field(3, 1, &mut to);
+    varint_field(20, 2, &mut to);
+    bytes_field(5, &to, &mut cast);
+    let mut tile = Vec::new();
+    bytes_field(1, b"spans", &mut tile);
+    bytes_field(1, b"repeats", &mut tile);
+    bytes_field(2, b"out", &mut tile);
+    bytes_field(4, b"Tile", &mut tile);
+    let mut repeats = Vec::new();
+    varint_field(1, 3, &mut repeats);
+    varint_field(2, 7, &mut repeats);
+    bytes_field(8, b"repeats", &mut repeats);
+    let raw: Vec<u8> = [1i64, 1, 12].iter().flat_map(|n| n.to_le_bytes()).collect();
+    bytes_field(9, &raw, &mut repeats);
+    let mut graph = Vec::new();
+    bytes_field(1, &cast, &mut graph);
+    bytes_field(1, &tile, &mut graph);
+    bytes_field(2, name.as_bytes(), &mut graph);
+    bytes_field(5, &repeats, &mut graph);
+    for (input, element, dims) in &inputs {
+        bytes_field(11, &value_info(input, *element, dims), &mut graph);
+    }
+    bytes_field(
+        12,
+        &value_info("out", float, &[Ok(1), q, Ok(24)]),
+        &mut graph,
+    );
+    let mut opset = Vec::new();
+    varint_field(2, 13, &mut opset);
+    let mut model = Vec::new();
+    varint_field(1, 8, &mut model);
+    bytes_field(7, &graph, &mut model);
+    bytes_field(8, &opset, &mut model);
+    model
+}
+
+fn scorer(name: &str) -> SpeakerModel {
+    scorer_with(name, tokenizer())
+}
+
+fn scorer_with(name: &str, tokenizer: Vec<u8>) -> SpeakerModel {
+    let model = scoring_graph(name);
+    SpeakerModel::from_bytes(&manifest(&model, &tokenizer), &model, &tokenizer).unwrap()
+}
+
+/// A word-level tokenizer that tells the words of the texts apart; anything else is unknown.
+fn vocabulary(texts: &[&str]) -> Vec<u8> {
+    let mut words = std::collections::BTreeSet::new();
+    for text in texts {
+        words.extend(
+            text.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty()),
+        );
+    }
+    let vocab: Vec<String> = std::iter::once("\"[UNK]\":0".to_string())
+        .chain(
+            words
+                .iter()
+                .enumerate()
+                .map(|(at, word)| format!("\"{word}\":{}", at + 1)),
+        )
+        .collect();
+    format!(
+        r#"{{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,
+"pre_tokenizer":{{"type":"Whitespace"}},"post_processor":null,"decoder":null,
+"model":{{"type":"WordLevel","vocab":{{{}}},"unk_token":"[UNK]"}}}}"#,
+        vocab.join(",")
+    )
+    .into_bytes()
+}
+
+#[test]
+fn the_model_and_its_steps_cross_threads() {
+    fn shared<T: Send + Sync>() {}
+    shared::<SpeakerModel>();
+    shared::<SpeakerPlan>();
+    shared::<WindowResult>();
+}
+
+#[test]
+fn a_window_key_follows_its_inputs_and_the_model() {
+    let text = long_text();
+    // One character changed in the last paragraph.
+    let edited = text.replacen("mill number 89", "mill number 80", 1);
+    let words = vocabulary(&[&text, &edited]);
+    let model = scorer_with("first", words.clone());
+    let plan = model.plan(&text).unwrap();
+    let keys =
+        |plan: &SpeakerPlan| -> Vec<[u8; 32]> { plan.windows().iter().map(|w| w.key).collect() };
+    assert!(keys(&plan).len() > 2);
+    assert_eq!(keys(&plan), keys(&model.plan(&text).unwrap()));
+    assert_eq!(
+        keys(&plan),
+        keys(&scorer_with("first", words.clone()).plan(&text).unwrap())
+    );
+
+    // The first window is unchanged and the last, which carries the paragraph, is not.
+    assert_ne!(text, edited);
+    let after = keys(&model.plan(&edited).unwrap());
+    let before = keys(&plan);
+    assert_eq!(before.len(), after.len());
+    assert_eq!(before[0], after[0]);
+    assert_ne!(before.last(), after.last());
+
+    // The same text under another model shares no key.
+    let other = keys(&scorer_with("second", words).plan(&text).unwrap());
+    assert!(before.iter().all(|key| !other.contains(key)));
+}
+
+#[test]
+fn decode_takes_results_in_any_order() {
+    let model = scorer("first");
+    let text = long_text();
+    let plan = model.plan(&text).unwrap();
+    let mut results: Vec<_> = (0..plan.windows().len())
+        .map(|index| model.run_window(&plan, index).unwrap())
+        .collect();
+    assert!(results.iter().any(|result| !result.picks.is_empty()));
+    let analysis = model.analyze(&text).unwrap();
+    assert_eq!(plan.decode(&results).unwrap(), analysis);
+    results.reverse();
+    assert_eq!(plan.decode(&results).unwrap(), analysis);
+    results.rotate_left(2);
+    assert_eq!(plan.decode(&results).unwrap(), analysis);
+}
+
+#[test]
+fn windows_on_four_threads_equal_the_serial_run() {
+    let model = scorer("first");
+    let plan = model.plan(&long_text()).unwrap();
+    let count = plan.windows().len();
+    let results = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for thread in 0..4 {
+            let (model, plan, results) = (&model, &plan, &results);
+            scope.spawn(move || {
+                for index in (thread..count).step_by(4) {
+                    let result = model.run_window(plan, index).unwrap();
+                    results.lock().unwrap().push(result);
+                }
+            });
+        }
+    });
+    let results = results.into_inner().unwrap();
+    assert_eq!(results.len(), count);
+    let serial: Vec<_> = (0..count)
+        .map(|index| model.run_window(&plan, index).unwrap())
+        .collect();
+    assert_eq!(
+        plan.decode(&results).unwrap(),
+        plan.decode(&serial).unwrap()
+    );
+    assert_eq!(
+        plan.decode(&serial).unwrap(),
+        model.analyze(&long_text()).unwrap()
+    );
+}
+
+#[test]
+fn decode_rejects_missing_duplicate_and_foreign_results() {
+    let model = scorer("first");
+    let plan = model.plan(&long_text()).unwrap();
+    let results: Vec<_> = (0..plan.windows().len())
+        .map(|index| model.run_window(&plan, index).unwrap())
+        .collect();
+    let rejected = |results: &[WindowResult]| error(plan.decode(results));
+    let failure = |code: &str| (NarrativeFailureKind::Execution, code.to_string());
+
+    assert_eq!(rejected(&results[1..]), failure("speaker_result_missing"));
+    assert_eq!(rejected(&[]), failure("speaker_result_missing"));
+    let mut twice = results.clone();
+    twice.push(results[0].clone());
+    assert_eq!(rejected(&twice), failure("speaker_result_duplicate"));
+
+    // A result for the right index but another window's key, and one past the windows.
+    let mut swapped = results.clone();
+    swapped[0] = results[1].clone().at_window(0);
+    assert_eq!(rejected(&swapped), failure("speaker_result_foreign"));
+    let mut beyond = results.clone();
+    beyond.push(results[0].clone().at_window(results.len()));
+    assert_eq!(rejected(&beyond), failure("speaker_result_foreign"));
+
+    // Results of another text's plan.
+    let other = model.plan(SCENE).unwrap();
+    let theirs: Vec<_> = (0..other.windows().len())
+        .map(|index| model.run_window(&other, index).unwrap())
+        .collect();
+    assert_eq!(rejected(&theirs), failure("speaker_result_foreign"));
+}
+
+#[test]
+fn a_window_runs_only_for_the_plan_of_its_model() {
+    let (first, second) = (scorer("first"), scorer("second"));
+    let plan = first.plan(SCENE).unwrap();
+    let failure = |code: &str| (NarrativeFailureKind::Execution, code.to_string());
+    assert_eq!(
+        error(second.run_window(&plan, 0)),
+        failure("speaker_plan_foreign")
+    );
+    assert_eq!(
+        error(first.run_window(&plan, plan.windows().len())),
+        failure("speaker_window_index")
+    );
+}
+
+#[test]
+#[ignore = "needs SPEAKER_MODEL_DIR: a directory holding manifest.json, model.onnx and tokenizer.json"]
+fn a_real_export_gives_one_result_serial_reordered_and_threaded() {
+    let dir = std::env::var_os("SPEAKER_MODEL_DIR").expect("SPEAKER_MODEL_DIR");
+    let model = SpeakerModel::load(dir).unwrap();
+    let text = long_text();
+    let analysis = model.analyze(&text).unwrap();
+    assert!(analysis.windows > 2);
+    assert!(analysis.quotes.iter().any(|quote| quote.speaker.is_some()));
+
+    let plan = model.plan(&text).unwrap();
+    let count = plan.windows().len();
+    let results = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for thread in 0..4 {
+            let (model, plan, results) = (&model, &plan, &results);
+            scope.spawn(move || {
+                for index in (thread..count).step_by(4) {
+                    let result = model.run_window(plan, index).unwrap();
+                    results.lock().unwrap().push(result);
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    assert_eq!(plan.decode(&results).unwrap(), analysis);
+    results.sort_by_key(|result| std::cmp::Reverse(result.index()));
+    assert_eq!(plan.decode(&results).unwrap(), analysis);
 }
