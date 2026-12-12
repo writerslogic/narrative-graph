@@ -69,7 +69,11 @@ impl<'a> Document<'a> {
         let mut previous_end = 0;
         let mut open = false;
         let mut single = false;
-        let paragraph_break = if text.contains("\n\n") { 2 } else { 1 };
+        let paragraph_break = if super::context::has_blank_line(text) {
+            2
+        } else {
+            1
+        };
         for (sentence, start) in segment::split_sentences(text, pack) {
             let breaks = text[previous_end..start]
                 .bytes()

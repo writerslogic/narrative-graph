@@ -969,3 +969,18 @@ fn a_quoted_or_framed_first_person_account_stays_within_its_frame() {
             .any(|m| m.span[0] > narration.len() && m.id == "narrator"));
     }
 }
+
+#[test]
+fn crlf_text_resolves_like_its_lf_original() {
+    let lf = "Hold on.\n\nTom said, \"Come here.\"\n\"Why?\" asked Nora.\n\"Because,\" said Tom.\n\"Fine,\" she said.";
+    let crlf = lf.replace('\n', "\r\n");
+    // Byte offsets differ between the two encodings, so compare everything but numbers.
+    let shape = |text: &str| -> String {
+        let graph = analyze_document(text, &Options::default()).unwrap();
+        format!("{:?}{:?}", graph.mentions, graph.dialogue)
+            .chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect()
+    };
+    assert_eq!(shape(lf), shape(&crlf));
+}
