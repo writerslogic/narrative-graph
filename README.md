@@ -167,7 +167,11 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 ```bash
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
 narrative-graph extract 紅樓夢.txt --language chinese
+narrative-graph extract chapter.txt --format dot | dot -Tsvg > graph.svg
+narrative-graph extract chapter.txt --format graphml > graph.graphml
 ```
+
+`--format dot` and `--format graphml` render the aggregated facts as a directed graph: nodes are entity names, each edge is labelled with its relation and weighted by the number of supporting spans, and denied facts are dashed in DOT or carry `denied=true` in GraphML. They cannot be combined with `--model`.
 
 The CLI takes no alias map, so on Chinese text it finds only names written with a title (王夫人, 邢氏); bare given names such as 黛玉 need `aliases` through the library.
 

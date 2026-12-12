@@ -7,6 +7,8 @@ use narrative_graph::{
     analyze_document, analyze_document_with_syntax, extract_candidate_triples, Language, Options,
     SourcePassage, SyntaxInference, SyntaxToken,
 };
+mod export;
+
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
@@ -88,6 +90,10 @@ enum Lang {
 enum Format {
     Json,
     Text,
+    /// Graphviz digraph of aggregated facts; denied facts are dashed
+    Dot,
+    /// GraphML of aggregated facts; denied facts carry denied=true
+    Graphml,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -216,6 +222,23 @@ fn main() -> anyhow::Result<()> {
         language: language.into(),
         ..Options::default()
     };
+    if matches!(format, Format::Dot | Format::Graphml) {
+        #[cfg(feature = "model")]
+        anyhow::ensure!(
+            model.is_none(),
+            "--model cannot be combined with --format dot or graphml"
+        );
+        let analysis = narrative_graph::analyze(&text, &opts)?;
+        let rendered = match format {
+            Format::Dot => export::dot(&analysis.aggregates),
+            _ => export::graphml(&analysis.aggregates),
+        };
+        let mut out = BufWriter::new(io::stdout().lock());
+        return output_result(
+            out.write_all(rendered.as_bytes())
+                .and_then(|()| out.flush()),
+        );
+    }
     #[cfg(feature = "model")]
     let candidates = match model {
         Some(path) => {
@@ -277,6 +300,7 @@ fn write_candidates(
             serde_json::to_writer_pretty(&mut out, candidates)?;
             writeln!(out)?;
         }
+        Format::Dot | Format::Graphml => unreachable!("graph formats render aggregates"),
         Format::Text => {
             for c in candidates {
                 writeln!(
