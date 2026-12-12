@@ -7,11 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+The npm package does not include the speaker model runtime. The default
+`npm run build` is lean; `npm run build:model` is an opt-in build that adds
+`SpeakerModel`. Released npm archives therefore have no `SpeakerModel` export.
+
 ### Added
 
+- `SpeakerModel` (feature `model`) attributes each quotation in raw text to a
+  character, using the multi-head speaker model run locally with tract. It
+  lives beside `narrative_model`, reads the text with the crate's reader and
+  builds the character roster itself. Offsets are UTF-8 bytes, and each
+  quotation records the window and probability its decision came from.
+  `SpeakerModel::load` and `from_bytes` check the model files against the
+  manifest digests and validate the graph's inputs and outputs before use.
+- `SpeakerModel::plan`, `run_window` and `decode` split analysis into window
+  planning, one scored window and decoding, so callers can cache window
+  results or run windows in parallel. `SpeakerPlan`, `SpeakerWindow` and
+  `WindowResult` are the plan types.
+- `SpeakerManifest` and `SpeakerQuantization` describe the speaker model files,
+  and are re-exported at the crate root.
+- Roster slots map to canonical document characters, so a speaker can be
+  matched to a character in the document analysis.
+- Node: `SpeakerModel` and the `SpeakerAnalysis`, `SpeakerCharacter` and
+  `SpeakerQuote` types, available when the addon is built with
+  `npm run build:model`. `npm run build:debug:model` is the debug variant.
+- `narrative_model::TEXT_LIMIT` and `narrative_graph::error::TEXT_LIMIT`
+  (1 MiB) document the largest text one call accepts.
 - `narrative_model::quotations` collects quotation spans for the narrative
   model from Graph's dialogue spans, which include single-quoted speech, plus
   any double-quoted spans the dialogue output omits.
+- Documentation of the speaker model, its trust model and the window plan API.
 
 ### Changed
 
@@ -22,6 +49,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   breaking) records which rule chose the speaker. On the LitBank development
   works in ModernBookNLP's scorer this raised pooled CoNLL F1 from 61.87 to
   73.09.
+- Breaking: `NarrativeGraphError`, `NarrativeFailureKind`, `SpeakerSource` and
+  the speaker output types are `#[non_exhaustive]`. Matches on the enums need
+  a wildcard arm, and the structs cannot be built with a struct literal
+  outside the crate.
+- Breaking: every heuristic entry point returns
+  `NarrativeGraphError::TextTooLong` for text longer than `TEXT_LIMIT` bytes
+  instead of working on it.
+- Breaking: `narrative_model::SPAN_LIMIT` rises from 10,000 to `TEXT_LIMIT / 8`
+  (131,072), so a maximal text can carry a span for every eight bytes.
+- Breaking: `SpannedTriple` is removed. It was unused.
+- Breaking: `narrative_model` quotations that no window carried are reported
+  with `SpeakerSource::Unscored` and confidence 0.0, instead of a guessed
+  speaker. `SpeakerAnalysis` lists every quotation.
+- `content_key` and `canonical_key` values change for verbs. The same verb now
+  gets one key across base, past, third-person and `-ing` forms (`added`,
+  `decided`, `agreed`, `going`, `goes`, `died` and `dies` previously
+  diverged). Stored keys for these verbs will not match new output.
+- Sentences end after an abbreviation such as `Mr.` only when a lowercase word
+  or digit does not follow, and also end at a pronoun or stray capital letter
+  before a period.
+- Capitalized name runs end at a blank line, and blank lines are detected the
+  same way for LF and CRLF text.
+- Quotes pair by opener kind, so German and guillemet quotations close.
+- A `when` or `while` overlap link runs from the governing event to the
+  subordinate event on every backend.
+- Words ending in `-ed` that are not verbs are no longer read as participles.
+- A verb reached through `then` or `and` is read as one event.
+- `pursued` and `persisted` count as speech verbs, so resume cues resolve.
+- Transfer evidence is emitted in document order.
+- A lock stated after any number of `of` phrases is found.
+- A character's identity evidence outranks name lists and place or
+  organization head classes, so a person is no longer filed as a place or
+  organization.
+- Section headings are no longer read as play-script speakers.
+- Kin nouns after a hyphen are rejected unless listed. Chinese kin terms must
+  end in the copula rule, and surnames that end an ordinary Chinese word are
+  ignored.
+- `fiancé` and `fiancée` match with accents. Relation phrases without a
+  copula match, and `been` is treated as filler.
+- `one year old` reads as an age.
+- `will` and `may` stay given names when reader ids are cleaned.
+- Character ids are renamed and purged consistently in the analysis, timeline
+  and every evidence field.
+- The CLI writes each JSON result through one line writer. A closed pipe ends
+  a run quietly.
+
+### Fixed
+
+- Role matches that fold to a non-role word no longer panic.
+- The speaker model runs only the speaker head, so windows with one quotation
+  work on tract 0.23.11.
+- Quotations merge across an interruption using the speech verbs the model
+  was trained with.
+- Raw-text windows name characters the way the training reader did, so
+  leading function words, salutations and clause-break punctuation no longer
+  end up in character ids.
+- Speed: quote lookups, vocative and attribution lookups in Chinese, script
+  turn lookups, clause and question lookups for relation candidates, and
+  anaphoric object resolution no longer rescan the text for each query.
 
 ## [0.4.1] - 2026-12-07
 
