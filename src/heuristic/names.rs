@@ -1,7 +1,7 @@
 //! Drop one-word "characters" that are only ever capitalised because they start a sentence.
 
 use crate::types::{DocumentAnalysis, MentionKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn starts_clause(text: &str, at: usize) -> bool {
     text[..at]
@@ -84,8 +84,7 @@ pub(super) fn drop_sentence_openers(text: &str, document: &mut DocumentAnalysis)
             junk.insert(character.id.clone());
         }
     }
-    document.characters.retain(|c| !junk.contains(&c.id));
-    document.mentions.retain(|m| !junk.contains(&m.id));
+    super::ids::rewrite_ids(document, &BTreeMap::new(), &junk);
 }
 
 #[cfg(test)]
