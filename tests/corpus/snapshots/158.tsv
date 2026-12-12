@@ -60,7 +60,7 @@ mrs_weston	speaks_to	miss_woodhouse	Asserted	3	472597	dialogue-turn
 mrs_elton	speaks_to	miss_woodhouse	Asserted	2	498938	dialogue-vocative
 john_knightley	speaks_to	miss_fairfax	Asserted	1	537114	dialogue-vocative
 mrs_weston	speaks_to	miss_fairfax	Asserted	1	539253	dialogue-vocative
-mrs_elton	speaks_to	jane	Asserted	22	539725	dialogue-turn,dialogue-vocative
+mrs_elton	speaks_to	jane	Asserted	23	539725	dialogue-turn,dialogue-vocative
 jane	speaks_to	mrs_elton	Asserted	23	540255	dialogue-turn,dialogue-vocative
 mrs_elton	speaks_to	mrs_weston	Asserted	6	540511	dialogue-turn
 jane	speaks_to	john_knightley	Asserted	13	540948	dialogue-turn

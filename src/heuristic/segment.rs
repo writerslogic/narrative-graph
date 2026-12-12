@@ -153,7 +153,7 @@ fn is_abbreviation(
     if let (Some(c), None) = (chars.next(), chars.next()) {
         // A lone capital is an initial unless it is the pronoun "I" or the next word
         // plainly starts a new sentence ("Plan B. Then ...").
-        return c.is_uppercase();
+        return c.is_uppercase() && c != 'I' && !starts_sentence(text, next, pack);
     }
     if pack
         .abbreviations
@@ -247,6 +247,14 @@ mod tests {
             (
                 "They called Ed. Nora answered.",
                 vec!["They called Ed.", "Nora answered."],
+            ),
+            (
+                "Marco came with Elena and I. We left at dawn.",
+                vec!["Marco came with Elena and I.", "We left at dawn."],
+            ),
+            (
+                "It was Plan B. Then she left.",
+                vec!["It was Plan B.", "Then she left."],
             ),
         ] {
             assert_eq!(texts(input), expected, "{input:?}");
