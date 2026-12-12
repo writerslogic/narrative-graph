@@ -20,9 +20,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let analysis = plan.decode(&results)?;
 
     for quote in &analysis.quotes {
-        let speaker = quote
-            .speaker
-            .map_or("(not scored)", |index| analysis.characters[index].name.as_str());
+        let speaker = quote.speaker.map_or("(not scored)", |index| {
+            analysis.characters[index].name.as_str()
+        });
         println!(
             "{speaker} {:.4} {:?}",
             quote.probability,
