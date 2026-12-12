@@ -66,7 +66,9 @@ export declare class NarrativeSeries {
 /**
  * A verified speaker model. Offsets in the analysis are UTF-16 code units into the analysed
  * text, so `text.slice(quote.start, quote.end)` is the quotation. Failures throw an Error whose
- * message is the model's stable failure code. Addons built without the model feature throw.
+ * message is the model's stable failure code. The default build has no speaker model: load and
+ * fromBytes throw there (build with `npm run build:model`). This surface does not depend on the
+ * speaker functions in native.d.ts, which is generated from the default (lean) build and so omits them.
  */
 export declare class SpeakerModel {
   #private

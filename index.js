@@ -58,7 +58,10 @@ class SpeakerModel {
 
 function requireSpeakerModel() {
   if (typeof binding.loadSpeakerModel !== 'function') {
-    throw new Error('this narrative-graph addon was built without the model feature')
+    throw new Error(
+      'this build of narrative-graph has no speaker model; build it from source with ' +
+        '`npm run build:model` (the prebuilt npm binaries are heuristic-only)'
+    )
   }
 }
 
