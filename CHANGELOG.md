@@ -7,22 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- `as_str` on the output enums returns the same name as their JSON and Node
-  output.
-- `PartialEq` on `TripleCandidate`, `AggregateTriple`, `Conflict`, `Analysis`,
-  `Options`, `DocumentAnalysis`, `FactOccurrence` and `SeriesAggregate`;
-  `PartialEq` and `Eq` on `PropositionEvidence`; `Clone` and `PartialEq` on
-  `NarrativeGraphError`.
-
-### Fixed
-
-- Node: series chapters with non-ASCII text no longer panic when an analysis
-  span is absent from the timeline.
-- Node: `analyzeAsyncNapi` rejects over-limit text before queuing work.
-- Proposition keys trim whitespace around entity ids.
-
 ## [0.5.0] - 2026-12-12
 
 The npm binaries include the model runtime (feature `model`), so
@@ -57,12 +41,25 @@ runtime, in which both throw.
   model from Graph's dialogue spans, which include single-quoted speech, plus
   any double-quoted spans the dialogue output omits.
 - Documentation of the speaker model, its trust model and the window plan API.
+- `Language::Spanish` (`"spanish"` in Node, `--language spanish` on the CLI)
+  reads Spanish names, pronouns, kinship and work relations, and dialogue in
+  « » or curly quotes. Events, propositions and knowledge stay English-only.
+- `--format dot` and `--format graphml` on `extract` render the aggregated
+  facts as a directed graph.
+- The opt-in `wasm` feature exports analysis as JSON in and out for
+  `wasm32-unknown-unknown`.
+- `as_str` on the output enums returns the same name as their JSON and Node
+  output.
+- `PartialEq` on `TripleCandidate`, `AggregateTriple`, `Conflict`, `Analysis`,
+  `Options`, `DocumentAnalysis`, `FactOccurrence` and `SeriesAggregate`;
+  `PartialEq` and `Eq` on `PropositionEvidence`; `Clone` and `PartialEq` on
+  `NarrativeGraphError`.
 
 ### Changed
 
-- `ConflictKind`, `EventKind`, `KnowledgeKind`, `MentionKind` and
+- Breaking: `ConflictKind`, `EventKind`, `KnowledgeKind`, `MentionKind` and
   `RelationshipState` are `#[non_exhaustive]`, like the other extensible
-  output enums.
+  output enums, so a `match` on them needs a wildcard arm.
 - The narrative model fills speakers its attribution head leaves outside the
   window from the previous quotation across a short unpunctuated tag, from the
   quotation two back in a two-speaker exchange, or from the nearest preceding
@@ -136,6 +133,12 @@ runtime, in which both throw.
 
 ### Fixed
 
+- Node: series chapters with non-ASCII text no longer panic when an analysis
+  span is absent from the timeline.
+- Node: `analyzeAsyncNapi` rejects over-limit text before queuing work.
+- Proposition keys trim whitespace around entity ids.
+- A period before a blank line ends its sentence after any abbreviation, so a
+  paragraph ending in `Co.` no longer runs into the next one.
 - Role matches that fold to a non-role word no longer panic.
 - The speaker model runs only the speaker head, so windows with one quotation
   work on current tract 0.23 releases.

@@ -32,20 +32,13 @@ pub(super) fn role(word: &str) -> bool {
 }
 
 impl Name {
-    fn from_surface(surface: &str, modifiers: Option<&BTreeSet<String>>) -> Option<Self> {
+    /// Sentence openers ("Surely Ada Wood") stay in the name: stripping them before the collision
+    /// test lowered measured speaker accuracy.
+    fn from_surface(surface: &str) -> Option<Self> {
         if super::canonical::bare_role(surface).is_some() {
             return None;
         }
-        let mut words: Vec<&str> = WORD.find_iter(surface).map(|word| word.as_str()).collect();
-        let strip = |words: &mut Vec<&str>| {
-            while words.len() > 1
-                && modifiers.is_some_and(|set| set.contains(&words[0].to_lowercase()))
-            {
-                words.remove(0);
-            }
-        };
-        strip(&mut words);
-        let mut words = words.into_iter().peekable();
+        let mut words = WORD.find_iter(surface).map(|word| word.as_str()).peekable();
         if words.peek().is_some_and(|word| salutation(word)) {
             words.next();
         }
@@ -53,8 +46,7 @@ impl Name {
         if !honorific.is_empty() {
             words.next();
         }
-        let mut parts: Vec<_> = words.collect();
-        strip(&mut parts);
+        let parts: Vec<_> = words.collect();
         if parts.is_empty()
             || parts.len() > 6
             || parts.iter().any(|part| {
@@ -102,14 +94,13 @@ pub(super) fn isolate_named_collisions(
     passage: &mut Passage<'_>,
     overrides: &BTreeMap<String, String>,
 ) {
-    let modifiers = passage.name_modifiers.clone();
     let mut forms = BTreeMap::<String, BTreeSet<Name>>::new();
     for mention in passage
         .mentions()
         .filter(|mention| mention.kind == MentionKind::Name)
     {
         let surface = passage.source.part(mention.span);
-        if let Some(form) = Name::from_surface(surface, modifiers.as_ref()).filter(Name::known) {
+        if let Some(form) = Name::from_surface(surface).filter(Name::known) {
             forms.entry(mention.id.clone()).or_default().insert(form);
         }
     }
@@ -131,7 +122,7 @@ pub(super) fn isolate_named_collisions(
                 .unwrap()
                 .aliases
                 .retain(|alias| {
-                    !Name::from_surface(alias, modifiers.as_ref())
+                    !Name::from_surface(alias)
                         .is_some_and(|form| named.iter().any(|anchor| anchor.covers(&form)))
                 });
             let keys = named
@@ -162,7 +153,7 @@ pub(super) fn isolate_named_collisions(
             continue;
         }
         let surface = passage.source.part(mention.span);
-        let Some(form) = Name::from_surface(surface, modifiers.as_ref()) else {
+        let Some(form) = Name::from_surface(surface) else {
             continue;
         };
         let mut possible = names.iter().filter(|(name, _)| name.covers(&form));
@@ -213,7 +204,7 @@ pub(super) fn separate_conflicting_clusters(passage: &Passage<'_>, clusters: &mu
         .mentions()
         .filter(|mention| {
             mention.kind == MentionKind::Name
-                && Name::from_surface(passage.source.part(mention.span), None).is_some()
+                && Name::from_surface(passage.source.part(mention.span)).is_some()
         })
         .collect();
     let max_width = names
@@ -319,42 +310,6 @@ pub(super) fn separate_conflicting_clusters(passage: &Passage<'_>, clusters: &mu
         .collect();
 }
 
-/// Words that open sentences without being anyone's name, from the manuscript's own usage: a
-/// word that is capitalised only at the start of a sentence and otherwise written lowercase
-/// ("Tell Roo", "Surely Robert", "If Anne") is no part of the name that follows it. Titles and
-/// epithets that are capitalised mid-sentence ("Lord", "Little", "Master") stay, since they can
-/// tell two people with one given name apart.
-pub(super) fn modifier_words(text: &str) -> BTreeSet<String> {
-    #[derive(Default)]
-    struct Use {
-        lower: usize,
-        inside: usize,
-        total: usize,
-    }
-    let mut usage = BTreeMap::<String, Use>::new();
-    for word in WORD.find_iter(text) {
-        let surface = word.as_str();
-        if !surface.chars().next().is_some_and(char::is_alphabetic) {
-            continue;
-        }
-        let entry = usage.entry(surface.to_lowercase()).or_default();
-        if !surface.starts_with(char::is_uppercase) {
-            entry.lower += 1;
-            continue;
-        }
-        let before = text[..word.start()].trim_end_matches([' ', '\t']);
-        let initial =
-            before.is_empty() || before.ends_with(|c: char| "\r\n.!?:;…\"“”‘’«»—–(".contains(c));
-        entry.total += 1;
-        entry.inside += usize::from(!initial);
-    }
-    usage
-        .into_iter()
-        .filter(|(_, entry)| entry.total > 0 && entry.lower > 0 && entry.inside * 10 <= entry.total)
-        .map(|(word, _)| word)
-        .collect()
-}
-
 #[cfg(test)]
 mod regression;
 
@@ -363,7 +318,7 @@ mod tests {
     use super::*;
 
     fn name(surface: &str) -> Name {
-        Name::from_surface(surface, None).unwrap()
+        Name::from_surface(surface).unwrap()
     }
 
     #[test]
@@ -372,8 +327,8 @@ mod tests {
         assert!(name("Miss Bennet").incompatible(&name("Mrs. Bennet")));
         assert!(name("Elizabeth Bennet").incompatible(&name("Jane Bennet")));
         assert!(name("Elizabeth Bennet").covers(&name("Elizabeth")));
-        assert!(Name::from_surface("Father", None).is_none());
-        assert!(Name::from_surface("Mr.", None).is_none());
+        assert!(Name::from_surface("Father").is_none());
+        assert!(Name::from_surface("Mr.").is_none());
         assert_ne!(hint("the mother"), hint("the father"));
         assert!(plural_group("the two sisters"));
         assert!(!plural_group("they"));

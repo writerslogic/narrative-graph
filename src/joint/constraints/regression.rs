@@ -1,4 +1,4 @@
-use super::{isolate_named_collisions, modifier_words, separate_conflicting_clusters};
+use super::{isolate_named_collisions, separate_conflicting_clusters};
 use crate::joint::scene::{Passage, Source, Span};
 use crate::{
     Analysis, CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis,
@@ -139,36 +139,6 @@ fn opposite_titles_split_even_when_the_reader_reuses_one_id() {
     assert!(linked(&clusters, mrs.span, she));
     assert!(!linked(&clusters, mr.span, she));
     assert!(!linked(&clusters, mrs.span, he));
-}
-
-#[test]
-fn sentence_openers_do_not_split_one_person() {
-    let text = "Ada Wood left. Surely Ada Wood knew. They said surely so, and surely not. \
-        Lord Wood and Lord Hale met Lord Ward. Lord Wood sat. Surely Wood laughed.";
-    let modifiers = modifier_words(text);
-    assert!(modifiers.contains("surely") && !modifiers.contains("lord"));
-    assert!(!modifiers.contains("ada") && !modifiers.contains("wood"));
-
-    let source = Source::new(text);
-    let build = |modifiers| {
-        let mut passage = passage(
-            &source,
-            vec![profile("wood", &["Ada Wood", "Surely Ada Wood"], None)],
-            vec![
-                mention(text, "Ada Wood", 0, "wood"),
-                mention(text, "Surely Ada Wood", 0, "wood"),
-            ],
-            Vec::new(),
-        );
-        passage.name_modifiers = modifiers;
-        isolate_named_collisions(&mut passage, &Default::default());
-        passage
-    };
-    let plain = build(None);
-    assert!(plain.profiles.keys().any(|id| id.contains(":anchor:")));
-    let reading = build(Some(modifiers));
-    assert!(reading.raw_mentions.iter().all(|m| m.id == "wood"));
-    assert!(reading.profiles.keys().all(|id| !id.contains(":anchor:")));
 }
 
 #[test]
