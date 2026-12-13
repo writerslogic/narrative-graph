@@ -2,6 +2,11 @@ name: Verify and publish registry packages
 
 on:
   workflow_dispatch:
+    inputs:
+      publish-npm:
+        description: Publish the already released version to npm (main only)
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -205,8 +210,9 @@ jobs:
           "$ALPINE_RUST" sh -euc 'apk add --no-cache nodejs npm
                                   sh -euc "$PACKED_SMOKE"'
 
+  # npm trusted publishing: npmjs.com trusts this workflow file, so no token is stored.
   publish-npm:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (inputs.publish-npm && github.ref == 'refs/heads/main')
     needs: [verify, verify-crate]
     runs-on: ubuntu-latest
     permissions:
@@ -215,14 +221,23 @@ jobs:
       attestations: write
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        fetch-depth: 0
 
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: '20'
+        node-version: '24'
         registry-url: 'https://registry.npmjs.org'
 
+    # A manual run may differ from the released tag only in workflow files.
     - name: Match release tag to package version
-      run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      run: |
+        tag="v$(node -p 'require("./package.json").version')"
+        if [ "$GITHUB_EVENT_NAME" = release ]; then
+          test "$GITHUB_REF_NAME" = "$tag"
+        else
+          git diff --exit-code --stat "refs/tags/$tag" HEAD -- . ':(exclude).github'
+        fi
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
@@ -236,8 +251,6 @@ jobs:
 
     - name: Publish verified archive
       run: npm publish ./dist/*.tgz --provenance --access public
-      env:
-        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   publish-crate:
     if: github.event_name == 'release'
