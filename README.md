@@ -1,20 +1,22 @@
+<img src="./assets/logo-black.svg" alt="narrative-graph logo" width="100" align="left" />
+
 ### narrative-graph
-
-<img align="left" width="96" src="assets/logo-black.svg" alt="narrative-graph logo">
-
 Extract source-grounded propositions, identities and relationship evidence from prose locally in Rust and Node.
 
-<br clear="left">
+<br clear="left"/>
 
-[![CI](https://img.shields.io/github/actions/workflow/status/writerslogic/narrative-graph/ci.yml?branch=main&label=CI)](https://github.com/writerslogic/narrative-graph/actions/workflows/ci.yml) [![CodeQL](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/narrative-graph)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/narrative-graph) [![crates.io](https://img.shields.io/crates/v/narrative-graph.svg)](https://crates.io/crates/narrative-graph) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/writerslogic/narrative-graph/blob/main/LICENSE)
+<div align="center">
 
-<p align="center">
-  <a href="#install">Install</a> &middot;
-  <a href="#what-it-extracts">What It Extracts</a> &middot;
-  <a href="#api">API</a> &middot;
-  <a href="#guides">Guides</a> &middot;
-  <a href="#contributing">Contributing</a>
-</p>
+[![CI](https://img.shields.io/github/actions/workflow/status/writerslogic/narrative-graph/ci.yml?branch=main&label=CI)](https://github.com/writerslogic/narrative-graph/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/narrative-graph)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/narrative-graph)
+[![crates.io](https://img.shields.io/crates/v/narrative-graph.svg)](https://crates.io/crates/narrative-graph)
+[![npm](https://img.shields.io/npm/v/narrative-graph.svg)](https://www.npmjs.com/package/narrative-graph)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/writerslogic/narrative-graph/blob/main/LICENSE)
+
+[Install](#install) • [What It Extracts](#what-it-extracts) • [API](#api) • [Guides](#guides) • [Contributing](#contributing)
+
+</div>
 
 ---
 
