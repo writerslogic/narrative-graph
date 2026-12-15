@@ -1,20 +1,25 @@
 use super::analysis::{convert_analysis, to_napi_candidate, NapiAnalysis, NapiTripleCandidate};
+use super::evidence::{to_context, NapiResolvedEvidence};
 use super::offsets::Utf16Offsets;
 use super::{failure, to_options, NapiOptions};
-use crate::heuristic::analyze_document;
+use crate::heuristic::analyze_document_in;
 use crate::types::{
-    CharacterProfile, DocumentAnalysis, FactOccurrence, Proposition, PropositionArgument,
+    CharacterProfile, DocumentAnalysis, FactEvidence, FactOccurrence, MentionEvidence, Proposition,
+    PropositionArgument,
 };
 use crate::{analyze_document_with_syntax, SyntaxInference, SyntaxToken};
 use napi_derive::napi;
 
+/// `evidence` fills what the text leaves unresolved and never replaces what it states.
 #[napi]
 pub fn analyze_document_napi(
     text: String,
     opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
 ) -> napi::Result<NapiDocumentAnalysis> {
     let options = to_options(opts)?;
-    let document = analyze_document(&text, &options).map_err(failure)?;
+    let context = to_context(&text, evidence)?;
+    let document = analyze_document_in(&text, &options, &context).map_err(failure)?;
     let offsets = Utf16Offsets::new(&text)?;
     Ok(to_napi_document(document, &offsets))
 }
@@ -242,6 +247,8 @@ pub struct NapiDialogueLine {
     pub spoken_spans: Vec<Vec<u32>>,
     /// The speech tag naming the speaker, in UTF-16 code units.
     pub tag_span: Option<Vec<u32>>,
+    /// The speaker came from the caller's evidence, not from the text.
+    pub supplied: bool,
 }
 
 #[napi(object)]
@@ -285,6 +292,35 @@ pub struct NapiFactOccurrence {
     pub state: Option<String>,
     pub ends_state: bool,
     pub calibrated_confidence: Option<f64>,
+    #[napi(ts_type = "import('./bindings/Factuality.js').Factuality")]
+    pub factuality: String,
+    #[napi(ts_type = "import('./bindings/Modality.js').Modality")]
+    pub modality: String,
+    /// The character who makes the claim, when it is not the narration's.
+    pub speaker: Option<String>,
+    pub evidence: Option<NapiFactEvidence>,
+}
+
+/// The source text behind one relation, in UTF-16 code units.
+#[napi(object)]
+pub struct NapiFactEvidence {
+    #[napi(ts_type = "[number, number]")]
+    pub sentence: Vec<u32>,
+    /// The words that state the relation.
+    #[napi(ts_type = "[number, number]")]
+    pub cue: Vec<u32>,
+    pub subject: NapiMentionEvidence,
+    pub object: NapiMentionEvidence,
+}
+
+#[napi(object)]
+pub struct NapiMentionEvidence {
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<u32>,
+    #[napi(ts_type = "import('./bindings/MentionKind.js').MentionKind")]
+    pub kind: String,
+    /// The caller's confidence when its evidence identified this mention.
+    pub supplied: Option<f64>,
 }
 
 #[napi(object)]
@@ -397,6 +433,7 @@ pub(super) fn to_napi_document(
                     speaker: line.speaker,
                     listener: line.listener,
                     tag_span: line.tag_span.map(|span| offsets.span(span)),
+                    supplied: line.supplied,
                 })
                 .collect(),
         },
@@ -506,5 +543,23 @@ pub(super) fn to_napi_fact(f: FactOccurrence, offsets: &Utf16Offsets) -> NapiFac
         state: f.state.map(|state| state.as_str().to_string()),
         ends_state: f.ends_state,
         calibrated_confidence: f.calibrated_confidence.map(f64::from),
+        factuality: f.factuality.as_str().into(),
+        modality: f.modality.as_str().into(),
+        speaker: f.speaker,
+        evidence: f.evidence.map(|e| to_napi_evidence(e, offsets)),
+    }
+}
+
+fn to_napi_evidence(evidence: FactEvidence, offsets: &Utf16Offsets) -> NapiFactEvidence {
+    let mention = |m: MentionEvidence| NapiMentionEvidence {
+        span: offsets.span(m.span),
+        kind: m.kind.as_str().to_string(),
+        supplied: m.supplied.map(f64::from),
+    };
+    NapiFactEvidence {
+        sentence: offsets.span(evidence.sentence),
+        cue: offsets.span(evidence.cue),
+        subject: mention(evidence.subject),
+        object: mention(evidence.object),
     }
 }

@@ -190,6 +190,7 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
         span: bytes(text, &format!("“{quote}”"), 0),
         spoken_spans: vec![bytes(text, quote, 0)],
         tag_span: None,
+        supplied: false,
     };
     let passage = passage(
         &source,
@@ -228,6 +229,7 @@ fn a_reporting_colon_belongs_to_the_quote_it_introduces() {
         span: bytes(text, &format!("“{quote}”"), 0),
         spoken_spans: vec![bytes(text, quote, 0)],
         tag_span: None,
+        supplied: false,
     };
     let mut passage = passage(
         &source,
@@ -353,6 +355,7 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
                 span,
                 spoken_spans: vec![span],
                 tag_span: None,
+                supplied: false,
             });
         }
         let source = Source::new(&text);

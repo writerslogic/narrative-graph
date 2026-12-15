@@ -2,8 +2,8 @@ use crate::types::{CastMember, Dialogue, DocumentAnalysis, Options};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-const MALE_TITLES: &[&str] = &["mr", "mister", "monsieur", "herr", "signor", "señor"];
-const FEMALE_TITLES: &[&str] = &[
+pub(super) const MALE_TITLES: &[&str] = &["mr", "mister", "monsieur", "herr", "signor", "señor"];
+pub(crate) const FEMALE_TITLES: &[&str] = &[
     "mrs",
     "madame",
     "mme",
@@ -310,7 +310,8 @@ pub(crate) fn join_identities(
     join_forcing(document, opts, &[])
 }
 
-/// As `join_identities`, also joining each `[from, to]` pair of character ids the caller has shown to be one person.
+/// As `join_identities`, also joining each `[from, to]` pair of character ids the caller has shown
+/// to be one person, who keeps the second id where it can.
 pub(crate) fn join_forcing(
     document: &mut DocumentAnalysis,
     opts: &Options,
@@ -401,14 +402,37 @@ pub(crate) fn join_forcing(
         groups.entry(root(&mut parent, i)).or_default().push(i);
     }
     let characters = &document.characters;
+    let mut mentions: BTreeMap<&str, usize> = BTreeMap::new();
+    for m in &document.mentions {
+        *mentions.entry(&m.id).or_default() += 1;
+    }
+    let name = |i: usize| {
+        reduced[i]
+            .as_ref()
+            .map_or(characters[i].id.as_str(), |r| r.name.as_str())
+    };
+    let variants: BTreeSet<&str> = forced.iter().map(|[from, _]| from.as_str()).collect();
     let mut rename: BTreeMap<String, String> = BTreeMap::new();
     let mut heads = Vec::new();
     for members in groups.values().filter(|m| m.len() > 1) {
+        // Keep the name the text uses most: Elizabeth rather than Lizzie.
+        let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+        for &m in members {
+            *uses.entry(name(m)).or_default() +=
+                mentions.get(characters[m].id.as_str()).unwrap_or(&0);
+        }
         let head = *members
             .iter()
             .min_by_key(|&&i| {
                 let id = characters[i].id.as_str();
-                (!cast.contains(id), id.len(), id)
+                (
+                    !cast.contains(id),
+                    !mentions.contains_key(id),
+                    variants.contains(id),
+                    std::cmp::Reverse(uses[name(i)]),
+                    id.len(),
+                    id,
+                )
             })
             .expect("a group has members");
         for &m in members {
@@ -499,6 +523,7 @@ mod tests {
                 span: [i * 10, i * 10 + 5],
                 spoken_spans: vec![[i * 10, i * 10 + 5]],
                 tag_span: None,
+                supplied: false,
             })
             .collect();
         let mut doc = crate::analyze_document("", &crate::Options::default()).expect("empty text");

@@ -4,14 +4,26 @@ use super::{
     description_head, description_mention, is_family_role, role_gender, words, Document,
     ReportedSpeaker, Sentence,
 };
-use crate::heuristic::{dialogue, entities::EntityCandidate, pack::LanguagePack};
+use crate::heuristic::{
+    dialogue,
+    entities::EntityCandidate,
+    pack::{lists, LanguagePack},
+};
 use crate::types::{CharacterProfile, FamilyLink};
 use std::collections::{BTreeMap, BTreeSet};
 
 const NON_PERSON: &[&str] = &[
     "voice", "reply", "answer", "song", "saying", "sound", "sign", "notice", "letter", "note",
-    "book", "label", "chorus", "bell", "clock", "paper", "message",
+    "book", "label", "chorus", "bell", "clock", "paper", "message", "little", "moment", "moments",
+    "pause", "silence", "time", "while", "word", "words",
 ];
+
+/// “With a smile replied” names how, not who.
+const ADVERBIAL_PREPOSITIONS: &[&str] = &[
+    "after", "at", "before", "by", "for", "from", "in", "on", "through", "under", "upon", "with",
+];
+
+const DEGREES: &[&str] = &["almost", "quite", "rather", "somewhat", "very"];
 
 const BARE_STOPWORDS: &[&str] = &[
     "someone",
@@ -27,6 +39,14 @@ const BARE_STOPWORDS: &[&str] = &[
     "here",
     "not",
     "so",
+    "aloud",
+    "back",
+    "instead",
+    "once",
+    "only",
+    "out",
+    "together",
+    "too",
 ];
 
 const PHRASE_BOUNDARIES: &[&str] = &[
@@ -255,13 +275,18 @@ fn participant_phrase<'a>(
     let tail = &text[det_end..];
     let mut before = text[..start].split_whitespace().rev();
     let preceding = before.next().unwrap_or_default();
+    let earlier = before.next();
     let addressed = matches!(
-        (preceding, before.next()),
+        (preceding, earlier),
         ("of", Some("asked"))
             | ("to", Some("spoke" | "speaking" | "called"))
             | ("asked" | "addressed", _)
     );
     let inverted = pack.speech_verbs.contains(&preceding);
+    // “He added a warning” has its subject before the verb, so the phrase is what was said.
+    let governed = lists(ADVERBIAL_PREPOSITIONS, preceding)
+        || inverted
+            && earlier.is_some_and(|w| w.ends_with(char::is_alphabetic) && !w.ends_with("ly"));
     let known_end = description_head(text, det_end, pack, false).map(|(_, end)| end);
     let mut previous = det_end;
     for (i, (offset, word)) in words(tail).take(4).enumerate() {
@@ -270,6 +295,7 @@ fn participant_phrase<'a>(
             || !text[previous..a].chars().all(char::is_whitespace)
             || !word.chars().all(|c| c.is_lowercase() || c == '-')
             || word.ends_with("ly")
+            || DEGREES.contains(&word)
             || PHRASE_BOUNDARIES.contains(&word)
             || pack.sentence_openers.contains(&word)
         {
@@ -305,7 +331,14 @@ fn participant_phrase<'a>(
                 &s.quotes,
                 pack,
             );
+        let titled = matches!(next, "called" | "entitled")
+            && !inverted
+            && rest[next.len()..]
+                .trim_start()
+                .starts_with(crate::heuristic::dialogue::quotes::is_speech_mark);
         if !NON_PERSON.contains(&word)
+            && !titled
+            && !(governed && !known && !addressed)
             && !matches!(word, "other" | "same" | "first" | "second" | "last" | "own")
         {
             let follows_comma = rest.strip_prefix(',').map(str::trim_start);

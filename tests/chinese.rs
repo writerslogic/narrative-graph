@@ -222,7 +222,7 @@ fn a_marriage_verb_joins_the_two_it_names() {
     let cast = [("寶玉", "baoyu"), ("寶釵", "baochai"), ("黛玉", "daiyu")];
     assert_eq!(
         triples(&extract(text, &cast)),
-        vec![("baoyu", "spouse_of", "baochai")]
+        vec![("baochai", "spouse_of", "baoyu")]
     );
 }
 

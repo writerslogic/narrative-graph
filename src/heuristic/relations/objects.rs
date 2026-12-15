@@ -1,7 +1,7 @@
 use crate::heuristic::entities::coreference::genitive_head;
 use crate::heuristic::entities::kinds::classify;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{LanguagePack, Slot};
+use crate::heuristic::pack::{lists, LanguagePack, Slot};
 use crate::heuristic::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
@@ -810,9 +810,11 @@ struct Phrase {
 
 fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {
     let end = at + phrase.len();
-    (text
-        .get(at..end)
-        .is_some_and(|s| s.eq_ignore_ascii_case(phrase))
+    let initial = |text: &str, at: usize| text.as_bytes().get(at).map(|b| b | 0x20);
+    (initial(text, at) == initial(phrase, 0)
+        && text
+            .get(at..end)
+            .is_some_and(|s| s.eq_ignore_ascii_case(phrase))
         && !text[end..].starts_with(char::is_alphanumeric))
     .then_some(end)
 }
@@ -875,7 +877,7 @@ fn all_words(text: &str) -> Vec<(usize, usize)> {
 }
 
 fn is_determiner(word: &str) -> bool {
-    DETERMINERS.iter().any(|d| word.eq_ignore_ascii_case(d))
+    lists(DETERMINERS, word)
 }
 
 fn phrase(text: &str, start: usize, det_end: usize, end: usize) -> Phrase {
@@ -1060,6 +1062,7 @@ mod tests {
             end,
             pronoun: false,
             quoted: false,
+            supplied: None,
         }
     }
 

@@ -52,6 +52,7 @@ pub(super) fn recover(
                 span,
                 spoken_spans: vec![span],
                 tag_span: None,
+                supplied: false,
             });
             persistent.insert(span);
         }
@@ -273,6 +274,7 @@ mod tests {
             tag_span: None,
             speaker: Some("nora".into()),
             listener: None,
+            supplied: false,
         }];
         let mut persistent = BTreeSet::from([partial]);
         recover(&source, &mut lines, &mut persistent);

@@ -4,9 +4,12 @@ pub(super) mod ids;
 pub(super) mod kinds;
 pub(super) mod names;
 pub(super) mod register;
+pub(super) mod variants;
 use super::dialogue::quotes::QuoteMap;
-use super::pack::{eq_ci, LanguagePack};
+use super::pack::{eq_ci, lists, LanguagePack};
+use super::segment;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// A source mention with a half-open byte range in the input.
 #[derive(Debug, Clone)]
@@ -18,6 +21,8 @@ pub struct EntityCandidate {
     /// A pronoun whose normalized name identifies its referent.
     pub pronoun: bool,
     pub quoted: bool,
+    /// The caller's confidence when its resolved evidence, not the text, identified this mention.
+    pub supplied: Option<f32>,
 }
 
 /// Extract English entities and resolve pronouns within one sentence using the supplied aliases.
@@ -59,11 +64,10 @@ pub(super) fn named_mentions(
 }
 
 fn is_title_word(word: &str, next: Option<&str>, pack: &LanguagePack) -> bool {
-    let word = word.to_lowercase();
-    if pack.honorific_qualifiers.contains(&word.as_str()) {
-        return next.is_some_and(|n| pack.honorifics.contains(&n.to_lowercase().as_str()));
+    if lists(pack.honorific_qualifiers, word) {
+        return next.is_some_and(|n| lists(pack.honorifics, n));
     }
-    pack.honorifics.contains(&word.as_str())
+    lists(pack.honorifics, word)
 }
 
 fn strip_honorifics<'a>(entity: &'a str, pack: &LanguagePack) -> &'a str {
@@ -82,234 +86,312 @@ fn strip_honorifics<'a>(entity: &'a str, pack: &LanguagePack) -> &'a str {
 
 fn name_word_count(run: &str, pack: &LanguagePack) -> usize {
     run.split(' ')
-        .filter(|w| !pack.name_particles.contains(&w.to_lowercase().as_str()))
+        .filter(|w| !lists(pack.name_particles, w))
         .count()
 }
 
-fn is_sentence_start(text: &str, word_start: usize) -> bool {
-    let mut quoted = false;
-
-    for c in text[..word_start].chars().rev() {
-        if c.is_whitespace() {
-            continue;
-        }
-        if "\"'\u{201C}\u{2018}([".contains(c) {
-            quoted = true;
-            continue;
-        }
-        return ".!?\u{2026}".contains(c) || (quoted && c == ',');
+/// Whether a word here opens a sentence, or a clause when `clause` is set.
+pub(super) fn opens_at(text: &str, word_start: usize, clause: bool) -> bool {
+    let before = text[..word_start].trim_end();
+    let quoted = before.ends_with(OPENING_MARKS);
+    let before = before.trim_end_matches(|c: char| c.is_whitespace() || OPENING_MARKS.contains(&c));
+    let gap = &text[before.len()..word_start];
+    if before.is_empty() || segment::holds_blank_line(gap) {
+        return true;
     }
-
-    true
+    before.ends_with(['.', '!', '?', '\u{2026}'])
+        || quoted && (clause || before.ends_with(','))
+        || clause
+            && (before.ends_with(['\u{2014}', '\u{2013}', ':', ';']) || before.ends_with("--"))
 }
 
-fn opens_sentence_by_position(
+const OPENING_MARKS: [char; 8] = ['"', '\'', '\u{201C}', '\u{2018}', '(', '[', '_', '*'];
+
+/// Whether a capitalized word that could begin a name is an ordinary word opening a sentence, or
+/// following one that does.
+fn is_opener(
     text: &str,
     word: &str,
     word_start: usize,
+    after_opener: bool,
     pack: &LanguagePack,
 ) -> bool {
-    pack.sentence_openers
-        .iter()
-        .any(|opener| eq_ci(word, opener))
-        && is_sentence_start(text, word_start)
+    if lists(pack.function_words, word) {
+        return true;
+    }
+    if !lists(pack.sentence_openers, word) {
+        return false;
+    }
+    // “The Hague” and “Your Grace” keep their first word within a sentence.
+    let joins = lists(pack.determiners, word)
+        || lists(pack.possessive_pronouns, word)
+        || lists(pack.deictic_pronouns, word);
+    after_opener || opens_at(text, word_start, !joins)
 }
 
-fn push_entity(
-    entities: &mut Vec<EntityCandidate>,
-    text: &str,
-    run: &str,
-    start: usize,
-    end: usize,
-    pack: &LanguagePack,
-) {
-    let (run, end) = match run.strip_suffix(" I") {
-        Some(name) => (
-            name.trim_end(),
-            text[start..end]
-                .strip_suffix('I')
-                .map_or(end, |rest| start + rest.trim_end().len()),
-        ),
-        None => (run, end),
-    };
-    let is_pronoun = |list: &[&str]| list.iter().any(|p| eq_ci(run, p));
-    if run.is_empty() || is_pronoun(pack.pronouns) || is_pronoun(pack.deictic_pronouns) {
-        return;
+fn push_entity(entities: &mut Vec<EntityCandidate>, run: &Run<'_>, pack: &LanguagePack) {
+    if let [word] = run.words.as_slice() {
+        if is_pronoun(word, pack) {
+            return;
+        }
     }
-
+    let name = run.words.join(" ");
     entities.push(EntityCandidate {
-        text: run.to_string(),
-        normalized: normalize_entity(strip_honorifics(run, pack)),
-        start,
-        end,
+        normalized: normalize_entity(strip_honorifics(&name, pack)),
+        text: name,
+        start: run.start,
+        end: run.end,
         pronoun: false,
         quoted: false,
+        supplied: None,
     });
+}
+
+impl EntityCandidate {
+    /// The mention reduced to these words of its text.
+    pub(super) fn narrowed(
+        &self,
+        source: &str,
+        words: Range<usize>,
+        aliases: &BTreeMap<String, String>,
+        pack: &LanguagePack,
+    ) -> Self {
+        let mut start = self.start;
+        let mut end = self.start;
+        let mut kept = Vec::new();
+        for (i, word) in self.text.split(' ').enumerate().take(words.end) {
+            let Some(at) = source[end..self.end].find(word) else {
+                return self.clone();
+            };
+            if i == words.start {
+                start = end + at;
+            }
+            end += at + word.len();
+            if i >= words.start {
+                kept.push(word);
+            }
+        }
+        let text = kept.join(" ");
+        Self {
+            normalized: aliases
+                .get(&text)
+                .cloned()
+                .unwrap_or_else(|| normalize_entity(strip_honorifics(&text, pack))),
+            text,
+            start,
+            end,
+            ..self.clone()
+        }
+    }
+}
+
+/// A name as written, on one line and without emphasis marks.
+pub(super) fn surface(source: &str) -> String {
+    source
+        .split_whitespace()
+        .map(|word| word.trim_matches(['_', '*']))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether a word is a pronoun rather than a name, whatever its case. “US” is a country.
+fn is_pronoun(word: &str, pack: &LanguagePack) -> bool {
+    word != "US" && (lists(pack.pronouns, word) || lists(pack.deictic_pronouns, word))
 }
 
 fn is_separator(c: char) -> bool {
     c == '.' || is_hard_break(c)
 }
 
-fn joins_name(text: &str, at: usize, c: char) -> bool {
+fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}')
-        && text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphabetic)
-        && text[at + c.len_utf8()..]
-            .chars()
-            .next()
-            .is_some_and(char::is_uppercase)
+}
+
+/// Whether an apostrophe continues a name, as in “O'Hara” and “d'Arcy” but not “JUDY'S”.
+fn joins_name(text: &str, at: usize, c: char) -> bool {
+    if !is_apostrophe(c) || !text[..at].ends_with(char::is_alphabetic) {
+        return false;
+    }
+    let tail = following_letters(&text[at + c.len_utf8()..]);
+    tail.starts_with(char::is_uppercase)
+        && !matches!(tail, "S" | "T" | "D" | "M" | "LL" | "RE" | "VE")
+}
+
+fn following_letters(text: &str) -> &str {
+    &text[..text
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(text.len())]
+}
+
+/// Whether `word`, ending before `c`, is capitalized as a name is. The halves of a contraction
+/// such as “ISN'T” are not.
+fn is_name_word(text: &str, start: usize, word: &str, c: char) -> bool {
+    let elided = || {
+        word.split_once(is_apostrophe)
+            .is_some_and(|(article, name)| {
+                matches!(article, "d" | "l" | "dell" | "dall")
+                    && name.starts_with(char::is_uppercase)
+            })
+    };
+    if !word.starts_with(char::is_uppercase) && !elided() {
+        return false;
+    }
+    let mut before = text[..start].chars().rev();
+    if before.next().is_some_and(is_apostrophe) && before.next().is_some_and(char::is_alphabetic) {
+        return false;
+    }
+    let negated = is_apostrophe(c)
+        && word.ends_with(['n', 'N'])
+        && following_letters(&text[start + word.len() + c.len_utf8()..]).eq_ignore_ascii_case("t");
+    !negated
 }
 
 fn is_hard_break(c: char) -> bool {
-    matches!(
-        c,
-        ',' | '!'
-            | '?'
-            | ';'
-            | ':'
-            | '\u{2013}'
-            | '\u{2014}'
-            | '\''
-            | '\u{2019}'
-            | '\u{2018}'
-            | '"'
-            | '\u{201C}'
-            | '\u{201D}'
-            | '('
-            | ')'
-            | '['
-            | ']'
-    )
+    match c {
+        '-' | '.' | '&' | '\u{2010}' | '\u{2011}' => false,
+        '\u{ab}' | '\u{bb}' | '\u{a1}' | '\u{bf}' => true,
+        '\u{2010}'..='\u{205e}' | '\u{3000}'..='\u{303f}' => true,
+        c => c.is_ascii_punctuation(),
+    }
+}
+
+/// Adjacent capitalized words, with the particles between them.
+#[derive(Default)]
+struct Run<'t> {
+    words: Vec<&'t str>,
+    /// Trailing words that stay only if another capitalized word follows.
+    pending: usize,
+    start: usize,
+    end: usize,
+}
+
+impl Run<'_> {
+    fn close(&mut self, entities: &mut Vec<EntityCandidate>, pack: &LanguagePack) {
+        self.words.truncate(self.words.len() - self.pending);
+        self.pending = 0;
+        if !self.words.is_empty() {
+            push_entity(entities, self, pack);
+            self.words.clear();
+        }
+    }
+
+    fn is_title(&self, pack: &LanguagePack) -> bool {
+        self.words
+            .iter()
+            .all(|w| lists(pack.honorifics, w) || lists(pack.honorific_qualifiers, w))
+    }
+
+    /// Whether a capitalized word cannot continue this name, as in shouted or title-case text and
+    /// where a line without punctuation ends: “GIVE HER YOUR ARM”. “On Monday Miss Vane” names
+    /// Miss Vane.
+    fn ends_before(&self, word: &str, wrapped: bool, pack: &LanguagePack) -> bool {
+        let shouted = !word.contains(char::is_lowercase);
+        is_pronoun(word, pack)
+            || segment::is_section(word) && (shouted || wrapped)
+            || matches!(word, "Mr" | "Mrs" | "Miss" | "Ms") && !self.is_title(pack)
+            || lists(pack.function_words, word) && (shouted || !self.is_title(pack))
+            || wrapped && lists(pack.sentence_openers, word) && !self.is_title(pack)
+    }
 }
 
 fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCandidate> {
     let mut entities = Vec::new();
-    let mut current_entity = String::new();
-    let mut start_idx = 0;
-    let mut current_word = String::new();
-    let mut word_start = 0;
-    let mut entity_end = 0;
-    let mut pending_particles = String::new();
-    let mut newlines = 0;
+    let mut run = Run::default();
+    let mut word_start = None;
+    let mut line_breaks = 0;
+    let mut wrapped = false;
+    // The last word opened its sentence and was not part of a name.
+    let mut after_opener = false;
 
-    for (byte_pos, c) in text.char_indices() {
-        if c == '\n' {
-            newlines += 1;
-        } else if !c.is_whitespace() {
-            newlines = 0;
-        }
+    let sentinel = std::iter::once((text.len(), ' '));
+    for (byte_pos, c) in text.char_indices().chain(sentinel) {
         let dash =
             c == '-' && (text[..byte_pos].ends_with('-') || text[byte_pos + 1..].starts_with('-'));
-        let is_sep =
-            c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c));
-
-        if is_sep {
-            if !current_word.is_empty() {
-                let is_capitalized = current_word
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_uppercase())
-                    && !(current_entity.is_empty()
-                        && opens_sentence_by_position(text, &current_word, word_start, pack));
-
-                if is_capitalized {
-                    if !current_entity.is_empty() {
-                        current_entity.push(' ');
-                        current_entity.push_str(&pending_particles);
-                    } else {
-                        start_idx = word_start;
-                    }
-                    pending_particles.clear();
-                    current_entity.push_str(&current_word);
-                    entity_end = byte_pos;
-                } else if !current_entity.is_empty()
-                    && c.is_whitespace()
-                    && pack
-                        .name_particles
-                        .contains(&current_word.to_lowercase().as_str())
-                {
-                    pending_particles.push_str(&current_word);
-                    pending_particles.push(' ');
-                } else {
-                    if !current_entity.is_empty() {
-                        push_entity(
-                            &mut entities,
-                            text,
-                            &current_entity,
-                            start_idx,
-                            entity_end,
-                            pack,
-                        );
-                        current_entity.clear();
-                    }
-                    pending_particles.clear();
+        if !(c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c))) {
+            if word_start.is_none() {
+                word_start = Some(byte_pos);
+                wrapped = line_breaks > 0;
+            }
+            line_breaks = 0;
+            continue;
+        }
+        if let Some(start) = word_start.take() {
+            let word = &text[start..byte_pos];
+            let name = is_name_word(text, start, word, c);
+            if name && !run.words.is_empty() && run.ends_before(word, wrapped, pack) {
+                run.close(&mut entities, pack);
+                after_opener = wrapped;
+            }
+            let opener = name
+                && run.words.is_empty()
+                && (is_pronoun(word, pack)
+                    && !lists(pack.possessive_pronouns, word)
+                    && !(word == "I" && c == '.')
+                    || is_opener(text, word, start, after_opener, pack));
+            after_opener = opener && !lists(pack.determiners, word) && c.is_whitespace();
+            if name && !opener {
+                if run.words.is_empty() {
+                    run.start = start;
                 }
-                current_word.clear();
-            }
-            if (is_hard_break(c) || dash || newlines >= 2) && !current_entity.is_empty() {
-                push_entity(
-                    &mut entities,
-                    text,
-                    &current_entity,
-                    start_idx,
-                    entity_end,
-                    pack,
-                );
-                current_entity.clear();
-                pending_particles.clear();
-            }
-        } else {
-            if current_word.is_empty() {
-                word_start = byte_pos;
-            }
-            current_word.push(c);
-        }
-    }
-
-    if !current_word.is_empty() {
-        let is_capitalized = current_word
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_uppercase())
-            && !(current_entity.is_empty()
-                && opens_sentence_by_position(text, &current_word, word_start, pack));
-        if is_capitalized {
-            if !current_entity.is_empty() {
-                current_entity.push(' ');
-                current_entity.push_str(&pending_particles);
+                run.pending = 0;
+                run.words.push(word);
+                run.end = byte_pos;
+            } else if !run.words.is_empty() && c.is_whitespace() && lists(pack.name_particles, word)
+            {
+                run.words.push(word);
+                run.pending += 1;
             } else {
-                start_idx = word_start;
+                run.close(&mut entities, pack);
             }
-            current_entity.push_str(&current_word);
-            entity_end = text.len();
-        } else if !current_entity.is_empty() {
-            push_entity(
-                &mut entities,
-                text,
-                &current_entity,
-                start_idx,
-                entity_end,
-                pack,
-            );
-            current_entity.clear();
+        }
+        line_breaks += usize::from(c == '\n');
+        // Emphasis can fall within a titled name: “Miss _Bennet_”.
+        let markup = matches!(c, '_' | '*') && run.is_title(pack);
+        if is_hard_break(c) && !markup || dash || line_breaks > 1 {
+            run.close(&mut entities, pack);
         }
     }
-
-    if !current_entity.is_empty() {
-        push_entity(
-            &mut entities,
-            text,
-            &current_entity,
-            start_idx,
-            entity_end,
-            pack,
-        );
-    }
-
+    run.close(&mut entities, pack);
+    join_compounds(&mut entities, text, pack);
     entities
+}
+
+/// Join names that a place or organization noun extends across a possessive or “of”, as in
+/// “Saint Jude's Hospital” and “House of Ash”.
+fn join_compounds(entities: &mut Vec<EntityCandidate>, text: &str, pack: &LanguagePack) {
+    let is_head = |word: &str| lists(pack.place_heads, word) || lists(pack.org_heads, word);
+    let mut i = 0;
+    while i + 1 < entities.len() {
+        let (first, second) = (&entities[i], &entities[i + 1]);
+        let link = &text[first.end..second.start];
+        let spaced =
+            link.ends_with(char::is_whitespace) && link.bytes().filter(|&b| b == b'\n').count() < 2;
+        let linker = match link.trim_end() {
+            mark @ ("'s" | "\u{2019}s" | "'S" | "\u{2019}S")
+                if second.text.rsplit(' ').next().is_some_and(is_head) =>
+            {
+                Some(mark.to_string())
+            }
+            of if link.starts_with(char::is_whitespace)
+                && of.trim_start().eq_ignore_ascii_case("of")
+                && is_head(&first.text) =>
+            {
+                Some(format!(" {}", of.trim_start()))
+            }
+            _ => None,
+        };
+        if let Some(linker) = linker.filter(|_| spaced) {
+            let name = format!("{}{linker} {}", first.text, second.text);
+            let end = second.end;
+            let first = &mut entities[i];
+            first.normalized = normalize_entity(&name);
+            first.text = name;
+            first.end = end;
+            entities.remove(i + 1);
+        } else {
+            i += 1;
+        }
+    }
 }
 
 fn lexicon_mentions(
@@ -355,6 +437,7 @@ fn lexicon_mentions(
                 end,
                 pronoun: false,
                 quoted: false,
+                supplied: None,
             });
         }
     }
@@ -403,6 +486,7 @@ impl Pronoun {
             end: self.end,
             pronoun: true,
             quoted: false,
+            supplied: None,
         }
     }
 }
@@ -479,7 +563,7 @@ pub(super) fn personal_mentions(
             continue;
         };
         let word = &text[start..byte_pos];
-        if forms.iter().any(|p| eq_ci(word, p)) && !quotes.inside(start) {
+        if lists(forms, word) && !quotes.inside(start) {
             found.push(EntityCandidate {
                 text: word.to_string(),
                 normalized: identity.to_string(),
@@ -487,6 +571,7 @@ pub(super) fn personal_mentions(
                 end: byte_pos,
                 pronoun: true,
                 quoted: false,
+                supplied: None,
             });
         }
     }
@@ -501,7 +586,7 @@ pub(super) fn carried_referents(
     let mut carried: Vec<String> = Vec::new();
 
     for entity in entities {
-        let is_pronoun = pack.pronouns.iter().any(|p| eq_ci(&entity.text, p));
+        let is_pronoun = lists(pack.pronouns, &entity.text);
         let is_possessor = super::relations::opens_possessive(sentence, entity.end, pack);
 
         if is_pronoun

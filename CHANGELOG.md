@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Breaking
+
+- Public structs gained fields, so Rust code that builds them in full must add
+  the field: `Options.selection`, `AggregateTriple.reported`,
+  `DialogueLine.supplied`, and `factuality`, `modality`, `speaker` and
+  `evidence` on `FactOccurrence`. `..Options::default()` keeps compiling.
+- Character IDs can differ from 0.5.0, as listed under Changed. Match stored
+  IDs again before mixing them with new output.
+
+### Added
+
+- `FactOccurrence` carries `factuality`, `modality`, the `speaker` who makes
+  the claim, and `evidence`: the sentence, the cue words and each
+  participant's words. `AggregateTriple.reported` marks facts that only
+  characters state.
+- `Options.selection` chooses which statements reach candidates, aggregates
+  and conflicts: `high_precision`, `standard` (the default) or `discovery`.
+- `Context` accepts mentions and speakers resolved elsewhere, which fill only
+  what the text leaves unresolved, and a cancellation flag. Node takes the
+  same evidence in `analyzeDocumentNapi`, and the CLI in `--resolved`.
+- `Series::refresh_chapter` and `refresh_all` (`refreshChapters` in Node) read
+  only chapters whose text or context changed, optionally on several threads,
+  and return the facts added, changed and removed.
+
+### Changed
+
+- Relations the text only thinks, dreams, wishes, doubts or calls possible no
+  longer reach candidates, aggregates or conflicts. Set `selection` to
+  `discovery` for the earlier behaviour.
+- Symmetric relations such as `friend_of` and `spouse_of` list their IDs
+  alphabetically, so both phrasings are one aggregate and a denial conflicts
+  in either direction. A rejection matches in either direction too.
+- Headings, ordinary words that open a clause or are shouted, and blank lines
+  no longer start or extend a name. "Saint Jude's Hospital" and "House of
+  Ash" are one mention each, typed by their head noun.
+- A surname or first name that two people share is no longer given to the
+  better attested one.
+- A character's ID uses the name the text uses most, without a word that only
+  came before it: `emma` rather than `to_emma`, `elizabeth` rather than
+  `lizzie`. Stored IDs from earlier versions can differ.
+- Every character has a mention. A character always written with an article,
+  such as "the Invisible Man", lists that form as an alias.
+- One person's names join in more cases: a surname used alone beside its only
+  full name, a "Miss Vane" whose sister is not a "Miss Adela", a given name
+  beside its one full name, and a first-person narrator whom only others name.
+  "Mrs. Charles Vane" is the same person as "Mrs. Charles" and not Mr. Charles
+  Vane, unless Charles is somebody's surname. "Mr. John Vane" stays apart from
+  a brother called "Mr. Vane", and "Hamid Begum" from Hamid.
+- Two people who answer each other for four lines or more are recorded as
+  `speaks_to`, at low confidence, where no narration says that they talk.
+- `calibrated_confidence` uses the reviewed predictions that are still made:
+  turns 5 of 8, nominal relations 6 of 7 and exact phrases 15 of 19.
+- Reading takes about a third less time. A 375 KB novel takes 115 ms instead of
+  190 ms with `document`, and 39 ms instead of 49 ms with `extract`.
+
+### Fixed
+
+- A turn no longer relates a person to themselves under a shorter name, as in
+  "Darnay speaks to Charles Darnay". A person addressed by title can still be
+  related to themselves, as in "Defarge speaks to Monsieur Defarge".
+- Relations in a document's timeline and analysis use the final character IDs.
+  Before, a relation could name an ID that an identity merge had removed.
+- The npm archive includes every type file its declarations import.
+- Italic marks, ellipses, slashes, guillemets, shouted contractions and
+  shouted sentences no longer become part of a name, and "d'Arcy" stays whole.
+- "So do I. He left", "etc. Elena left" and "No. Elena left" are two sentences
+  each.
+- "The man" and other descriptions that fit almost anyone name a character only
+  near where the text ties them together, not for the whole book, and are no
+  longer aliases.
+- "Young Jerry" and "Jerry" are two people.
+- A claim cited with "according to" belongs to its source, and what the
+  narration calls a lie does not hold.
+- A title begins a new name: "On Monday Miss Vane" names Miss Vane.
+- Narration between two lines no longer carries the order of speakers across
+  it, and "said he" never gives a line to a woman.
+- "With a smile replied" and "after a moment added" no longer make the smile or
+  the moment the speaker.
+
 ## [0.5.0] - 2026-12-12
 
 The npm binaries include the model runtime (feature `model`), so

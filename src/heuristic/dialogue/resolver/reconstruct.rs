@@ -2,7 +2,7 @@ use super::{speech, Identity, People};
 use crate::heuristic::dialogue::quotes::is_quote_mark;
 use crate::heuristic::dialogue::{resumes, QuoteMerging, REPORTING_GAP_BYTES};
 use crate::heuristic::entities::coreference::Document;
-use crate::heuristic::pack::ENGLISH;
+use crate::heuristic::pack::{among, lists, ENGLISH};
 use crate::text::{ceil_char_boundary, paragraph_break};
 use crate::DialogueLine;
 
@@ -59,6 +59,7 @@ pub(super) fn recover(
                 span,
                 spoken_spans: vec![span],
                 tag_span: None,
+                supplied: false,
             },
             keep: false,
             excluded: false,
@@ -270,9 +271,10 @@ fn independently_reported(text: &str, first: speech::Report, second: speech::Rep
     text[second.span[0]..second.span[1]]
         .split_whitespace()
         .any(|word| {
-            ["replied", "replies", "answered", "answers", "retorted"]
-                .iter()
-                .any(|verb| word.eq_ignore_ascii_case(verb))
+            among(
+                &["replied", "replies", "answered", "answers", "retorted"],
+                word,
+            )
         })
 }
 
@@ -483,8 +485,7 @@ fn silent_tag(tail: &str) -> bool {
     for (slot, word) in captured.iter_mut().zip(&mut words) {
         *slot = word;
     }
-    let one_of =
-        |word: &str, options: &[&str]| options.iter().any(|item| word.eq_ignore_ascii_case(item));
+    let one_of = |word: &str, options: &[&str]| lists(options, word);
     if captured.iter().any(|word| one_of(word, &["aloud", "loud"])) {
         return false;
     }
@@ -514,11 +515,10 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
     let prefix = &text[before..start];
     if content.starts_with(char::is_lowercase)
         && prefix.ends_with([' ', '\t'])
-        && prefix.split_whitespace().next_back().is_some_and(|word| {
-            ["had", "has", "have"]
-                .iter()
-                .any(|v| word.eq_ignore_ascii_case(v))
-        })
+        && prefix
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|word| among(&["had", "has", "have"], word))
     {
         return true;
     }
@@ -572,19 +572,20 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
         return false;
     };
     article.eq_ignore_ascii_case("the")
-        && [
-            "word",
-            "term",
-            "expression",
-            "phrase",
-            "title",
-            "caption",
-            "label",
-            "motto",
-            "password",
-        ]
-        .iter()
-        .any(|n| term.eq_ignore_ascii_case(n))
+        && among(
+            &[
+                "word",
+                "term",
+                "expression",
+                "phrase",
+                "title",
+                "caption",
+                "label",
+                "motto",
+                "password",
+            ],
+            term,
+        )
 }
 
 #[cfg(test)]

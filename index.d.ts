@@ -1,9 +1,11 @@
 import type {
   NapiChapterFactOccurrence,
+  NapiChapterInput,
   NapiCharacterProfile,
   NapiDocumentAnalysis,
   NapiOptions,
   NapiSeriesAggregate,
+  NapiSeriesDelta,
 } from './native.js'
 import type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 
@@ -27,6 +29,8 @@ export type {
   NapiAttributeEvidence,
   NapiCastMember,
   NapiChapterFactOccurrence,
+  NapiChapterInput,
+  NapiChapterPosition,
   NapiChapterSpan,
   NapiCharacterMention,
   NapiCharacterProfile,
@@ -36,17 +40,23 @@ export type {
   NapiDialogueResponse,
   NapiDocumentAnalysis,
   NapiEventCandidate,
+  NapiFactEvidence,
   NapiFactOccurrence,
   NapiFamilyLink,
   NapiKnowledgeFact,
   NapiLockEvidence,
+  NapiMentionEvidence,
   NapiOptions,
   NapiProposition,
   NapiPropositionArgument,
   NapiPropositionLink,
   NapiPropositionQualifier,
   NapiRejection,
+  NapiResolvedEvidence,
+  NapiResolvedMention,
+  NapiResolvedSpeaker,
   NapiSeriesAggregate,
+  NapiSeriesDelta,
   NapiSyntaxToken,
   NapiTransferEvidence,
   NapiTripleCandidate,
@@ -56,6 +66,8 @@ export declare class NarrativeSeries {
   #private
   constructor(opts?: NapiOptions | null)
   updateChapter(book: number, chapter: number, revision: number, text: string): boolean
+  /** Read chapters whose text or evidence changed, and report how the graph changed. */
+  refreshChapters(chapters: NapiChapterInput[], workers?: number | null): NapiSeriesDelta
   removeChapter(book: number, chapter: number): boolean
   chapter(book: number, chapter: number): NapiDocumentAnalysis | null
   aggregates(): NapiSeriesAggregate[]

@@ -2,6 +2,7 @@
 import type { CastMember } from "./CastMember";
 import type { Language } from "./Language";
 import type { Rejection } from "./Rejection";
+import type { Selection } from "./Selection";
 
 export type Options = { 
 /**
@@ -37,4 +38,8 @@ cast: Array<CastMember>,
  * Prevents direct and transitive identity merges between paired names, ignoring case and periods.
  * Explicit alias and cast assignments take precedence.
  */
-separate: Array<[string, string]>, };
+separate: Array<[string, string]>, 
+/**
+ * Which statements reach candidates, aggregates and conflicts.
+ */
+selection: Selection, };

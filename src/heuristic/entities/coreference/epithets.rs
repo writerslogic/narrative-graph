@@ -1,6 +1,10 @@
-use super::{description_mention, person_descriptions, words, Document, ReportedSpeaker};
+use super::{description_mention, words, Document, ReportedSpeaker};
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::{dialogue, entities::identities, pack::LanguagePack};
+use crate::heuristic::{
+    dialogue,
+    entities::identities,
+    pack::{among, lists, LanguagePack},
+};
 use crate::{CharacterProfile, Options};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +25,8 @@ impl Document<'_> {
 
         let mut forms = BTreeMap::<String, Form>::new();
         for (i, sentence) in self.sentences.iter().enumerate() {
-            for (start, end, _, _) in person_descriptions(sentence.text, pack, false) {
+            for description in sentence.described.iter().filter(|d| d.definite) {
+                let [start, end] = description.span;
                 if sentence.quotes.inside(start) {
                     continue;
                 }
@@ -55,10 +60,7 @@ impl Document<'_> {
                                 sentence.text[close..close + at]
                                     .chars()
                                     .all(char::is_whitespace)
-                                    && pack
-                                        .speech_verbs
-                                        .iter()
-                                        .any(|v| word.eq_ignore_ascii_case(v))
+                                    && lists(pack.speech_verbs, word)
                             });
                     form.distinctive |=
                         preposed || label.trim_start().starts_with(char::is_uppercase);
@@ -132,29 +134,22 @@ fn phrase_boundary(tail: &str, pack: &LanguagePack) -> bool {
     let tail = tail.trim_start();
     tail.is_empty()
         || !tail.starts_with(char::is_alphabetic)
-        || words(tail).next().is_some_and(|(_, w)| {
-            pack.speech_verbs
-                .iter()
-                .any(|v| crate::heuristic::pack::eq_ci(w, v))
-                || w.ends_with("ly")
-        })
+        || words(tail)
+            .next()
+            .is_some_and(|(_, w)| lists(pack.speech_verbs, w) || w.ends_with("ly"))
 }
 
 fn qualifier_end(text: &str, head: usize, pack: &LanguagePack) -> Option<usize> {
     let mut tail = words(&text[head..]);
     let (at, preposition) = tail.next()?;
     if !text[head..head + at].chars().all(char::is_whitespace)
-        || !["in", "of", "from", "with"]
-            .iter()
-            .any(|p| preposition.eq_ignore_ascii_case(p))
+        || !among(&["in", "of", "from", "with"], preposition)
     {
         return None;
     }
     let mut end = head + at + preposition.len();
     let mut term = tail.next()?;
-    let article = ["a", "an", "the"]
-        .iter()
-        .any(|article| term.1.eq_ignore_ascii_case(article));
+    let article = among(&["a", "an", "the"], term.1);
     if preposition.eq_ignore_ascii_case("with") && !article {
         return None;
     }

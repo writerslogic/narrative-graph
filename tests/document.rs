@@ -206,10 +206,10 @@ fn explicit_descriptions_and_family_links_resolve_original_surface_spans() {
     let document = analyze_document(text, &Options::default()).unwrap();
     let claims = &document.analysis.candidates;
     for (subject, relation, object, source) in [
-        ("élodie", "meets", "mr_hale", "Élodie met the old man"),
+        ("mr_hale", "meets", "élodie", "Élodie met the old man"),
         ("nora", "mentors", "dev", "Her sister mentored Dev"),
         ("élodie", "contacts", "nora", "Élodie phoned her sister"),
-        ("mr_hale", "spouse_of", "cass", "The old man married Cass"),
+        ("cass", "spouse_of", "mr_hale", "The old man married Cass"),
     ] {
         assert!(
             claims.iter().any(|c| c.subject == subject
@@ -234,7 +234,7 @@ fn a_nested_family_description_follows_only_supported_links() {
     assert!(
         claims
             .iter()
-            .any(|c| c.subject == "mrs_shaw" && c.relation == "meets" && c.object == "dev"),
+            .any(|c| c.subject == "dev" && c.relation == "meets" && c.object == "mrs_shaw"),
         "{claims:?}"
     );
     let ambiguous = "Nora is Mrs. Shaw's sister. Elena is Nora's sister. Mrs. Shaw waved. The sister of her sister met Dev.";
@@ -277,7 +277,7 @@ fn the_dialogue_vote_names_the_narrator_for_nondialogue_relations() {
     assert!(
         claims
             .iter()
-            .any(|c| c.subject == "wren" && c.relation == "meets" && c.object == "dev"),
+            .any(|c| c.subject == "dev" && c.relation == "meets" && c.object == "wren"),
         "{claims:?}"
     );
 }

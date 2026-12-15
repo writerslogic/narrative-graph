@@ -1,5 +1,5 @@
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::LanguagePack;
+use crate::heuristic::pack::{lists, LanguagePack};
 use crate::types::Gender;
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ pub enum PronounClass {
     Plural,
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Hash)]
 struct Entry {
     // A title or capitalization away from a sentence boundary establishes a name.
     established: bool,
@@ -76,7 +76,7 @@ impl Entry {
     }
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Hash)]
 pub struct Register {
     entries: BTreeMap<String, Entry>,
 }
@@ -135,11 +135,7 @@ impl Register {
         pack: &LanguagePack,
     ) {
         for (pronoun, start) in pronouns {
-            if !pack
-                .subject_pronouns
-                .iter()
-                .any(|p| pronoun.eq_ignore_ascii_case(p))
-            {
+            if !lists(pack.subject_pronouns, pronoun) {
                 continue;
             }
             let mut before = mentions.iter().filter(|m| m.end <= *start);
@@ -147,10 +143,7 @@ impl Register {
                 continue;
             };
             // A neuter object of the name's own verb supplies no evidence about that name.
-            if pack
-                .neuter_pronouns
-                .iter()
-                .any(|p| pronoun.eq_ignore_ascii_case(p))
+            if lists(pack.neuter_pronouns, pronoun)
                 && !opens_clause(sentence, *start, pack)
                 && !sentence[only.end..*start]
                     .split(|c: char| !c.is_alphabetic())
@@ -246,10 +239,20 @@ impl Register {
 
         entry.established && entry.allows(class)
     }
+
+    /// Whether a pronoun's gender contradicts everything known about a person.
+    pub fn excludes(&self, pronoun: &str, referent: &str, pack: &LanguagePack) -> bool {
+        let gender = self.entries.get(referent).and_then(Entry::gender);
+        match classify(pronoun, pack) {
+            Some(PronounClass::Masculine) => gender == Some(Gender::Feminine),
+            Some(PronounClass::Feminine) => gender == Some(Gender::Masculine),
+            _ => false,
+        }
+    }
 }
 
 pub(crate) fn classify(pronoun: &str, pack: &LanguagePack) -> Option<PronounClass> {
-    let has = |list: &[&str]| list.iter().any(|p| pronoun.eq_ignore_ascii_case(p));
+    let has = |list: &[&str]| lists(list, pronoun);
 
     if has(pack.masculine_pronouns) {
         Some(PronounClass::Masculine)
@@ -266,16 +269,13 @@ pub(crate) fn classify(pronoun: &str, pack: &LanguagePack) -> Option<PronounClas
 
 fn title_gender(surface: &str, pack: &LanguagePack) -> Option<bool> {
     for word in surface.split(' ') {
-        let word = word.to_lowercase();
-        if pack.masculine_titles.contains(&word.as_str()) {
+        if lists(pack.masculine_titles, word) {
             return Some(true);
         }
-        if pack.feminine_titles.contains(&word.as_str()) {
+        if lists(pack.feminine_titles, word) {
             return Some(false);
         }
-        if !pack.honorifics.contains(&word.as_str())
-            && !pack.honorific_qualifiers.contains(&word.as_str())
-        {
+        if !lists(pack.honorifics, word) && !lists(pack.honorific_qualifiers, word) {
             return None;
         }
     }
@@ -308,10 +308,5 @@ fn preceded_by(sentence: &str, start: usize, words: &[&str]) -> bool {
     sentence[..start]
         .split_whitespace()
         .next_back()
-        .is_some_and(|word| {
-            let word = word
-                .trim_matches(|c: char| !c.is_alphanumeric())
-                .to_lowercase();
-            words.contains(&word.as_str())
-        })
+        .is_some_and(|word| lists(words, word.trim_matches(|c: char| !c.is_alphanumeric())))
 }

@@ -21,6 +21,8 @@
 //! are dropped before anything is matched. Traditional and simplified forms
 //! are both listed wherever they differ.
 
+use super::claims::Claim;
+use super::pack::is_symmetric;
 use super::relations::cooccurrence::base;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use super::DocumentEvidence;
@@ -702,6 +704,7 @@ impl Quotation<'_> {
             span,
             spoken_spans: vec![span],
             tag_span: self.tag.map(|[a, b]| para.span(a, b)),
+            supplied: false,
         }
     }
 
@@ -868,6 +871,9 @@ fn candidate(
         state: RelationshipState::from_relation(found.relation),
         ends_state: false,
         role: None,
+        symmetric: is_symmetric(found.relation),
+        claim: Claim::default(),
+        source: None,
     }
 }
 

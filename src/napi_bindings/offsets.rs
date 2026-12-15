@@ -63,7 +63,13 @@ impl Utf16Offsets {
         }
         let offsets = timeline
             .iter()
-            .flat_map(|f| f.candidate.span)
+            .flat_map(|f| {
+                let evidence = f
+                    .evidence
+                    .iter()
+                    .flat_map(|e| [e.sentence, e.cue, e.subject.span, e.object.span]);
+                evidence.chain([f.candidate.span]).flatten()
+            })
             .chain(analysis.candidates.iter().flat_map(|c| c.span))
             .chain(analysis.aggregates.iter().flat_map(aggregate_spans))
             .chain(
@@ -150,6 +156,7 @@ mod tests {
             confidence: 1.0,
             spans: vec![span],
             rules: Vec::new(),
+            reported: false,
         };
         document.analysis.conflicts.push(Conflict {
             kind: ConflictKind::Denial,

@@ -156,6 +156,7 @@ pub(crate) fn apply(text: &str, document: &mut DocumentAnalysis) {
             span: t.spoken,
             spoken_spans: vec![t.spoken],
             tag_span: Some(t.tag),
+            supplied: false,
         });
         document.mentions.push(CharacterMention {
             id: t.id.clone(),
@@ -243,6 +244,7 @@ mod tests {
                 span: t.spoken,
                 spoken_spans: vec![t.spoken],
                 tag_span: Some(t.tag),
+                supplied: false,
             });
             document.mentions.push(CharacterMention {
                 id: t.id.clone(),
@@ -291,6 +293,7 @@ mod tests {
                     span: [a, b],
                     spoken_spans: vec![[a, b]],
                     tag_span: None,
+                    supplied: false,
                 });
                 document.mentions.push(CharacterMention {
                     id: id("Bo"),
@@ -345,6 +348,7 @@ mod timing {
                     span,
                     spoken_spans: vec![span],
                     tag_span: None,
+                    supplied: false,
                 });
                 document.mentions.push(CharacterMention {
                     id: "alpha".to_string(),

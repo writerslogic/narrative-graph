@@ -34,7 +34,9 @@ pub use heuristic::{
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;
-pub use series::{ChapterPosition, ChapterSpan, Series, SeriesAggregate};
+pub use series::{
+    ChapterInput, ChapterPosition, ChapterSpan, Series, SeriesAggregate, SeriesDelta,
+};
 #[cfg(feature = "model")]
 pub use speaker_model::{
     SpeakerAnalysis, SpeakerCharacter, SpeakerManifest, SpeakerModel, SpeakerPlan,
@@ -44,11 +46,12 @@ pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
     AggregateTriple, Analysis, AttributeEvidence, CastMember, CharacterMention, CharacterProfile,
     Conflict, ConflictKind, Dialogue, DialogueLine, DialogueResponse, DialogueResponseKind,
-    DocumentAnalysis, EventCandidate, EventKind, FactOccurrence, Factuality, FamilyLink, Gender,
-    KnowledgeFact, KnowledgeKind, Language, LockEvidence, LockState, MentionKind, Modality,
-    Options, Polarity, Proposition, PropositionArgument, PropositionKind, PropositionLink,
-    PropositionLinkKind, PropositionQualifier, PropositionQualifierKind, PropositionRule,
-    Rejection, RelationshipState, SemanticRole, TransferEvidence, TripleCandidate,
+    DocumentAnalysis, EventCandidate, EventKind, FactEvidence, FactOccurrence, Factuality,
+    FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language, LockEvidence, LockState,
+    MentionEvidence, MentionKind, Modality, Options, Polarity, Proposition, PropositionArgument,
+    PropositionKind, PropositionLink, PropositionLinkKind, PropositionQualifier,
+    PropositionQualifierKind, PropositionRule, Rejection, RelationshipState, ResolvedMention,
+    ResolvedSpeaker, Selection, SemanticRole, TransferEvidence, TripleCandidate,
 };
 
 #[cfg(feature = "node-api")]

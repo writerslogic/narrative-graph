@@ -121,6 +121,8 @@ Every candidate carries a confidence score from the extraction rule's pattern st
 
 `analyze_document` adds a calibrated estimate to observations from rule families represented in the reviewed public sample. Use `facts_at_least` to filter those observations, or `calibratedConfidence` in Node. The evaluation reports the evidence behind the estimates. [Evaluation](./docs/EVALUATION.md)
 
+Each fact in the `timeline` also says how the text puts it forward: `factuality`, `modality`, the `speaker` who claims it, and an `evidence` breakdown with the sentence, the cue words and each participant's words. "Nora dreamed that Elena married Marcus" stays in the timeline as embedded and stays out of the aggregates. Set `selection` to report only what the narration states outright, or everything.
+
 ### Story history and events
 
 `analyze_document` returns a `timeline` with each statement's span and polarity. Engagement, marriage, widowhood, divorce, friendship, enmity and alliance have state labels. The order follows the text, including when a story recounts earlier events. Explicit phrases such as "no longer Dev's friend" mark the end of a state. The specialized `events` view covers explicit duels, proposals, journeys and deaths. The English `propositions` view localizes open-class predicates and argument phrases with polarity, modality and factuality. `proposition_links` records supported causal, conditional, temporal, and complement links between predicate anchors. [Evidence contract and migration](./docs/INTEGRATION.md#propositions-and-links)
@@ -151,7 +153,7 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | Item | What it does |
 |------|-------------|
 | `extract_candidate_triples(text, &Options)` | Run the heuristic pipeline over a passage |
-| `Options { aliases, min_confidence, rejections, ontology, language }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, and the text's language (`Language::English` by default, `Language::Chinese`, or `Language::Spanish`) |
+| `Options { aliases, min_confidence, rejections, ontology, language, cast, separate, selection }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, known characters, names to keep apart, which statements to report, and the text's language (`Language::English` by default, `Language::Chinese`, or `Language::Spanish`) |
 | `TripleCandidate { subject, relation, object, confidence, span, rule }` | One candidate fact; `span` is a byte range into the input, `rule` names the pattern that produced it |
 | `extract_aggregates(text, &Options)` | Same pipeline, collapsed per fact instead of per sentence: one entry per triple, ordered by where the document first states it |
 | `AggregateTriple { subject, relation, object, polarity, confidence, spans, rules }` | One fact with every span that stated it; `confidence` is the best of them, and repetition does not raise it |
@@ -160,6 +162,8 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | `analyze(text, &Options)` | Candidates, aggregates and conflicts from one pass, as `Analysis { candidates, aggregates, conflicts }` |
 | `analyze_document(text, &Options)` | Propositions and links, relationships, linked mentions, character profiles, dialogue, events, and knowledge |
 | `Series::update_chapter(position, revision, text)` | Add or replace a chapter and keep its current evidence in `Series::aggregates()` |
+| `Series::refresh_all(chapters, workers)` | Read only the chapters whose text or context changed and return the facts added, changed and removed |
+| `Context` | Narrator, shared name evidence, identities resolved elsewhere, and a cancellation flag for the `_in` functions |
 
 </details>
 
@@ -206,12 +210,12 @@ The speaker model is a second, separate export. It reads the raw text itself and
 | `extractAggregatesNapi(text, opts?)` / `findConflictsNapi(text, opts?)` | Per-fact aggregates and conflicts, as in Rust |
 | `analyzeNapi(text, opts?)` | All three results from one pass |
 | `analyzeAsyncNapi(text, opts?)` | `analyzeNapi` on the libuv worker pool; returns a `Promise` and leaves the calling thread free |
-| `analyzeDocumentNapi(text, opts?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
-| `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)` |
+| `analyzeDocumentNapi(text, opts?, evidence?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
+| `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)`, or `refreshChapters(chapters, workers?)` to read what changed and get the difference |
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.
 
-`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, and `language` (`'english'`, `'chinese'` or `'spanish'`). The package exports TypeScript definitions through `index.d.ts`.
+`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, `cast`, `separate`, `selection` (`'high_precision'`, `'standard'` or `'discovery'`), and `language` (`'english'`, `'chinese'` or `'spanish'`). The package exports TypeScript definitions through `index.d.ts`.
 
 </details>
 

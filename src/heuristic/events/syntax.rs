@@ -1,4 +1,5 @@
 use super::{cue, Span};
+use crate::heuristic::pack::among;
 use crate::{Modality, PropositionKind};
 use Modality::{Actual, Conditional, Future, Necessary, Possible};
 use PropositionKind::{
@@ -23,11 +24,9 @@ impl Token<'_> {
         self.entity.is_none() && self.word.eq_ignore_ascii_case(word)
     }
 
-    pub(super) fn in_set(self, words: &[&str]) -> bool {
-        self.entity.is_none()
-            && words
-                .iter()
-                .any(|word| self.word.eq_ignore_ascii_case(word))
+    #[inline(always)]
+    pub(super) fn in_set<const N: usize>(self, words: &[&str; N]) -> bool {
+        self.entity.is_none() && among(words, self.word)
     }
 
     pub(super) fn lexical(self) -> bool {
@@ -146,17 +145,18 @@ pub(super) fn polarity_marker(token: Token<'_>) -> bool {
 }
 
 pub(super) fn epistemic(word: &str) -> bool {
-    [
-        "maybe",
-        "perhaps",
-        "possibly",
-        "probably",
-        "apparently",
-        "allegedly",
-        "supposedly",
-    ]
-    .iter()
-    .any(|marker| word.eq_ignore_ascii_case(marker))
+    among(
+        &[
+            "maybe",
+            "perhaps",
+            "possibly",
+            "probably",
+            "apparently",
+            "allegedly",
+            "supposedly",
+        ],
+        word,
+    )
 }
 
 pub(super) fn determiner(token: Token<'_>) -> bool {
@@ -232,11 +232,13 @@ pub(super) fn time_length(tokens: &[Token<'_>]) -> usize {
         entity: None,
         ..first
     };
-    let counted = first.word.bytes().all(|b| b.is_ascii_digit())
-        || number.in_set(&[
-            "a", "an", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-            "ten", "several", "few",
-        ]);
+    let counted = || {
+        first.word.bytes().all(|b| b.is_ascii_digit())
+            || number.in_set(&[
+                "a", "an", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+                "ten", "several", "few",
+            ])
+    };
     match tokens {
         [direction, that, unit, ..]
             if direction.in_set(&["later", "earlier"]) && that.is("that") && time_unit(*unit) =>
@@ -251,7 +253,7 @@ pub(super) fn time_length(tokens: &[Token<'_>]) -> usize {
             3
         }
         [_, unit, direction, ..]
-            if counted
+            if counted()
                 && time_unit(*unit)
                 && direction.in_set(&["later", "earlier", "ago", "before", "afterwards"]) =>
         {
@@ -263,7 +265,7 @@ pub(super) fn time_length(tokens: &[Token<'_>]) -> usize {
         {
             2
         }
-        [_, unit] if counted && time_unit(*unit) => 2,
+        [_, unit] if counted() && time_unit(*unit) => 2,
         _ if temporal(first) => 1,
         _ => 0,
     }
@@ -274,33 +276,35 @@ pub(super) fn time_expression(tokens: &[Token<'_>]) -> bool {
 }
 
 pub(super) fn object_pronoun(token: Token<'_>) -> bool {
-    [
-        "me",
-        "us",
-        "him",
-        "her",
-        "them",
-        "you",
-        "it",
-        "myself",
-        "yourself",
-        "himself",
-        "herself",
-        "itself",
-        "ourselves",
-        "themselves",
-    ]
-    .iter()
-    .any(|form| token.word.eq_ignore_ascii_case(form))
+    among(
+        &[
+            "me",
+            "us",
+            "him",
+            "her",
+            "them",
+            "you",
+            "it",
+            "myself",
+            "yourself",
+            "himself",
+            "herself",
+            "itself",
+            "ourselves",
+            "themselves",
+        ],
+        token.word,
+    )
 }
 
 fn subject_pronoun(token: Token<'_>) -> bool {
-    [
-        "i", "we", "you", "he", "she", "it", "they", "someone", "everyone", "nobody", "nothing",
-        "who",
-    ]
-    .iter()
-    .any(|form| token.word.eq_ignore_ascii_case(form))
+    among(
+        &[
+            "i", "we", "you", "he", "she", "it", "they", "someone", "everyone", "nobody",
+            "nothing", "who",
+        ],
+        token.word,
+    )
 }
 
 pub(super) fn open_word(token: Token<'_>) -> bool {

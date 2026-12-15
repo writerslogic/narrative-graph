@@ -3,6 +3,7 @@ import type { Polarity } from "./Polarity";
 
 /**
  * Retains all supporting spans for a triple and polarity. Assertions and denials form separate aggregates.
+ * Symmetric relations such as `friend_of` list the two IDs alphabetically.
  */
 export type AggregateTriple = { subject: string, relation: string, object: string, polarity: Polarity, 
 /**
@@ -16,4 +17,8 @@ spans: Array<[number, number]>,
 /**
  * Distinct supporting rules in order of first occurrence.
  */
-rules: Array<string>, };
+rules: Array<string>, 
+/**
+ * Every supporting span is a character's statement. The narration never states the fact.
+ */
+reported: boolean, };

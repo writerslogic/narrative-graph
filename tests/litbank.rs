@@ -1,3 +1,6 @@
+mod chunks;
+
+use chunks::chunks;
 use narrative_graph::{
     analyze_document, rule_calibration, CalibrationGroup, MentionKind, Options, Polarity,
     RuleCalibration,
@@ -222,11 +225,24 @@ fn relation_calibration_matches_adjudications() {
             "D" => Polarity::Denied,
             _ => panic!("unexpected polarity"),
         };
-        let document = books.entry(*book).or_insert_with(|| {
+        let parts = books.entry(*book).or_insert_with(|| {
             let text = std::fs::read_to_string(original.join(format!("{book}.txt")))
                 .expect("LitBank novel");
-            analyze_document(&text, &Options::default()).expect("extract complete LitBank novel")
+            chunks(&text)
+                .into_iter()
+                .map(|(offset, part)| {
+                    let document = analyze_document(part, &Options::default())
+                        .expect("extract complete LitBank novel");
+                    (offset, document)
+                })
+                .collect::<Vec<_>>()
         });
+        let (offset, document) = parts
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset <= span[0])
+            .expect("the first part starts at 0");
+        let span = span.map(|at| at - offset);
         let Some(fact) = document.timeline.iter().find(|fact| {
             let c = &fact.candidate;
             c.span == span

@@ -1,6 +1,6 @@
 use super::{Nominal, ACTOR_VERBS};
 use crate::heuristic::entities::coreference::{
-    description_head, description_mention, person_descriptions, role_gender, words, Document,
+    description_head, description_mention, role_gender, words, Document,
 };
 use crate::heuristic::{dialogue, entities::EntityCandidate, pack::LanguagePack};
 use crate::CharacterProfile;
@@ -41,13 +41,14 @@ pub(super) fn link(
                 }
             }
         }
-        for (start, end, key, head) in person_descriptions(s.text, pack, true) {
-            if document.descriptions.contains_key(&key)
+        for description in &s.described {
+            let ([start, end], key, head) = (description.span, &description.key, description.noun);
+            if document.descriptions.contains_key(key)
                 || s.quotes.inside(start)
                 || inside_single([s.start + start, s.start + end])
                 || row
                     .iter()
-                    .any(|m| m.start < end && m.end > start && m.normalized != key)
+                    .any(|m| m.start < end && m.end > start && m.normalized != *key)
             {
                 continue;
             }
@@ -61,8 +62,8 @@ pub(super) fn link(
             }
             let unlinked = !row
                 .iter()
-                .any(|m| m.start == start && m.end == end && m.normalized == key);
-            let entry = repeated.entry((key, head)).or_default();
+                .any(|m| m.start == start && m.end == end && m.normalized == *key);
+            let entry = repeated.entry((key.clone(), head)).or_default();
             entry.unlinked |= unlinked;
             let indefinite = !surface
                 .split_whitespace()
