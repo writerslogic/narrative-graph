@@ -1,5 +1,6 @@
 use super::syntax::{time_length, Token};
 use super::Span;
+use crate::heuristic::pack::lists;
 use crate::{Proposition, PropositionLink, PropositionLinkKind, SemanticRole};
 
 use PropositionLinkKind::{Before, Cause, Overlap};
@@ -34,10 +35,10 @@ pub(super) fn continuation(tokens: &[Token<'_>]) -> Option<Continuation> {
         first.entity = None;
     }
     let starts_with = |a, b| first.is(a) && tokens.get(1).is_some_and(|t| t.is(b));
-    let (kind, words, reverse, across_passage) = if ["therefore", "consequently"]
-        .iter()
-        .any(|word| first.word.eq_ignore_ascii_case(word))
-        || first.is("so") && comma_after(1)
+    let (kind, words, reverse, across_passage) = if lists(
+        &["therefore", "consequently"],
+        first.word,
+    ) || first.is("so") && comma_after(1)
     {
         (Cause, 1, false, true)
     } else if matches!(tokens, [a, b, c, ..] if a.is("as") && b.is("a") && c.in_set(&["result", "consequence"])

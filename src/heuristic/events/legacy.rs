@@ -1,10 +1,11 @@
 use super::super::coreference::genitive_head;
 use super::super::entities::EntityCandidate;
 use super::super::kinds::{classify, Kind};
-use super::super::pack::{LanguagePack, Slot};
+use super::super::pack::{lists, LanguagePack, Slot};
 use super::super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use super::super::segment::skip_space;
 use crate::types::{EventCandidate, EventKind};
 
 const PREDICATES: &[(EventKind, &[&str])] = &[
@@ -117,10 +118,6 @@ pub(in crate::heuristic) fn extract(
     events
 }
 
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
-}
-
 fn predicate(text: &str, at: usize) -> Option<(EventKind, usize)> {
     let start = skip_space(text, at);
     if start == at {
@@ -145,10 +142,7 @@ fn place_after(text: &str, at: usize) -> Option<usize> {
     let start = skip_space(text, at);
     let rest = &text[start..];
     let i = rest.find(char::is_whitespace)?;
-    ["in", "at", "near", "outside"]
-        .iter()
-        .any(|p| rest[..i].eq_ignore_ascii_case(p))
-        .then(|| after_article(text, start + i))
+    lists(&["in", "at", "near", "outside"], &rest[..i]).then(|| after_article(text, start + i))
 }
 
 fn after_article(text: &str, at: usize) -> usize {
@@ -171,20 +165,21 @@ fn valid_tail(tail: &str) -> bool {
         .next()
         .unwrap_or("");
     word.is_empty()
-        || [
-            "in",
-            "at",
-            "near",
-            "of",
-            "from",
-            "and",
-            "then",
-            "later",
-            "there",
-            "yesterday",
-            "on",
-            "during",
-        ]
-        .iter()
-        .any(|w| word.eq_ignore_ascii_case(w))
+        || lists(
+            &[
+                "in",
+                "at",
+                "near",
+                "of",
+                "from",
+                "and",
+                "then",
+                "later",
+                "there",
+                "yesterday",
+                "on",
+                "during",
+            ],
+            word,
+        )
 }

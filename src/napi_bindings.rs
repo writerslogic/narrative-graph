@@ -5,16 +5,21 @@ use napi::{Env, Task};
 use napi_derive::napi;
 
 use crate::heuristic::{
-    analyze, analyze_document, extract_aggregates, extract_candidate_triples, find_conflicts,
+    analyze, analyze_document_in, extract_aggregates, extract_candidate_triples, find_conflicts,
+    Context,
 };
 use crate::types::{
     AggregateTriple, Analysis, CastMember, CharacterProfile, Conflict, ConflictKind,
-    DialogueResponseKind, DocumentAnalysis, EventKind, FactOccurrence, Factuality, Gender,
-    KnowledgeKind, Language, LockState, MentionKind, Modality, Options, Polarity, Proposition,
-    PropositionArgument, PropositionKind, PropositionLinkKind, PropositionQualifierKind,
-    PropositionRule, Rejection, RelationshipState, SemanticRole, TripleCandidate,
+    DialogueResponseKind, DocumentAnalysis, EventKind, FactEvidence, FactOccurrence, Factuality,
+    Gender, KnowledgeKind, Language, LockState, MentionEvidence, MentionKind, Modality, Options,
+    Polarity, Proposition, PropositionArgument, PropositionKind, PropositionLinkKind,
+    PropositionQualifierKind, PropositionRule, Rejection, RelationshipState, ResolvedMention,
+    ResolvedSpeaker, Selection, SemanticRole, TripleCandidate,
 };
-use crate::{analyze_document_with_syntax, ChapterPosition, Series, SyntaxInference, SyntaxToken};
+use crate::{
+    analyze_document_with_syntax, ChapterInput, ChapterPosition, Series, SeriesAggregate,
+    SyntaxInference, SyntaxToken,
+};
 use std::collections::BTreeMap;
 
 #[napi]
@@ -68,15 +73,119 @@ pub fn analyze_napi(text: String, opts: Option<NapiOptions>) -> napi::Result<Nap
     to_napi_analysis(analysis, &text)
 }
 
+/// `evidence` fills what the text leaves unresolved and never replaces what it states.
 #[napi]
 pub fn analyze_document_napi(
     text: String,
     opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
 ) -> napi::Result<NapiDocumentAnalysis> {
     let options = to_options(opts)?;
     let offsets = Utf16Offsets::new(&text)?;
-    let document = analyze_document(&text, &options).map_err(failure)?;
+    let context = to_context(&text, evidence)?;
+    let document = analyze_document_in(&text, &options, &context).map_err(failure)?;
     Ok(to_napi_document(document, &offsets))
+}
+
+/// What the caller knows about one text, such as a coreference model's output.
+#[napi(object)]
+pub struct NapiResolvedEvidence {
+    /// The canonical ID of a first-person narrator.
+    pub narrator: Option<String>,
+    pub mentions: Option<Vec<NapiResolvedMention>>,
+    pub speakers: Option<Vec<NapiResolvedSpeaker>>,
+}
+
+#[napi(object)]
+pub struct NapiResolvedMention {
+    /// `[start, end)` in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<f64>,
+    /// A canonical ID, or any name the text or options give to exactly one character.
+    pub name: String,
+    /// From 0 to 1.
+    pub confidence: f64,
+}
+
+#[napi(object)]
+pub struct NapiResolvedSpeaker {
+    /// The quoted words, as `[start, end)` in UTF-16 code units.
+    #[napi(ts_type = "[number, number]")]
+    pub quote: Vec<f64>,
+    /// A canonical ID, or any name the text or options give to exactly one character.
+    pub speaker: String,
+    /// From 0 to 1.
+    pub confidence: f64,
+}
+
+fn to_context(text: &str, evidence: Option<NapiResolvedEvidence>) -> napi::Result<Context> {
+    let Some(NapiResolvedEvidence {
+        narrator,
+        mentions,
+        speakers,
+    }) = evidence
+    else {
+        return Ok(Context::default());
+    };
+    let mut context = Context::default();
+    if let Some(narrator) = narrator {
+        context = context.with_narrator(&narrator);
+    }
+    let (mentions, speakers) = (mentions.unwrap_or_default(), speakers.unwrap_or_default());
+    if mentions.is_empty() && speakers.is_empty() {
+        return Ok(context);
+    }
+    // The byte offset of each UTF-16 unit that starts a character.
+    let mut bytes = Vec::with_capacity(text.len() + 1);
+    for (byte, c) in text.char_indices() {
+        bytes.push(Some(byte));
+        if c.len_utf16() == 2 {
+            bytes.push(None);
+        }
+    }
+    bytes.push(Some(text.len()));
+    let span = |units: &[f64]| {
+        let byte = |unit: f64| {
+            (unit >= 0.0 && unit.fract() == 0.0)
+                .then(|| bytes.get(unit as usize).copied().flatten())
+                .flatten()
+        };
+        match units {
+            &[start, end] => byte(start).zip(byte(end)).map(|(start, end)| [start, end]),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            napi::Error::new(
+                napi::Status::InvalidArg,
+                format!("Invalid evidence span {units:?}"),
+            )
+        })
+    };
+    Ok(context
+        .with_resolved_mentions(
+            mentions
+                .into_iter()
+                .map(|m| {
+                    Ok(ResolvedMention {
+                        span: span(&m.span)?,
+                        name: m.name,
+                        confidence: confidence_from_js(m.confidence, "Evidence confidence")?,
+                    })
+                })
+                .collect::<napi::Result<_>>()?,
+        )
+        .with_resolved_speakers(
+            speakers
+                .into_iter()
+                .map(|s| {
+                    Ok(ResolvedSpeaker {
+                        quote: span(&s.quote)?,
+                        speaker: s.speaker,
+                        confidence: confidence_from_js(s.confidence, "Evidence confidence")?,
+                    })
+                })
+                .collect::<napi::Result<_>>()?,
+        ))
 }
 
 /// A source token with a UTF-16 range and an index into the same token array.
@@ -250,7 +359,13 @@ impl Utf16Offsets {
         } = document;
         let offsets = timeline
             .iter()
-            .flat_map(|f| f.candidate.span)
+            .flat_map(|f| {
+                let evidence = f
+                    .evidence
+                    .iter()
+                    .flat_map(|e| [e.sentence, e.cue, e.subject.span, e.object.span]);
+                evidence.chain([f.candidate.span]).flatten()
+            })
             .chain(
                 events
                     .iter()
@@ -310,11 +425,11 @@ impl Utf16Offsets {
 }
 
 /// Check the original float before rounding to f32 can bring an invalid value into range.
-fn threshold_from_js(value: f64) -> napi::Result<f32> {
+fn confidence_from_js(value: f64, name: &str) -> napi::Result<f32> {
     if !(0.0..=1.0).contains(&value) {
         return Err(napi::Error::new(
             napi::Status::InvalidArg,
-            format!("Confidence threshold must be between 0.0 and 1.0, got {value}"),
+            format!("{name} must be between 0.0 and 1.0, got {value}"),
         ));
     }
     Ok(value as f32)
@@ -328,7 +443,7 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
         aliases: napi_opts.aliases.unwrap_or_default().into_iter().collect(),
         min_confidence: napi_opts
             .min_confidence
-            .map(threshold_from_js)
+            .map(|value| confidence_from_js(value, "Confidence threshold"))
             .transpose()?,
         rejections: napi_opts
             .rejections
@@ -370,6 +485,19 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
                 return Err(napi::Error::new(
                     napi::Status::InvalidArg,
                     format!("Unknown language {other:?}; expected \"english\" or \"chinese\""),
+                ))
+            }
+        },
+        selection: match napi_opts.selection.as_deref() {
+            None | Some("standard") => Selection::Standard,
+            Some("high_precision") => Selection::HighPrecision,
+            Some("discovery") => Selection::Discovery,
+            Some(other) => {
+                return Err(napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!(
+                        "Unknown selection {other:?}; expected \"high_precision\", \"standard\" or \"discovery\""
+                    ),
                 ))
             }
         },
@@ -429,6 +557,7 @@ fn to_napi_aggregate(a: AggregateTriple, offsets: &Utf16Offsets) -> NapiAggregat
         polarity: polarity(a.polarity),
         confidence: a.confidence as f64,
         rules: a.rules,
+        reported: a.reported,
     }
 }
 
@@ -461,6 +590,8 @@ pub struct NapiAggregateTriple {
     /// `[start, end)` in UTF-16 code units.
     pub spans: Vec<Vec<u32>>,
     pub rules: Vec<String>,
+    /// Only characters state the fact, never the narration.
+    pub reported: bool,
 }
 
 #[napi(object)]
@@ -494,6 +625,9 @@ pub struct NapiOptions {
     pub cast: Option<Vec<NapiCastMember>>,
     /// Pairs of names, by id or alias, that are different people.
     pub separate: Option<Vec<Vec<String>>>,
+    /// Which statements reach candidates, aggregates and conflicts. Defaults to `"standard"`.
+    #[napi(ts_type = "import('./bindings/Selection.js').Selection")]
+    pub selection: Option<String>,
 }
 
 #[napi(object)]
@@ -652,6 +786,8 @@ pub struct NapiDialogueLine {
     pub spoken_spans: Vec<Vec<u32>>,
     /// The speech tag naming the speaker, in UTF-16 code units.
     pub tag_span: Option<Vec<u32>>,
+    /// The speaker came from the caller's evidence, not from the text.
+    pub supplied: bool,
 }
 
 #[napi(object)]
@@ -695,6 +831,35 @@ pub struct NapiFactOccurrence {
     pub state: Option<String>,
     pub ends_state: bool,
     pub calibrated_confidence: Option<f64>,
+    #[napi(ts_type = "import('./bindings/Factuality.js').Factuality")]
+    pub factuality: String,
+    #[napi(ts_type = "import('./bindings/Modality.js').Modality")]
+    pub modality: String,
+    /// The character who makes the claim, when it is not the narration's.
+    pub speaker: Option<String>,
+    pub evidence: Option<NapiFactEvidence>,
+}
+
+/// The source text behind one relation, in UTF-16 code units.
+#[napi(object)]
+pub struct NapiFactEvidence {
+    #[napi(ts_type = "[number, number]")]
+    pub sentence: Vec<u32>,
+    /// The words that state the relation.
+    #[napi(ts_type = "[number, number]")]
+    pub cue: Vec<u32>,
+    pub subject: NapiMentionEvidence,
+    pub object: NapiMentionEvidence,
+}
+
+#[napi(object)]
+pub struct NapiMentionEvidence {
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<u32>,
+    #[napi(ts_type = "import('./bindings/MentionKind.js').MentionKind")]
+    pub kind: String,
+    /// The caller's confidence when its evidence identified this mention.
+    pub supplied: Option<f64>,
 }
 
 #[napi(object)]
@@ -753,12 +918,7 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
             .into_iter()
             .map(|m| NapiCharacterMention {
                 id: m.id,
-                kind: match m.kind {
-                    MentionKind::Name => "name",
-                    MentionKind::Pronoun => "pronoun",
-                    MentionKind::Description => "description",
-                }
-                .to_string(),
+                kind: mention_kind(m.kind),
                 span: offsets.span(m.span),
             })
             .collect(),
@@ -831,6 +991,7 @@ fn to_napi_document(document: DocumentAnalysis, offsets: &Utf16Offsets) -> NapiD
                     speaker: line.speaker,
                     listener: line.listener,
                     tag_span: line.tag_span.map(|span| offsets.span(span)),
+                    supplied: line.supplied,
                 })
                 .collect(),
         },
@@ -983,27 +1144,58 @@ fn to_napi_proposition(proposition: Proposition, offsets: &Utf16Offsets) -> Napi
             })
             .collect(),
         polarity: polarity(predicate_polarity),
-        factuality: match factuality {
-            Factuality::Asserted => "asserted",
-            Factuality::Reported => "reported",
-            Factuality::Embedded => "embedded",
-            Factuality::Hypothetical => "hypothetical",
-            Factuality::Question => "question",
-            Factuality::Directive => "directive",
-        }
-        .into(),
-        modality: match modality {
-            Modality::Actual => "actual",
-            Modality::Possible => "possible",
-            Modality::Necessary => "necessary",
-            Modality::Future => "future",
-            Modality::Conditional => "conditional",
-            Modality::Intended => "intended",
-        }
-        .into(),
+        factuality: factuality_name(factuality),
+        modality: modality_name(modality),
         speaker,
         listener,
         utterance: utterance.map(|span| offsets.span(span)),
+    }
+}
+
+fn factuality_name(factuality: Factuality) -> String {
+    match factuality {
+        Factuality::Asserted => "asserted",
+        Factuality::Reported => "reported",
+        Factuality::Embedded => "embedded",
+        Factuality::Hypothetical => "hypothetical",
+        Factuality::Question => "question",
+        Factuality::Directive => "directive",
+    }
+    .to_string()
+}
+
+fn modality_name(modality: Modality) -> String {
+    match modality {
+        Modality::Actual => "actual",
+        Modality::Possible => "possible",
+        Modality::Necessary => "necessary",
+        Modality::Future => "future",
+        Modality::Conditional => "conditional",
+        Modality::Intended => "intended",
+    }
+    .to_string()
+}
+
+fn mention_kind(kind: MentionKind) -> String {
+    match kind {
+        MentionKind::Name => "name",
+        MentionKind::Pronoun => "pronoun",
+        MentionKind::Description => "description",
+    }
+    .to_string()
+}
+
+fn to_napi_evidence(evidence: FactEvidence, offsets: &Utf16Offsets) -> NapiFactEvidence {
+    let mention = |m: MentionEvidence| NapiMentionEvidence {
+        span: offsets.span(m.span),
+        kind: mention_kind(m.kind),
+        supplied: m.supplied.map(f64::from),
+    };
+    NapiFactEvidence {
+        sentence: offsets.span(evidence.sentence),
+        cue: offsets.span(evidence.cue),
+        subject: mention(evidence.subject),
+        object: mention(evidence.object),
     }
 }
 
@@ -1025,6 +1217,10 @@ fn to_napi_fact(f: FactOccurrence, offsets: &Utf16Offsets) -> NapiFactOccurrence
         }),
         ends_state: f.ends_state,
         calibrated_confidence: f.calibrated_confidence.map(f64::from),
+        factuality: factuality_name(f.factuality),
+        modality: modality_name(f.modality),
+        speaker: f.speaker,
+        evidence: f.evidence.map(|e| to_napi_evidence(e, offsets)),
     }
 }
 
@@ -1102,24 +1298,125 @@ pub fn series_aggregates(
         .series
         .aggregates()
         .into_iter()
-        .map(|a| NapiSeriesAggregate {
-            subject: a.subject,
-            relation: a.relation,
-            object: a.object,
-            polarity: polarity(a.polarity),
-            confidence: f64::from(a.confidence),
-            rules: a.rules,
-            spans: a
-                .spans
-                .into_iter()
-                .map(|s| NapiChapterSpan {
-                    book: s.position.book,
-                    chapter: s.position.chapter,
-                    span: binding.offsets[&s.position].span(s.span),
-                })
-                .collect(),
-        })
+        .map(|a| to_napi_series_aggregate(a, &binding.offsets))
         .collect()
+}
+
+fn to_napi_series_aggregate(
+    aggregate: SeriesAggregate,
+    offsets: &BTreeMap<ChapterPosition, Utf16Offsets>,
+) -> NapiSeriesAggregate {
+    NapiSeriesAggregate {
+        subject: aggregate.subject,
+        relation: aggregate.relation,
+        object: aggregate.object,
+        polarity: polarity(aggregate.polarity),
+        confidence: f64::from(aggregate.confidence),
+        rules: aggregate.rules,
+        reported: aggregate.reported,
+        spans: aggregate
+            .spans
+            .into_iter()
+            .map(|s| NapiChapterSpan {
+                book: s.position.book,
+                chapter: s.position.chapter,
+                span: offsets[&s.position].span(s.span),
+            })
+            .collect(),
+    }
+}
+
+/// Reads each chapter whose text or evidence changed, on at most `workers` threads, and returns
+/// how the graph changed. An error leaves the series unchanged.
+#[napi]
+pub fn refresh_series_chapters(
+    #[napi(ts_arg_type = "unknown")] binding: &mut External<SeriesBinding>,
+    chapters: Vec<NapiChapterInput>,
+    workers: Option<f64>,
+) -> napi::Result<NapiSeriesDelta> {
+    let workers = bounded_integer(workers.unwrap_or(1.0), MAX_WORKERS, "workers")? as usize;
+    let mut inputs = Vec::with_capacity(chapters.len());
+    let mut tables = BTreeMap::new();
+    for chapter in chapters {
+        let position = chapter_position(chapter.book, chapter.chapter)?;
+        let context = to_context(&chapter.text, chapter.evidence)?;
+        tables.insert(position, Utf16Offsets::new(&chapter.text)?);
+        inputs.push((position, chapter.text, context));
+    }
+    let inputs: Vec<_> = inputs
+        .iter()
+        .map(|(position, text, context)| ChapterInput {
+            position: *position,
+            text,
+            context,
+        })
+        .collect();
+    let binding = &mut **binding;
+    let delta = binding
+        .series
+        .refresh_all(&inputs, workers)
+        .map_err(failure)?;
+    // A removed fact was stated only by the replaced texts, so their offsets still apply to it.
+    let removed = delta
+        .removed
+        .into_iter()
+        .map(|a| to_napi_series_aggregate(a, &binding.offsets))
+        .collect();
+    for &position in &delta.read {
+        if let (Some(table), Some(document)) =
+            (tables.remove(&position), binding.series.chapter(position))
+        {
+            binding
+                .offsets
+                .insert(position, table.for_document(document));
+        }
+    }
+    let converted = |facts: Vec<SeriesAggregate>| {
+        facts
+            .into_iter()
+            .map(|a| to_napi_series_aggregate(a, &binding.offsets))
+            .collect()
+    };
+    Ok(NapiSeriesDelta {
+        read: delta
+            .read
+            .iter()
+            .map(|p| NapiChapterPosition {
+                book: p.book,
+                chapter: p.chapter,
+            })
+            .collect(),
+        added: converted(delta.added),
+        changed: converted(delta.changed),
+        removed,
+    })
+}
+
+const MAX_WORKERS: u64 = 256;
+
+#[napi(object)]
+pub struct NapiChapterInput {
+    pub book: f64,
+    pub chapter: f64,
+    pub text: String,
+    pub evidence: Option<NapiResolvedEvidence>,
+}
+
+#[napi(object)]
+pub struct NapiChapterPosition {
+    pub book: u32,
+    pub chapter: u32,
+}
+
+#[napi(object)]
+pub struct NapiSeriesDelta {
+    /// Chapters that were read. Chapters with unchanged input are skipped.
+    pub read: Vec<NapiChapterPosition>,
+    pub added: Vec<NapiSeriesAggregate>,
+    /// Facts whose evidence, confidence or source positions differ, as they now stand.
+    pub changed: Vec<NapiSeriesAggregate>,
+    /// Facts that no chapter supports any longer, as they last stood.
+    pub removed: Vec<NapiSeriesAggregate>,
 }
 
 #[napi]
@@ -1178,6 +1475,8 @@ pub struct NapiSeriesAggregate {
     pub confidence: f64,
     pub spans: Vec<NapiChapterSpan>,
     pub rules: Vec<String>,
+    /// No chapter's narration states the fact.
+    pub reported: bool,
 }
 
 #[napi(object)]

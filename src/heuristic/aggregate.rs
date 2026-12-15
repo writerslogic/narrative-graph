@@ -1,5 +1,7 @@
 use super::Emitted;
-use crate::types::{AggregateTriple, Conflict, ConflictKind, Polarity, TripleCandidate};
+use crate::types::{
+    AggregateTriple, Conflict, ConflictKind, Factuality, Polarity, TripleCandidate,
+};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,6 +18,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
         spans: Vec<[usize; 2]>,
         rules: Vec<String>,
         constraints: Constraints,
+        reported: bool,
     }
 
     let mut merged: BTreeMap<(String, String, String, Polarity), Evidence> = BTreeMap::new();
@@ -25,6 +28,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
         polarity,
         single_filler,
         ends_state,
+        claim,
         ..
     } in candidates
     {
@@ -36,6 +40,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
             span,
             rule,
         } = candidate;
+        let reported = claim.factuality != Factuality::Asserted;
         match merged.entry((subject, relation, object, polarity)) {
             Entry::Occupied(mut entry) => {
                 let entry = entry.get_mut();
@@ -43,6 +48,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
                 entry.spans.push(span);
                 entry.constraints.single_filler &= single_filler;
                 entry.constraints.ends_state &= ends_state;
+                entry.reported &= reported;
                 if !entry.rules.contains(&rule) {
                     entry.rules.push(rule);
                 }
@@ -56,6 +62,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
                         single_filler,
                         ends_state,
                     },
+                    reported,
                 });
             }
         }
@@ -73,6 +80,7 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
                     confidence: evidence.confidence,
                     spans: evidence.spans,
                     rules: evidence.rules,
+                    reported: evidence.reported,
                 },
                 evidence.constraints,
             )

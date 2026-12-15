@@ -1,19 +1,18 @@
+use super::claims::Claim;
 use super::cooccurrence::base;
 use super::entities::EntityCandidate;
 use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
+use super::pack::{lists, LanguagePack, Slot};
 use super::quotes::is_quote_mark;
 use super::relations::{
-    conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase,
-    RelationCandidate, Scope, Stance,
+    conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase, trimmed,
+    RelationCandidate, Scope, Source, Stance,
 };
 use crate::types::{KnowledgeFact, KnowledgeKind};
 use std::collections::BTreeMap;
 
 pub(super) fn tell_verb(word: &str) -> bool {
-    ["tell", "tells", "told"]
-        .iter()
-        .any(|verb| word.eq_ignore_ascii_case(verb))
+    lists(&["tell", "tells", "told"], word)
 }
 
 pub(super) fn extract(
@@ -74,13 +73,7 @@ pub(super) fn extract(
             None
         };
         let rest = match phrase.split_once(char::is_whitespace) {
-            Some((marker, rest))
-                if ["about", "that"]
-                    .iter()
-                    .any(|w| marker.eq_ignore_ascii_case(w)) =>
-            {
-                rest
-            }
+            Some((marker, rest)) if lists(&["about", "that"], marker) => rest,
             _ if kind == KnowledgeKind::Known
                 && others.iter().any(|m| {
                     m.start == text.len() - phrase.len() && opens_complement(&text[m.end..])
@@ -129,6 +122,13 @@ pub(super) fn extract(
                     role: None,
                     state: None,
                     ends_state: false,
+                    symmetric: false,
+                    claim: Claim::default(),
+                    source: Some(Source {
+                        subject: [actor.start, actor.end],
+                        object: [object.start, object.end],
+                        cue: trimmed(text, [actor.end, start.min(object.start)]),
+                    }),
                 });
             }
         };
@@ -175,7 +175,7 @@ pub(super) fn opens_complement(after_topic: &str) -> bool {
 }
 
 fn knowledge_verb(word: &str) -> Option<KnowledgeKind> {
-    let matches = |forms: &[&str]| forms.iter().any(|form| word.eq_ignore_ascii_case(form));
+    let matches = |forms: &[&str]| lists(forms, word);
     if tell_verb(word) {
         Some(KnowledgeKind::Told)
     } else if matches(&["learned", "learnt", "learns"]) {

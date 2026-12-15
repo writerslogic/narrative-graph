@@ -1,6 +1,7 @@
+use super::claims::Claim;
 use super::entities::EntityCandidate;
 use super::kinds::{classify, Kind};
-use super::pack::{LanguagePack, Slot, VerbRule};
+use super::pack::{is_symmetric, lists, LanguagePack, Slot, VerbRule};
 use super::quotes::QuoteMap;
 use super::register::Register;
 use crate::types::RelationshipState;
@@ -25,6 +26,18 @@ pub struct RelationCandidate {
     pub role: Option<&'static str>,
     pub state: Option<RelationshipState>,
     pub ends_state: bool,
+    // Like cardinality, symmetry follows the source rule rather than the caller's label.
+    pub symmetric: bool,
+    pub claim: Claim,
+    /// Sentence-relative ranges of the subject, object and licensing words.
+    pub source: Option<Source>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Source {
+    pub subject: [usize; 2],
+    pub object: [usize; 2],
+    pub cue: [usize; 2],
 }
 
 const MAX_GAP_BYTES: usize = 30;
@@ -37,6 +50,7 @@ pub fn extract_relations(
     scope: &Scope,
 ) -> Vec<RelationCandidate> {
     let mut relations = Vec::new();
+    let mut scratch = String::new();
 
     debug_assert!(entities.windows(2).all(|w| w[0].start <= w[1].start));
 
@@ -52,7 +66,7 @@ pub fn extract_relations(
                 continue;
             }
 
-            if let Some(m) = find_relation_pattern(text, subj, obj, pack, scope) {
+            if let Some(m) = find_relation_pattern(text, subj, obj, pack, scope, &mut scratch) {
                 let (s, o) = if m.swapped { (obj, subj) } else { (subj, obj) };
                 let state = RelationshipState::from_relation(&m.relation);
                 let span_end = m.span_end.unwrap_or(obj.end);
@@ -61,6 +75,13 @@ pub fn extract_relations(
                 }
                 relations.push(RelationCandidate {
                     single_filler: pack.single_filler_relations.contains(&m.relation.as_str()),
+                    symmetric: is_symmetric(&m.relation),
+                    claim: Claim::default(),
+                    source: Some(Source {
+                        subject: [s.start, s.end],
+                        object: [o.start, o.end],
+                        cue: cue(text, [subj.end, obj.start], m.span_end, pack),
+                    }),
                     role: m.role,
                     state,
                     ends_state: state.is_some()
@@ -82,6 +103,37 @@ pub fn extract_relations(
     }
 
     relations
+}
+
+/// The noun after a possessor, as in “was Ana's sister”, or the words between the mentions.
+fn cue(text: &str, gap: [usize; 2], noun_end: Option<usize>, pack: &LanguagePack) -> [usize; 2] {
+    if let Some(end) = noun_end {
+        let start = text[..end]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_alphabetic() || *c == '-')
+            .last()
+            .map_or(end, |(i, _)| i);
+        return [start, end];
+    }
+    trimmed(
+        text,
+        [
+            gap[0] + clitic_len(&text.as_bytes()[gap[0]..gap[1]], pack).unwrap_or(0),
+            gap[1],
+        ],
+    )
+}
+
+pub(super) fn trimmed(text: &str, [start, end]: [usize; 2]) -> [usize; 2] {
+    let edge = |c: char| c.is_whitespace() || c == ',';
+    let source = &text[start..end];
+    let kept = source.trim_matches(edge);
+    if kept.is_empty() {
+        return [start, end];
+    }
+    let start = start + source.len() - source.trim_start_matches(edge).len();
+    [start, start + kept.len()]
 }
 
 struct PatternMatch {
@@ -208,8 +260,7 @@ fn suspended_before(text: &str, from: usize, pack: &LanguagePack) -> bool {
     text[..from]
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|word| {
-            let word = word.to_lowercase();
-            pack.suspending_words.contains(&word.as_str()) || word == pack.infinitive_marker
+            lists(pack.suspending_words, word) || word.eq_ignore_ascii_case(pack.infinitive_marker)
         })
 }
 
@@ -218,17 +269,26 @@ pub(super) fn ends_in_question(text: &str, from: usize) -> bool {
     matches!(tail.find(['.', '!', '?']), Some(i) if tail[i..].starts_with('?'))
 }
 
+/// Each noun for a relation that heads this possessed phrase, with its span there.
+fn possessed<'a>(
+    phrase: &'a str,
+    pack: &'a LanguagePack,
+) -> impl Iterator<Item = (&'a (&'static str, &'static str, f32), [usize; 2])> {
+    pack.possessive_nouns.iter().filter_map(move |entry| {
+        let (start, end) = find_ascii_ci_word(phrase, entry.0)?;
+        heads_possessed_phrase(phrase, start, end, pack).then_some((entry, [start, end]))
+    })
+}
+
 fn heads_possessed_phrase(phrase: &str, start: usize, end: usize, pack: &LanguagePack) -> bool {
     let after = phrase[end..].trim();
     let closes = after.is_empty()
         || after
             .split(|c: char| !c.is_alphabetic())
             .next()
-            .is_some_and(|word| {
-                pack.possessive_tails
-                    .contains(&word.to_lowercase().as_str())
-            });
-    closes && find_ascii_ci(&fold_apostrophe(&phrase[..start]), pack.possessive_clitic).is_none()
+            .is_some_and(|word| lists(pack.possessive_tails, word));
+    let before = &phrase.as_bytes()[..start];
+    closes && (0..start).all(|at| clitic_len(&before[at..], pack).is_none())
 }
 
 fn reversed_possessive_phrase<'a>(between: &'a str, pack: &LanguagePack) -> Option<&'a str> {
@@ -308,8 +368,16 @@ pub(super) fn clitic_len(bytes: &[u8], pack: &LanguagePack) -> Option<usize> {
     .then_some(CURLY.len() + rest.len())
 }
 
-fn fold_apostrophe(text: &str) -> String {
-    text.replace('\u{2019}', "'")
+/// Lowercase `text` into `out` with straight apostrophes.
+fn fold_into(out: &mut String, text: &str) {
+    out.clear();
+    for c in text.chars() {
+        if c == '\u{2019}' {
+            out.push('\'');
+        } else {
+            out.extend(c.to_lowercase());
+        }
+    }
 }
 
 fn find_relation_pattern(
@@ -318,6 +386,7 @@ fn find_relation_pattern(
     obj: &EntityCandidate,
     pack: &LanguagePack,
     scope: &Scope,
+    scratch: &mut String,
 ) -> Option<PatternMatch> {
     // Use source offsets directly. Nested mentions can overlap and their byte gap could underflow.
     if subj.end > obj.start || super::coreference::genitive_head(text, subj.start, pack).is_some() {
@@ -331,7 +400,8 @@ fn find_relation_pattern(
         return None;
     }
 
-    let between = &fold_apostrophe(&text[start..end].to_lowercase());
+    fold_into(scratch, &text[start..end]);
+    let between = scratch.as_str();
 
     let stance = match assertion_stance(between, pack) {
         Stance::Denied if suspended_before(text, subj.start, pack) => Stance::Suspended,
@@ -341,10 +411,21 @@ fn find_relation_pattern(
         return None;
     }
 
-    if conditioned_before(text, subj.start, pack) {
-        return None;
-    }
+    let found = match_pair(text, subj, obj, pack, scope, between, gap, stance)?;
+    (!conditioned_before(text, subj.start, pack)).then_some(found)
+}
 
+#[allow(clippy::too_many_arguments)]
+fn match_pair(
+    text: &str,
+    subj: &EntityCandidate,
+    obj: &EntityCandidate,
+    pack: &LanguagePack,
+    scope: &Scope,
+    between: &str,
+    gap: usize,
+    stance: Stance,
+) -> Option<PatternMatch> {
     // “To” in a matched phrase can be a preposition rather than an infinitive marker.
     if !has_infinitive(between, pack) {
         if let Some(m) = match_rules(text, subj, obj, pack, between, gap) {
@@ -379,17 +460,14 @@ pub(super) fn conditioned_before(text: &str, from: usize, pack: &LanguagePack) -
         .split(|c: char| !c.is_alphabetic())
         .enumerate()
         .any(|(index, word)| {
-            let lower = word.to_lowercase();
-            pack.suspending_words.contains(&lower.as_str())
-                && (word == lower || (index == 0 && lower != "may"))
+            lists(pack.suspending_words, word)
+                && (!word.contains(char::is_uppercase)
+                    || (index == 0 && !word.eq_ignore_ascii_case("may")))
         })
 }
 
 fn usable_mention(entity: &EntityCandidate, pack: &LanguagePack) -> bool {
-    !(entity.pronoun
-        && pack
-            .plural_pronouns
-            .contains(&entity.text.to_lowercase().as_str()))
+    !(entity.pronoun && lists(pack.plural_pronouns, &entity.text))
 }
 
 // An object pronoun must close its phrase. In “kissed her cheek”, “her” is possessive.
@@ -402,12 +480,12 @@ pub(super) fn pronoun_fits_phrase(
     if !entity.pronoun {
         return true;
     }
-    let word = entity.text.to_lowercase();
-    if matches!(word.as_str(), "my" | "his" | "their" | "its" | "our") {
+    let word = entity.text.as_str();
+    if lists(&["my", "his", "their", "its", "our"], word) {
         return false;
     }
     if subject {
-        word == "i" || pack.subject_pronouns.contains(&word.as_str())
+        word.eq_ignore_ascii_case("i") || lists(pack.subject_pronouns, word)
     } else {
         object_pronoun_ends_phrase(text, entity.end, pack)
     }
@@ -419,12 +497,10 @@ fn object_pronoun_ends_phrase(text: &str, from: usize, pack: &LanguagePack) -> b
         None => true,
         Some(c) if !c.is_alphabetic() => true,
         Some(_) => {
-            let word: String = rest
-                .chars()
-                .take_while(|c| c.is_alphabetic())
-                .collect::<String>()
-                .to_lowercase();
-            pack.object_followers.contains(&word.as_str())
+            let end = rest
+                .find(|c: char| !c.is_alphabetic())
+                .unwrap_or(rest.len());
+            lists(pack.object_followers, &rest[..end])
         }
     }
 }
@@ -543,13 +619,12 @@ fn match_plural_pair(
     let mut words = text[obj.end..]
         .split(|c: char| !c.is_alphabetic() && c != '\'')
         .filter(|w| !w.is_empty());
-    let copula = words.next()?.to_lowercase();
-    if !pack.plural_copulas.contains(&copula.as_str()) {
+    if !lists(pack.plural_copulas, words.next()?) {
         return None;
     }
     let mut word = words.next()?;
     let mut denied = false;
-    if pack.negators.iter().any(|n| word.eq_ignore_ascii_case(n)) {
+    if lists(pack.negators, word) {
         denied = true;
         let no_longer = word.eq_ignore_ascii_case("no");
         word = words.next()?;
@@ -608,10 +683,7 @@ fn match_kin_prefix(
     between: &str,
     gap: usize,
 ) -> Option<PatternMatch> {
-    let pronoun_possessor = subj.pronoun
-        && pack
-            .possessive_pronouns
-            .contains(&subj.text.to_lowercase().as_str());
+    let pronoun_possessor = subj.pronoun && lists(pack.possessive_pronouns, &subj.text);
     let rest = if pronoun_possessor {
         between
     } else if subj.pronoun {
@@ -679,9 +751,7 @@ fn match_pronoun_possessive(
 ) -> Option<PatternMatch> {
     if !obj.pronoun
         || subj.pronoun
-        || !pack
-            .possessive_pronouns
-            .contains(&obj.text.to_lowercase().as_str())
+        || !lists(pack.possessive_pronouns, &obj.text)
         || !is_possessive_link(between, pack)
     {
         return None;
@@ -697,15 +767,10 @@ fn match_pronoun_possessive(
     if !possessor_is_sure(obj, scope, pack) {
         return None;
     }
-    for (noun, relation, base) in pack.possessive_nouns {
-        let Some((noun_start, noun_end)) = find_ascii_ci_word(phrase, noun) else {
-            continue;
-        };
-        if !heads_possessed_phrase(phrase, noun_start, noun_end, pack)
-            || !phrase[..noun_start].split_whitespace().all(|w| {
-                pack.appositive_modifiers
-                    .contains(&w.to_lowercase().as_str())
-            })
+    for ((noun, relation, base), [noun_start, noun_end]) in possessed(phrase, pack) {
+        if !phrase[..noun_start]
+            .split_whitespace()
+            .all(|w| lists(pack.appositive_modifiers, w))
         {
             continue;
         }
@@ -724,8 +789,7 @@ fn match_pronoun_possessive(
 }
 
 fn is_first_person(entity: &EntityCandidate, pack: &LanguagePack) -> bool {
-    pack.first_person_pronouns
-        .contains(&entity.text.to_lowercase().as_str())
+    lists(pack.first_person_pronouns, &entity.text)
 }
 
 fn possessor_is_sure(pronoun: &EntityCandidate, scope: &Scope, pack: &LanguagePack) -> bool {
@@ -753,13 +817,7 @@ fn match_rules(
         let phrase = &rest[..possessed_noun_phrase_len(rest, pack)];
         let phrase_start = obj.end + clitic_len;
 
-        for (noun, relation, base) in pack.possessive_nouns {
-            let Some((noun_start, noun_end)) = find_ascii_ci_word(phrase, noun) else {
-                continue;
-            };
-            if !heads_possessed_phrase(phrase, noun_start, noun_end, pack) {
-                continue;
-            }
+        if let Some(((noun, relation, base), [_, noun_end])) = possessed(phrase, pack).next() {
             return Some(
                 PatternMatch::new(relation, format!("possessive-{noun}-pattern"), *base, gap)
                     .role(noun)
@@ -784,13 +842,7 @@ fn match_rules(
     // A second possessive in “Elena's mother was Marco's sister” makes Marco the possessor.
     if let Some(phrase) = reversed_possessive_phrase(between, pack) {
         if !opens_possessive(text, obj.end, pack) {
-            for (noun, relation, base) in pack.possessive_nouns {
-                let Some((noun_start, noun_end)) = find_ascii_ci_word(phrase, noun) else {
-                    continue;
-                };
-                if !heads_possessed_phrase(phrase, noun_start, noun_end, pack) {
-                    continue;
-                }
+            if let Some(((noun, relation, base), _)) = possessed(phrase, pack).next() {
                 return Some(
                     PatternMatch::new(relation, format!("possessive-{noun}-pattern"), *base, gap)
                         .role(noun)

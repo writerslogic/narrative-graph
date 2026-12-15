@@ -105,6 +105,7 @@ pub(super) fn apply(text: &str, document: &mut DocumentAnalysis) {
             span: t.spoken,
             spoken_spans: vec![t.spoken],
             tag_span: Some(t.tag),
+            supplied: false,
         });
         document.mentions.push(CharacterMention {
             id: t.id.clone(),

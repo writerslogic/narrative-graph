@@ -1,4 +1,4 @@
-use super::pack::LanguagePack;
+use super::pack::{lists, LanguagePack, CARDINALS};
 
 pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, usize)> {
     let bytes = text.as_bytes();
@@ -7,6 +7,16 @@ pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, 
     let mut i = 0usize;
 
     while i < text.len() {
+        if bytes[i] == b'\n' {
+            if let Some(next) = unpunctuated_break(text, i) {
+                push_sentence(&mut sentences, text, start, i);
+                start = next;
+                i = next;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
         if !matches!(bytes[i], b'.' | b'!' | b'?') {
             i += 1;
             continue;
@@ -74,13 +84,15 @@ fn is_boundary(
     at_end: bool,
     pack: &LanguagePack,
 ) -> bool {
-    if at_end {
+    if at_end || blank_line_length(&text[next..]).is_some() && !closed_quote {
         return true;
     }
 
     if run == "." && !closed_quote {
         let preceding = preceding_word(text, run_start);
-        if is_abbreviation(preceding, pack) {
+        if is_abbreviation(preceding, pack)
+            && !ends_after_abbreviation(text, run_start - preceding.len(), run_start, next, pack)
+        {
             return false;
         }
     }
@@ -94,6 +106,102 @@ fn is_boundary(
         Some(c) => !c.is_lowercase(),
         None => true,
     }
+}
+
+/// The length of leading whitespace that contains a blank line.
+pub(super) fn blank_line_length(text: &str) -> Option<usize> {
+    let gap = &text[..text.len() - text.trim_start().len()];
+    (gap.bytes().filter(|&b| b == b'\n').count() >= 2).then_some(gap.len())
+}
+
+/// Whether whitespace and the marks in it include a blank line.
+pub(super) fn holds_blank_line(gap: &str) -> bool {
+    gap.split(|c: char| !c.is_whitespace())
+        .any(|space| space.bytes().filter(|&b| b == b'\n').count() >= 2)
+}
+
+/// Where the next sentence starts when a blank line at `at` ends one without punctuation, as after
+/// a heading or speech that breaks off. A lowercase word or a quotation continues the sentence.
+fn unpunctuated_break(text: &str, at: usize) -> Option<usize> {
+    let next = at + blank_line_length(&text[at..])?;
+    let before = text[..at].trim_end();
+    let spoken = before.trim_end_matches(['"', '\u{201D}']);
+    let ended = before.ends_with(char::is_alphanumeric)
+        || spoken.len() < before.len() && !spoken.trim_end().ends_with(',');
+    (ended && text[next..].starts_with(|c: char| c.is_uppercase() || c.is_numeric()))
+        .then_some(next)
+}
+
+/// The first byte at or after `at` that does not begin whitespace.
+pub(super) fn skip_space(text: &str, at: usize) -> usize {
+    text.len() - text[at..].trim_start().len()
+}
+
+const HEADINGS: &[&str] = &[
+    "act", "book", "canto", "chapter", "episode", "epilogue", "part", "prologue", "scene",
+    "section", "volume",
+];
+const ORDINALS: &[&str] = &[
+    "first", "second", "third", "fourth", "fifth", "sixth", "last", "the",
+];
+const MAX_HEADING_WORDS: usize = 12;
+
+/// Whether a sentence is a title line, whose capitals say nothing about names: alone between blank
+/// lines, and either all capitals or numbered, as in “Chapter Two”, or the line under a number.
+pub(super) fn is_heading(text: &str, sentence: &str, start: usize) -> bool {
+    // “CHAPTER 2. The Carpet-Bag.” is one title of two sentences.
+    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line = text[line_start..].lines().next().unwrap_or("");
+    if line.trim().len() > sentence.len() && !sentence.contains('\n') && is_numbered(line) {
+        let indent = line.len() - line.trim_start().len();
+        return is_heading(text, line.trim(), line_start + indent);
+    }
+    let before = &text[..start];
+    let trimmed = before.trim_end();
+    let after = &text[start + sentence.len()..];
+    let words = sentence.split_whitespace().count();
+    if sentence.contains(super::quotes::is_speech_mark)
+        || sentence.ends_with(['!', '?'])
+        || words > MAX_HEADING_WORDS
+    {
+        return false;
+    }
+    let labelled = sentence
+        .split_whitespace()
+        .nth(1)
+        .is_some_and(|number| number.ends_with(['.', ':']));
+    let numbered = is_numbered(sentence) && (words < 4 || labelled || !sentence.ends_with('.'));
+    let opens_line = before[trimmed.len()..].contains('\n');
+    let titles = opens_line && trimmed.rsplit('\n').next().is_some_and(is_numbered);
+    let ends_line = after[..after.len() - after.trim_start().len()].contains('\n');
+    if !(trimmed.is_empty() || blank_line_length(&before[trimmed.len()..]).is_some() || titles)
+        || !(blank_line_length(after).is_some() || numbered && ends_line)
+    {
+        return false;
+    }
+    if !sentence.contains(char::is_lowercase) {
+        return sentence.contains(char::is_uppercase);
+    }
+    numbered || titles && sentence.ends_with(char::is_alphanumeric)
+}
+
+/// Whether a word names a division of a book.
+pub(super) fn is_section(word: &str) -> bool {
+    lists(HEADINGS, word)
+}
+
+fn is_numbered(line: &str) -> bool {
+    let mut words = line
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()));
+    words.next().is_some_and(is_section)
+        && words.next().map_or(true, |word| {
+            word.starts_with(char::is_numeric)
+                || word.bytes().all(|b| b"IVXLCDM".contains(&b))
+                || [CARDINALS, ORDINALS]
+                    .iter()
+                    .any(|list| lists(list, word.split('-').next().unwrap_or(word)))
+        })
 }
 
 fn opens_named_tag(text: &str, from: usize, pack: &LanguagePack) -> bool {
@@ -147,6 +255,44 @@ fn is_abbreviation(word: &str, pack: &LanguagePack) -> bool {
         .any(|abbr| abbr.eq_ignore_ascii_case(word))
 }
 
+/// Whether the period of the abbreviation or initial at `start..end` also ends a sentence, judged
+/// by the next word: “So do I. He left” but “I. M. Pei”, “etc. Elena left” but “Mr. Vale”.
+fn ends_after_abbreviation(
+    text: &str,
+    start: usize,
+    end: usize,
+    next: usize,
+    pack: &LanguagePack,
+) -> bool {
+    let abbreviation = &text[start..end];
+    let rest = text[next..].trim_start();
+    let word = &rest[..rest
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(rest.len())];
+    if !word.starts_with(char::is_uppercase)
+        || word.chars().count() == 1 && rest[word.len()..].starts_with('.')
+        || lists(pack.honorifics, abbreviation)
+    {
+        return false;
+    }
+    if abbreviation == "I" {
+        let before = text[..start].trim_end();
+        return before.ends_with(|c: char| c.is_alphabetic() || c == ',')
+            && !holds_blank_line(&text[before.len()..start]);
+    }
+    if lists(pack.function_words, word)
+        || lists(pack.pronouns, word)
+        || lists(pack.deictic_pronouns, word)
+        || lists(pack.determiners, word) && !lists(&["v", "vs"], abbreviation)
+    {
+        return true;
+    }
+    const FINAL: &[&str] = &["al", "corp", "ed", "etc", "inc", "jr", "ltd", "max"];
+    const COUNTED: &[&str] = &["fig", "no", "pp", "vol"];
+    lists(FINAL, abbreviation)
+        || lists(COUNTED, abbreviation) && !word.bytes().all(|b| b"IVXLCDM".contains(&b))
+}
+
 fn next_word_start(text: &str, from: usize) -> Option<char> {
     text[from..]
         .chars()
@@ -178,6 +324,23 @@ mod tests {
             ),
             ("What?! Really.", vec!["What?!", "Really."]),
             (
+                "CHAPTER ONE\n\nTHE CROWN\n\nElena left.",
+                vec!["CHAPTER ONE", "THE CROWN", "Elena left."],
+            ),
+            ("So do I. He left.", vec!["So do I.", "He left."]),
+            ("They met I. M. Pei.", vec!["They met I. M. Pei."]),
+            (
+                "They slept, ate, etc. Elena left.",
+                vec!["They slept, ate, etc.", "Elena left."],
+            ),
+            ("See No. 3 there.", vec!["See No. 3 there."]),
+            ("No. Elena left.", vec!["No.", "Elena left."]),
+            ("By door B. They left.", vec!["By door B.", "They left."]),
+            (
+                "CHAPTER I.\n\nElena left.",
+                vec!["CHAPTER I.", "Elena left."],
+            ),
+            (
                 "\"Get out,\" Marco said. Elena left.",
                 vec!["\"Get out,\" Marco said.", "Elena left."],
             ),
@@ -193,6 +356,8 @@ mod tests {
             "Mrs. Chen met Lt. Vasquez at the dock.",
             "J. R. R. Tolkien wrote it.",
             "She paused... then left.",
+            "She met the\n\nold man.",
+            "Elena said\n\n\"Hello.\"",
             "It cost 3.5 credits.",
             "\"Who are you?\" she asked.",
             "He turned—she was gone.",
@@ -200,6 +365,29 @@ mod tests {
         ] {
             assert_eq!(texts(input), vec![input]);
         }
+    }
+
+    #[test]
+    fn tells_headings_from_prose() {
+        for (line, heading) in [
+            ("CHAPTER ONE", true),
+            ("THE CROWN AND THE ASH", true),
+            ("Chapter 12", true),
+            ("Part the First", true),
+            ("Book II: The Return", true),
+            ("Prologue", true),
+            ("Part of him wanted to leave.", false),
+            ("Book lovers rejoiced.", false),
+            ("STOP!", false),
+            ("\u{201C}NO\u{201D}", false),
+            ("Elena left.", false),
+        ] {
+            let text = format!("He slept.\n\n{line}\n\nHe woke.");
+            let start = text.find(line).unwrap();
+            assert_eq!(super::is_heading(&text, line, start), heading, "{line:?}");
+        }
+        assert!(!super::is_heading("ELENA", "ELENA", 0));
+        assert!(!super::is_heading("ELENA\nNo.", "ELENA", 0));
     }
 
     #[test]

@@ -1,10 +1,11 @@
 use super::coreference::genitive_head;
 use super::entities::EntityCandidate;
 use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
+use super::pack::{lists, LanguagePack, Slot};
 use super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use super::segment::skip_space;
 use crate::types::{LockEvidence, LockState, TransferEvidence};
 
 const LOCK_VERBS: &[(&str, LockState)] = &[
@@ -663,10 +664,7 @@ fn referent(text: &str, at: usize, heads: &[&str], refused: &[&str]) -> Option<(
             return None;
         }
         if let Some(&(ps, pe)) = i.checked_sub(1).map(|j| &words[j]) {
-            if PREPOSITIONS
-                .iter()
-                .any(|p| text[ps..pe].eq_ignore_ascii_case(p))
-            {
+            if lists(PREPOSITIONS, &text[ps..pe]) {
                 return None;
             }
         }
@@ -686,15 +684,13 @@ struct Phrase {
     words: String,
 }
 
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
-}
-
 fn spelled(text: &str, at: usize, phrase: &str) -> Option<usize> {
     let end = at + phrase.len();
-    (text
-        .get(at..end)
-        .is_some_and(|s| s.eq_ignore_ascii_case(phrase))
+    let initial = |text: &str, at: usize| text.as_bytes().get(at).map(|b| b | 0x20);
+    (initial(text, at) == initial(phrase, 0)
+        && text
+            .get(at..end)
+            .is_some_and(|s| s.eq_ignore_ascii_case(phrase))
         && !text[end..].starts_with(char::is_alphanumeric))
     .then_some(end)
 }
@@ -757,7 +753,7 @@ fn all_words(text: &str) -> Vec<(usize, usize)> {
 }
 
 fn is_determiner(word: &str) -> bool {
-    DETERMINERS.iter().any(|d| word.eq_ignore_ascii_case(d))
+    lists(DETERMINERS, word)
 }
 
 fn phrase(text: &str, start: usize, det_end: usize, end: usize) -> Phrase {

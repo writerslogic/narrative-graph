@@ -12,4 +12,8 @@ spoken_spans: Array<[number, number]>,
 /**
  * Byte range of an explicit speaker tag. Absent for inferred or unknown speakers.
  */
-tag_span: [number, number] | null, };
+tag_span: [number, number] | null, 
+/**
+ * The speaker came from the caller's [`ResolvedSpeaker`] evidence, not from the text.
+ */
+supplied: boolean, };

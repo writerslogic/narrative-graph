@@ -1,10 +1,11 @@
 use super::coreference::genitive_head;
 use super::entities::EntityCandidate;
 use super::kinds::classify;
-use super::pack::{LanguagePack, Slot};
+use super::pack::{lists, LanguagePack, Slot, CARDINALS};
 use super::relations::{
     clitic_len, conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
+use super::segment::skip_space;
 use crate::types::AttributeEvidence;
 
 const COLOURS: &[&str] = &[
@@ -43,36 +44,6 @@ const PARTS: &[(&str, &str, &[&[&str]])] = &[
 
 const COPULAS: &[&str] = &["was", "were", "is", "are"];
 const POSSESSIVES: &[&str] = &["his", "her", "my"];
-const NUMBERS: &[&str] = &[
-    "one",
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-    "twenty",
-    "thirty",
-    "forty",
-    "fifty",
-    "sixty",
-    "seventy",
-    "eighty",
-    "ninety",
-];
-
 type Vocabulary = &'static [&'static [&'static str]];
 
 pub(super) fn extract(
@@ -130,8 +101,7 @@ pub(super) fn extract(
 fn possessed(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (start, end) = next_word(text, at)?;
     if let Some((attribute, vocabulary)) = part(&text[start..end]) {
-        let (_, copula_end) = next_word(text, end)
-            .filter(|&(s, e)| COPULAS.iter().any(|c| text[s..e].eq_ignore_ascii_case(c)))?;
+        let (_, copula_end) = next_word(text, end).filter(|&(s, e)| lists(COPULAS, &text[s..e]))?;
         let value = value_after(text, copula_end, vocabulary)?;
         return Some((attribute, value, value[1]));
     }
@@ -141,10 +111,7 @@ fn possessed(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)>
 
 fn had(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (s, e) = next_word(text, at)?;
-    if !["had", "has"]
-        .iter()
-        .any(|w| text[s..e].eq_ignore_ascii_case(w))
-    {
+    if !lists(&["had", "has"], &text[s..e]) {
         return None;
     }
     let mut from = e;
@@ -163,13 +130,7 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
         (text[s..e].eq_ignore_ascii_case("aged").then_some(e)?, false)
     } else {
         let (s, e) = next_word(text, at)?;
-        (
-            ["was", "is"]
-                .iter()
-                .any(|w| text[s..e].eq_ignore_ascii_case(w))
-                .then_some(e)?,
-            true,
-        )
+        (lists(&["was", "is"], &text[s..e]).then_some(e)?, true)
     };
     let start = skip_space(text, value_at);
     let len = text[start..]
@@ -177,7 +138,7 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
         .unwrap_or(text.len() - start);
     let number = text[start..start + len].to_lowercase();
     let valid = number.parse::<u8>().is_ok_and(|n| (1..=120).contains(&n))
-        || !number.is_empty() && number.split('-').all(|piece| NUMBERS.contains(&piece));
+        || !number.is_empty() && number.split('-').all(|piece| CARDINALS.contains(&piece));
     if !valid || start == value_at {
         return None;
     }
@@ -260,10 +221,6 @@ fn core(text: &str, words: &[(usize, usize)], vocabulary: Vocabulary) -> bool {
             .split('-')
             .any(|piece| vocabulary.iter().any(|list| list.contains(&piece)))
     })
-}
-
-fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
 }
 
 fn next_word(text: &str, at: usize) -> Option<(usize, usize)> {

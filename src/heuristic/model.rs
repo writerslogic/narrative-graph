@@ -2,8 +2,10 @@
 
 mod input;
 
-use super::{aggregate, collect_candidates, dedup_candidates, normalize_relation, pack::ENGLISH};
-use super::{segment, Context, Emitted};
+use super::claims::Claim;
+use super::pack::{is_symmetric, ENGLISH};
+use super::{aggregate, asserted, collect_candidates, normalize_relation, rejected, settle};
+use super::{segment, Context, Emitted, WordTable};
 use crate::{
     AggregateTriple, Language, NarrativeGraphError, Options, Polarity, RelationshipState,
     TripleCandidate,
@@ -11,7 +13,7 @@ use crate::{
 use anyhow::{ensure, Context as _, Result};
 use input::{MAX_NAMES, MAX_TOKENS};
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -96,14 +98,7 @@ impl StudentModel {
         text: &str,
         opts: &Options,
     ) -> Result<Vec<TripleCandidate>> {
-        let mut candidates = self
-            .extract(text, opts)?
-            .into_iter()
-            .filter(|e| e.polarity == Polarity::Asserted)
-            .map(|e| e.candidate)
-            .collect();
-        dedup_candidates(&mut candidates);
-        Ok(candidates)
+        Ok(asserted(self.extract(text, opts)?))
     }
 
     /// Extract asserted and denied aggregates from the rules and the student.
@@ -121,8 +116,10 @@ impl StudentModel {
             .map(|(sentence, start)| [start, start + sentence.len()])
             .collect();
         let predicted = self.predict(text, &spans, opts)?;
-        let mut emitted = collect_candidates(text, opts, &Context::default(), None)?;
+        let mut emitted =
+            collect_candidates(&WordTable::new(text), opts, &Context::default(), None)?;
         emitted.extend(predicted);
+        settle(&mut emitted, opts, &BTreeMap::new());
         emitted.sort_by_key(|e| e.candidate.span);
         Ok(emitted)
     }
@@ -150,11 +147,7 @@ impl StudentModel {
             return Err(NarrativeGraphError::InvalidConfidenceThreshold(threshold).into());
         }
         let threshold = threshold.max(self.threshold);
-        let rejected: BTreeSet<_> = opts
-            .rejections
-            .iter()
-            .map(|r| (r.subject.as_str(), r.relation.as_str(), r.object.as_str()))
-            .collect();
+        let rejected = rejected(opts);
         let mut emitted = Vec::new();
         self.tokenizer
             .for_batches(text, spans, opts, BATCH, |inputs| {
@@ -219,6 +212,9 @@ impl StudentModel {
                                     .contains(&label.relation.as_str()),
                                 state: RelationshipState::from_relation(&label.relation),
                                 ends_state: false,
+                                symmetric: is_symmetric(&label.relation),
+                                claim: Claim::default(),
+                                evidence: None,
                             });
                         }
                     }

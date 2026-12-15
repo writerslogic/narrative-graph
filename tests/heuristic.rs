@@ -480,9 +480,15 @@ fn test_a_noun_and_a_verb_for_one_relation_share_a_label() {
 
 #[test]
 fn test_a_reported_possessive_does_not_claim_the_reporter() {
-    let opts = Options::default();
-    let candidates = extract_candidate_triples("Dev believed Elena was Marco's sister.", &opts)
-        .expect("extraction failed");
+    let text = "Dev believed Elena was Marco's sister.";
+    assert!(extract_candidate_triples(text, &Options::default())
+        .expect("extraction failed")
+        .is_empty());
+    let opts = Options {
+        selection: narrative_graph::Selection::Discovery,
+        ..Options::default()
+    };
+    let candidates = extract_candidate_triples(text, &opts).expect("extraction failed");
 
     assert_eq!(candidates.len(), 1, "{candidates:?}");
     assert_eq!(candidates[0].subject, "elena");
@@ -1168,18 +1174,18 @@ fn a_phrase_rule_reads_only_the_exact_window_between_the_mentions() {
     assert_eq!(
         claims("Nora married Dev."),
         [(
-            "nora".into(),
-            "spouse_of".into(),
             "dev".into(),
+            "spouse_of".into(),
+            "nora".into(),
             Polarity::Asserted
         )]
     );
     assert_eq!(
         claims("Nora never married Dev."),
         [(
-            "nora".into(),
-            "spouse_of".into(),
             "dev".into(),
+            "spouse_of".into(),
+            "nora".into(),
             Polarity::Denied
         )]
     );
@@ -1207,7 +1213,7 @@ fn a_narrator_context_resolves_the_first_person_outside_speech_only() {
     assert_eq!(found.len(), 1);
     assert_eq!(
         (&*found[0].subject, &*found[0].relation, &*found[0].object),
-        ("wren", "lives_with", "cass")
+        ("cass", "lives_with", "wren")
     );
     assert!(extract_aggregates("I live with Cass.", &opts)
         .expect("failed")

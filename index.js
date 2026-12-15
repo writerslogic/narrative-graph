@@ -13,6 +13,10 @@ class NarrativeSeries {
     return binding.updateSeriesChapter(this.#handle, book, chapter, revision, text)
   }
 
+  refreshChapters(chapters, workers) {
+    return binding.refreshSeriesChapters(this.#handle, chapters, workers)
+  }
+
   removeChapter(book, chapter) {
     return binding.removeSeriesChapter(this.#handle, book, chapter)
   }

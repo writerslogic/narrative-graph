@@ -18,7 +18,7 @@ pub struct TripleCandidate {
 }
 
 /// Suppresses this normalized triple throughout the document, including after edits.
-/// Use the relation name after ontology mapping.
+/// Use the relation name after ontology mapping. Symmetric relations match in either order.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -38,6 +38,24 @@ pub enum Language {
     English,
     /// Traditional or simplified Chinese.
     Chinese,
+}
+
+/// Which statements become facts. The choice follows how the text states a relation, not a score;
+/// combine it with `min_confidence` or `DocumentAnalysis::facts_at_least` for a numeric floor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub enum Selection {
+    /// Only what the narration itself states. Characters' statements and speaker pairs inferred
+    /// from turn order are left out.
+    HighPrecision,
+    /// Narration and characters' statements. Thoughts, wishes and possibilities appear only in
+    /// `DocumentAnalysis::timeline`.
+    #[default]
+    Standard,
+    /// Everything, including relations a character only believes, imagines or doubts.
+    Discovery,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -77,6 +95,10 @@ pub struct Options {
     /// Explicit alias and cast assignments take precedence.
     #[cfg_attr(feature = "serde", serde(default))]
     pub separate: Vec<[String; 2]>,
+
+    /// Which statements reach candidates, aggregates and conflicts.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub selection: Selection,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -99,6 +121,7 @@ pub enum Polarity {
 }
 
 /// Retains all supporting spans for a triple and polarity. Assertions and denials form separate aggregates.
+/// Symmetric relations such as `friend_of` list the two IDs alphabetically.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -113,6 +136,9 @@ pub struct AggregateTriple {
     pub spans: Vec<[usize; 2]>,
     /// Distinct supporting rules in order of first occurrence.
     pub rules: Vec<String>,
+    /// Every supporting span is a character's statement. The narration never states the fact.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub reported: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,6 +263,9 @@ pub struct DialogueLine {
     /// Byte range of an explicit speaker tag. Absent for inferred or unknown speakers.
     #[cfg_attr(feature = "serde", serde(default))]
     pub tag_span: Option<[usize; 2]>,
+    /// The speaker came from the caller's [`ResolvedSpeaker`] evidence, not from the text.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub supplied: bool,
 }
 
 /// Dialogue lines in source order, including lines with incomplete attribution.
@@ -323,6 +352,66 @@ impl RelationshipState {
     }
 }
 
+/// How the text refers to a participant.
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct MentionEvidence {
+    /// Half-open UTF-8 byte range of the words naming the participant.
+    pub span: [usize; 2],
+    pub kind: MentionKind,
+    /// The caller's confidence when its resolved evidence identified this mention.
+    pub supplied: Option<f32>,
+}
+
+/// Who some words refer to, as resolved outside this crate, such as by a coreference model.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct ResolvedMention {
+    /// Half-open UTF-8 byte range in the input.
+    pub span: [usize; 2],
+    /// A canonical ID, or any name the text or options give to exactly one character.
+    pub name: String,
+    /// The caller's confidence, from 0 to 1.
+    pub confidence: f32,
+}
+
+/// Who speaks a quotation, as resolved outside this crate.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct ResolvedSpeaker {
+    /// Half-open UTF-8 byte range of the quoted words in the input.
+    pub quote: [usize; 2],
+    /// A canonical ID, or any name the text or options give to exactly one character.
+    pub speaker: String,
+    /// The caller's confidence, from 0 to 1.
+    pub confidence: f32,
+}
+
+/// The source text behind one relation.
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct FactEvidence {
+    pub sentence: [usize; 2],
+    /// The words that state the relation, such as "loved" or "brother".
+    pub cue: [usize; 2],
+    pub subject: MentionEvidence,
+    pub object: MentionEvidence,
+}
+
+#[cfg(feature = "serde")]
+fn asserted() -> Factuality {
+    Factuality::Asserted
+}
+
+#[cfg(feature = "serde")]
+fn actual() -> Modality {
+    Modality::Actual
+}
+
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -333,7 +422,20 @@ pub struct FactOccurrence {
     /// An explicit end to a state, such as "no longer friends".
     pub ends_state: bool,
     /// Observed correctness of comparable predictions in the public calibration set.
+    /// Absent for thoughts and possibilities, and when the caller resolved a participant.
     pub calibrated_confidence: Option<f32>,
+    /// `Asserted` for narration, `Reported` for a character's statement, and `Embedded` for what
+    /// a character only thinks, wishes or denies.
+    #[cfg_attr(feature = "serde", serde(default = "asserted"))]
+    pub factuality: Factuality,
+    #[cfg_attr(feature = "serde", serde(default = "actual"))]
+    pub modality: Modality,
+    /// The character who makes a reported statement, when known.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub speaker: Option<String>,
+    /// Absent for relations read from conversation structure and for Chinese.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub evidence: Option<FactEvidence>,
 }
 
 impl DocumentAnalysis {

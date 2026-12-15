@@ -43,9 +43,87 @@ pub struct PhraseRule {
     pub passive: bool,
 }
 
+/// Relations whose converse is the same fact, by their names before ontology mapping.
+pub fn is_symmetric(relation: &str) -> bool {
+    matches!(
+        relation,
+        "acquaintance_of"
+            | "ally_of"
+            | "argues_with"
+            | "broke_up_with"
+            | "classmate_of"
+            | "colleague_of"
+            | "companion_of"
+            | "cousin_of"
+            | "coworker_of"
+            | "dating"
+            | "divorced"
+            | "enemy_of"
+            | "engaged_to"
+            | "ex_of"
+            | "fiance_of"
+            | "friend_of"
+            | "lives_with"
+            | "lover_of"
+            | "meets"
+            | "neighbor_of"
+            | "partner_of"
+            | "rival_of"
+            | "roommate_of"
+            | "sibling_of"
+            | "spouse_of"
+            | "twin_of"
+            | "works_with"
+    )
+}
+
+/// Whether a lowercase word list contains `word` in any capitalization.
+pub(super) fn lists(list: &[&str], word: &str) -> bool {
+    // Most entries differ in length or first letter, which is cheaper to see than to compare whole.
+    let initial = word.bytes().next().unwrap_or(0) | 0x20;
+    list.iter().any(|entry| {
+        entry.len() == word.len()
+            && entry.bytes().next().unwrap_or(0) | 0x20 == initial
+            && word.eq_ignore_ascii_case(entry)
+    })
+}
+
+/// Counting words up to ninety.
+pub(super) const CARDINALS: &[&str] = &[
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+];
+
 /// Vocabulary and relation rules for a language.
 pub struct LanguagePack {
     pub sentence_openers: &'static [&'static str],
+    /// Openers that never begin a name, wherever they are capitalized.
+    pub function_words: &'static [&'static str],
     pub name_particles: &'static [&'static str],
     pub honorifics: &'static [&'static str],
     pub honorific_qualifiers: &'static [&'static str],
@@ -111,6 +189,7 @@ pub struct LanguagePack {
 
 pub static ENGLISH: LanguagePack = LanguagePack {
     sentence_openers: SENTENCE_OPENERS,
+    function_words: FUNCTION_WORDS,
     name_particles: NAME_PARTICLES,
     honorifics: HONORIFICS,
     honorific_qualifiers: HONORIFIC_QUALIFIERS,
@@ -153,6 +232,7 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "exclaimed",
         "exclaims",
         "shouted",
+        "lied",
         "shouts",
         "called",
         "calls",
@@ -314,6 +394,83 @@ const SENTENCE_OPENERS: &[&str] = &[
     "tonight", "was", "were", "what", "when", "where", "which", "while", "who", "whom", "whose",
     "why", "with", "yesterday", "yet", "your",
     "about", "above", "across", "against", "along", "among", "amongst", "around", "behind", "below", "beneath", "beside", "besides", "between", "beyond", "down", "during", "inside", "into", "near", "off", "out", "outside", "over", "past", "through", "throughout", "toward", "towards", "under", "until", "up", "upon", "within", "without",
+    "unless", "except", "than", "whatever", "whenever", "wherever", "whoever", "whether",
+    "actually", "afterward", "afterwards", "apparently", "briefly", "carefully", "certainly",
+    "clearly", "evidently", "eventually", "finally", "fortunately", "gently", "gradually",
+    "immediately", "obviously", "possibly", "presently", "presumably", "probably", "quickly",
+    "quietly", "reportedly", "silently", "slowly", "softly", "supposedly", "surely",
+    "unfortunately",
+    "nothing", "everything", "something", "anything", "everyone", "everybody", "someone",
+    "somebody", "nobody", "anyone", "anybody", "none",
+    "good", "goodness", "great", "heavens", "damn", "hell", "okay", "yeah", "hey", "sorry", "please",
+    "stop", "wait", "look", "listen",
+    "according", "already", "can", "could", "luckily", "might", "must", "one", "poor", "rumor", "rumour", "shall", "should", "would",
+    "ask", "call", "come", "get", "give", "go", "keep", "leave", "let", "like", "say", "see", "take",
+    "tell", "thank", "think",
+];
+
+const FUNCTION_WORDS: &[&str] = &[
+    "footnote",
+    "illustration",
+    "such",
+    "thee",
+    "thine",
+    "thou",
+    "thy",
+    "ye",
+    "although",
+    "and",
+    "as",
+    "because",
+    "but",
+    "by",
+    "did",
+    "does",
+    "for",
+    "from",
+    "had",
+    "has",
+    "have",
+    "he",
+    "here",
+    "him",
+    "how",
+    "if",
+    "in",
+    "into",
+    "is",
+    "nor",
+    "not",
+    "of",
+    "or",
+    "she",
+    "than",
+    "that",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "though",
+    "to",
+    "unless",
+    "until",
+    "upon",
+    "was",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "whom",
+    "whose",
+    "why",
+    "with",
+    "without",
 ];
 
 // Particles continue existing names. The genitive link “of” must stay outside the mention.

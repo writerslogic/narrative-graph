@@ -9,6 +9,9 @@ pub enum NarrativeGraphError {
     UnsupportedSyntaxLanguage,
     InvalidPassage(usize),
     InvalidEvidenceSpan([usize; 2]),
+    InvalidEvidenceConfidence(f32),
+    /// The flag given to [`Context::with_cancellation`](crate::Context::with_cancellation) was set.
+    Cancelled,
 }
 
 impl fmt::Display for NarrativeGraphError {
@@ -30,6 +33,11 @@ impl fmt::Display for NarrativeGraphError {
             NarrativeGraphError::InvalidEvidenceSpan([start, end]) => {
                 write!(f, "Invalid evidence span {start}..{end}")
             }
+            NarrativeGraphError::InvalidEvidenceConfidence(value) => write!(
+                f,
+                "Evidence confidence must be between 0.0 and 1.0, got {value}"
+            ),
+            NarrativeGraphError::Cancelled => write!(f, "Extraction was cancelled"),
         }
     }
 }

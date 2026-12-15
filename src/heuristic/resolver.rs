@@ -4,14 +4,16 @@ mod model;
 mod reconstruct;
 mod speech;
 
+use super::context::Context;
 use super::coreference::{Document, Sentence};
 use super::dialogue::QuoteMerging;
 use super::entities::{self, EntityCandidate};
 use super::identities;
 use super::kinds::{self, Kind};
-use super::pack::ENGLISH;
+use super::pack::{lists, ENGLISH};
+use super::words::WordTable;
 use super::DocumentEvidence;
-use crate::{CharacterProfile, DialogueLine, Gender, Options};
+use crate::{CharacterProfile, DialogueLine, Gender, Options, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Identity inference used by the document reader.
@@ -63,6 +65,8 @@ struct Occurrence {
     id: Identity,
     quoted: bool,
     direct: bool,
+    /// Whether running narration uses the name, which headings and telegrams do not show.
+    narrated: bool,
 }
 
 struct People<'a> {
@@ -156,11 +160,7 @@ impl<'a> People<'a> {
         profiles: &'a [CharacterProfile],
         options: &'a Options,
     ) -> Self {
-        let ids: BTreeMap<_, _> = profiles
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.id.as_str(), i))
-            .collect();
+        let ids = by_id(profiles);
         let narrator = document.narrator().and_then(|id| ids.get(id).copied());
         let mut names = Vec::new();
         let mut frequency = vec![0u8; profiles.len()];
@@ -169,7 +169,8 @@ impl<'a> People<'a> {
                 let Some(&id) = ids.get(m.normalized.as_str()) else {
                     continue;
                 };
-                if !m.pronoun && !m.quoted {
+                let narrated = !m.pronoun && !super::names::in_shouting(sentence.text, m);
+                if narrated && !m.quoted {
                     frequency[id] = (frequency[id] + 1).min(30);
                 }
                 names.push(Occurrence {
@@ -177,6 +178,7 @@ impl<'a> People<'a> {
                     id,
                     quoted: m.quoted,
                     direct: !m.pronoun,
+                    narrated,
                 });
             }
         }
@@ -212,7 +214,7 @@ impl<'a> People<'a> {
             {
                 mention.quoted = true;
             }
-            if mention.direct && !mention.quoted {
+            if mention.narrated && !mention.quoted {
                 let count = &mut self.frequency[mention.id];
                 *count = (*count + 1).min(30);
             }
@@ -273,9 +275,14 @@ fn bind_report_names(
             .filter(|a| a.starts_with(char::is_uppercase))
         {
             let name = identities::form(alias);
-            let mut tokens = name
+            let tokens: Vec<&str> = name
                 .split_whitespace()
-                .filter(|w| !ENGLISH.honorifics.contains(w));
+                .filter(|w| !ENGLISH.honorifics.contains(w))
+                .collect();
+            if super::names::is_lady(&tokens) {
+                continue;
+            }
+            let mut tokens = tokens.into_iter();
             for part in [tokens.next(), tokens.next_back()].into_iter().flatten() {
                 if fixed.contains(part) {
                     continue;
@@ -316,12 +323,15 @@ fn bind_report_names(
 }
 
 pub(super) fn resolve(
-    text: &str,
+    words: &WordTable<'_>,
     document: &Document<'_>,
     options: &Options,
+    context: &Context,
     mentions: &mut [Vec<EntityCandidate>],
     evidence: &mut DocumentEvidence,
-) {
+) -> Result<()> {
+    context.proceed()?;
+    let text = words.text();
     let profiles = &mut evidence.characters;
     let dialogue = &mut evidence.dialogue;
     let trace = evidence.hypotheses.as_mut();
@@ -330,7 +340,7 @@ pub(super) fn resolve(
     revise_descriptions(document, mentions, profiles, options);
     recover_narrative_subjects(document, mentions);
     if !evidence.merging.reconstructs() && dialogue.lines.is_empty() && !text.contains('‘') {
-        return;
+        return Ok(());
     }
 
     if evidence.merging.reconstructs() && options.cast.is_empty() {
@@ -372,18 +382,16 @@ pub(super) fn resolve(
             if sentence.quotes.ranges().is_empty() {
                 continue;
             }
-            let pronominal_tag = entities::extract_pronouns(sentence.text, &ENGLISH)
-                .iter()
-                .any(|p| {
-                    matches!(p.text, "he" | "she")
-                        && !sentence.quotes.inside(p.start)
-                        && super::dialogue::names_quoted_speaker(
-                            sentence.text,
-                            [p.start, p.end],
-                            &sentence.quotes,
-                            &ENGLISH,
-                        )
-                });
+            let pronominal_tag = sentence.pronouns.iter().any(|p| {
+                matches!(p.text, "he" | "she")
+                    && !sentence.quotes.inside(p.start)
+                    && super::dialogue::names_quoted_speaker(
+                        sentence.text,
+                        [p.start, p.end],
+                        &sentence.quotes,
+                        &ENGLISH,
+                    )
+            });
             if pronominal_tag {
                 if let Some(m) = speech::adjacent_subject(
                     text,
@@ -433,7 +441,7 @@ pub(super) fn resolve(
                 }
             }
         }
-        let common = super::dialogue::common_words(text, proposed.iter().copied());
+        let common = words.common(proposed.iter().copied());
         for id in proposed.into_iter().filter(|id| !common.contains(*id)) {
             additions.insert(
                 id.to_string(),
@@ -483,6 +491,7 @@ pub(super) fn resolve(
             }),
     );
 
+    context.proceed()?;
     let mut people = People::read(document, mentions, profiles, options);
     if evidence.merging.reconstructs() && !document.single_quotes.is_empty() {
         people.mark_single_quoted_mentions(document, mentions);
@@ -568,6 +577,7 @@ pub(super) fn resolve(
         nested: &nested_spans,
         vocatives: &vocatives,
     };
+    context.proceed()?;
     let mut quote_rows = speech::reading(
         text,
         &people,
@@ -588,6 +598,7 @@ pub(super) fn resolve(
             speech::Reading::Earlier,
         )
     });
+    context.proceed()?;
     let preparation = started.map(|start| start.elapsed().as_nanos());
     let started = trace.as_ref().map(|_| std::time::Instant::now());
     let mut chosen = decode::speakers(&quote_rows, evidence.resolution, evidence.merging, false);
@@ -743,6 +754,7 @@ pub(super) fn resolve(
             })
         })
         .collect();
+    context.proceed()?;
     ground_pronouns(
         document,
         mentions,
@@ -763,6 +775,7 @@ pub(super) fn resolve(
         .iter()
         .filter(|line| line.speaker.is_none() || line.listener.is_none())
         .count();
+    Ok(())
 }
 
 fn opening_addressee<'a>(
@@ -804,7 +817,7 @@ fn opening_addressee<'a>(
         .strip_prefix(',')?
         .trim_start();
     let word = address.split(|c: char| !c.is_alphabetic()).next()?;
-    if !SECOND_PERSON.iter().any(|p| word.eq_ignore_ascii_case(p)) {
+    if !lists(SECOND_PERSON, word) {
         return None;
     }
     let recognized = people.ids.contains_key(mention.normalized.as_str());
@@ -916,7 +929,7 @@ fn revise_descriptions(
     let people = People::read(document, mentions, profiles, options);
     let anchors = &people.names;
     for (sentence, entities) in document.sentences.iter().zip(mentions) {
-        for ([start, end], owners) in document.description_options(sentence, &ENGLISH) {
+        for ([start, end], owners) in document.description_options(sentence) {
             if entities
                 .iter()
                 .chain(sentence.descriptions())
@@ -962,11 +975,20 @@ fn revise_descriptions(
                         end,
                         pronoun: false,
                         quoted: sentence.quotes.inside(start),
+                        supplied: None,
                     },
                 );
             }
         }
     }
+}
+
+fn by_id(profiles: &[CharacterProfile]) -> BTreeMap<&str, Identity> {
+    profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.id.as_str(), i))
+        .collect()
 }
 
 fn revise_names(
@@ -978,11 +1000,7 @@ fn revise_names(
     let mut revised = BTreeMap::new();
     let mut names: BTreeMap<String, Vec<(Identity, usize)>> = BTreeMap::new();
     let mut full_at = BTreeMap::new();
-    let ids: BTreeMap<_, _> = profiles
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.id.as_str(), i))
-        .collect();
+    let ids = by_id(profiles);
     for (sentence, entities) in document.sentences.iter().zip(mentions.iter()) {
         for m in entities.iter().filter(|m| !m.pronoun && !m.quoted) {
             let Some(&id) = ids.get(m.normalized.as_str()) else {
@@ -999,6 +1017,9 @@ fn revise_names(
             if let Some(last) = tokens.last() {
                 let position = sentence.start + m.start;
                 full_at.insert(position, id);
+                if super::names::tells_apart(first) || super::names::is_lady(&[first, last]) {
+                    continue;
+                }
                 for word in [first, last] {
                     names
                         .entry(word.to_string())
@@ -1111,13 +1132,12 @@ fn ground_pronouns(
                     m.normalized = people.id(id).to_string();
                 }
             } else if !entities.iter().any(|m| a < m.end && m.start < b) {
-                if let Some(pronoun) = entities::extract_pronouns(&sentence.text[a..b], &ENGLISH)
+                if let Some(pronoun) = sentence
+                    .pronouns
                     .iter()
-                    .find(|p| p.start == 0 && p.end == b - a)
+                    .find(|p| p.start == a && p.end == b)
                 {
-                    let mut m = pronoun.mention(people.id(id));
-                    m.start = a;
-                    m.end = b;
+                    let m = pronoun.mention(people.id(id));
                     let at = entities.partition_point(|other| other.start < a);
                     entities.insert(at, m);
                 }

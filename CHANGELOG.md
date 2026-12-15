@@ -29,9 +29,37 @@ and verification.
 - `DocumentAnalysis.locks`, `transfers` and `attributes` report things
   locked or unlocked, objects passing between characters, and eye, hair and
   beard colour, complexion, skin and age, each with source spans.
+- `FactOccurrence` carries `factuality`, `modality`, the `speaker` who makes
+  the claim, and `evidence`: the sentence, the cue words and each
+  participant's words. `AggregateTriple.reported` marks facts that only
+  characters state.
+- `Options.selection` chooses which statements reach candidates, aggregates
+  and conflicts: `high_precision`, `standard` (the default) or `discovery`.
+- `Context` accepts mentions and speakers resolved elsewhere, which fill only
+  what the text leaves unresolved, and a cancellation flag. Node takes the
+  same evidence in `analyzeDocumentNapi`, and the CLI in `--resolved`.
+- `Series::refresh_chapter` and `refresh_all` (`refreshChapters` in Node) read
+  only chapters whose text or context changed, optionally on several threads,
+  and return the facts added, changed and removed.
 
 ### Changed
 
+- Relations the text only thinks, dreams, wishes, doubts or calls possible no
+  longer reach candidates, aggregates or conflicts. Set `selection` to
+  `discovery` for the earlier behaviour.
+- Symmetric relations such as `friend_of` and `spouse_of` list their IDs
+  alphabetically, so both phrasings are one aggregate and a denial conflicts
+  in either direction. A rejection matches in either direction too.
+- Headings, ordinary words that open a clause or are shouted, and blank lines
+  no longer start or extend a name. "Saint Jude's Hospital" and "House of
+  Ash" are one mention each, typed by their head noun.
+- A surname or first name that two people share is no longer given to the
+  better attested one.
+- A character's ID uses the name the text uses most, without a word that only
+  came before it: `emma` rather than `to_emma`, `elizabeth` rather than
+  `lizzie`. Stored IDs from earlier versions can differ.
+- Every character has a mention. A character always written with an article,
+  such as "the Invisible Man", lists that form as an alias.
 - Quotations that narration interrupts to report them are one dialogue line.
 - Explicit single-person addresses ground second-person event arguments
   within the spoken turn. Embedded reports retain their own scope and
@@ -39,11 +67,39 @@ and verification.
 - Profiles that name one person, such as Voss and Mr. Voss or Ned and
   Edward, are joined into one character. A female title, or a given-name
   title such as Sir, keeps names apart.
+- The same joining covers a surname used alone beside its only full name, a
+  "Miss Vane" whose sister is not a "Miss Adela", a given name beside its one
+  full name, and a first-person narrator whom only others name. "Mrs. Charles
+  Vane" is a different person from Mr. Charles Vane, "Mr. John Vane" from a
+  brother called "Mr. Vane", and "Hamid Begum" from Hamid.
+- Two people who answer each other for four lines or more are recorded as
+  `speaks_to`, at low confidence, where no narration says that they talk.
 - With a cast, only a member is addressed, so a place read as a name no
   longer cuts a two-person exchange.
 - An object pronoun never refers to the subject of its own verb ("Nora
   handed her the plate"), an object "it" is no evidence that the name before
   it is a thing, and "I" ends no name.
+
+### Fixed
+
+- Relations in a document's timeline and analysis use the final character IDs.
+  Before, a relation could name an ID that an identity merge had removed.
+- The npm archive includes every type file its declarations import.
+- Italic marks, ellipses, slashes, guillemets, shouted contractions and
+  shouted sentences no longer become part of a name, and "d'Arcy" stays whole.
+- "So do I. He left", "etc. Elena left" and "No. Elena left" are two sentences
+  each.
+- "The man" and other descriptions that fit almost anyone name a character only
+  near where the text ties them together, not for the whole book, and are no
+  longer aliases.
+- "Young Jerry" and "Jerry" are two people.
+- A claim cited with "according to" belongs to its source, and what the
+  narration calls a lie does not hold.
+- A title begins a new name: "On Monday Miss Vane" names Miss Vane.
+- Narration between two lines no longer carries the order of speakers across
+  it, and "said he" never gives a line to a woman.
+- "With a smile replied" and "after a moment added" no longer make the smile or
+  the moment the speaker.
 
 ### Single-package distribution prepared in 0.3.2
 

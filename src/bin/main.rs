@@ -4,8 +4,9 @@ use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
 use narrative_graph::{
-    analyze_document, analyze_document_with_syntax, extract_candidate_triples, Language, Options,
-    SourcePassage, SyntaxInference, SyntaxToken,
+    analyze_document_in, analyze_document_with_syntax, extract_candidate_triples, Language,
+    Options, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
+    SyntaxToken,
 };
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -31,6 +32,15 @@ enum Command {
         /// Language of the text
         #[arg(long, value_enum, default_value_t = Lang::English)]
         language: Lang,
+
+        /// Which statements reach candidates, aggregates and conflicts
+        #[arg(long, value_enum, default_value_t = Level::Standard)]
+        selection: Level,
+
+        /// JSON identities resolved elsewhere, as {"narrator", "mentions", "speakers"} with
+        /// half-open UTF-8 byte offsets. They fill what the text leaves unresolved
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        resolved: Option<PathBuf>,
 
         /// JSON dependency tokens with half-open UTF-8 byte offsets
         #[arg(long, value_name = "FILE")]
@@ -71,6 +81,10 @@ enum Command {
         #[arg(long, value_enum, default_value_t = Lang::English)]
         language: Lang,
 
+        /// Which statements to report
+        #[arg(long, value_enum, default_value_t = Level::Standard)]
+        selection: Level,
+
         /// Directory containing a local student checkpoint
         #[cfg(feature = "model")]
         #[arg(long, value_name = "DIRECTORY")]
@@ -82,6 +96,48 @@ enum Command {
 enum Lang {
     English,
     Chinese,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Level {
+    /// Facts the narration states outright
+    HighPrecision,
+    /// Adds facts that characters state
+    Standard,
+    /// Adds possible, imagined and disputed claims
+    Discovery,
+}
+
+impl From<Level> for Selection {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::HighPrecision => Self::HighPrecision,
+            Level::Standard => Self::Standard,
+            Level::Discovery => Self::Discovery,
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Resolved {
+    narrator: Option<String>,
+    #[serde(default)]
+    mentions: Vec<ResolvedMention>,
+    #[serde(default)]
+    speakers: Vec<ResolvedSpeaker>,
+}
+
+impl From<Resolved> for narrative_graph::Context {
+    fn from(resolved: Resolved) -> Self {
+        let context = Self::default()
+            .with_resolved_mentions(resolved.mentions)
+            .with_resolved_speakers(resolved.speakers);
+        match resolved.narrator {
+            Some(narrator) => context.with_narrator(&narrator),
+            None => context,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -152,6 +208,8 @@ fn main() -> anyhow::Result<()> {
     if let Command::Document {
         input,
         language,
+        selection,
+        resolved,
         syntax,
         passages,
         syntax_mode,
@@ -163,6 +221,7 @@ fn main() -> anyhow::Result<()> {
         let text = read_input(&input)?;
         let options = Options {
             language: language.into(),
+            selection: selection.into(),
             ..Options::default()
         };
         let mut out = BufWriter::new(io::stdout().lock());
@@ -185,7 +244,17 @@ fn main() -> anyhow::Result<()> {
         } else if let Some(mode) = resolution {
             analyze_document_with_resolution(&text, &options, mode.into(), merging)?
         } else {
-            analyze_document(&text, &options)?
+            let context = match resolved {
+                Some(path) => {
+                    let file = fs::File::open(&path)
+                        .with_context(|| format!("Open {}", path.display()))?;
+                    serde_json::from_reader::<_, Resolved>(BufReader::new(file))
+                        .with_context(|| format!("Read resolved evidence from {}", path.display()))?
+                        .into()
+                }
+                None => Default::default(),
+            };
+            analyze_document_in(&text, &options, &context)?
         };
         let encoded = if let Some(path) = passages {
             let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
@@ -207,6 +276,7 @@ fn main() -> anyhow::Result<()> {
         min_confidence,
         format,
         language,
+        selection,
         #[cfg(feature = "model")]
         model,
     } = command
@@ -221,6 +291,7 @@ fn main() -> anyhow::Result<()> {
         rejections: Default::default(),
         ontology: Default::default(),
         language: language.into(),
+        selection: selection.into(),
         ..Options::default()
     };
     #[cfg(feature = "model")]

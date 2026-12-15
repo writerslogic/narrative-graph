@@ -4,7 +4,8 @@
 /** Runs on the libuv worker pool. Options are validated before queuing. */
 export declare function analyzeAsyncNapi(text: string, opts?: NapiOptions | undefined | null): Promise<NapiAnalysis>
 
-export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null): NapiDocumentAnalysis
+/** `evidence` fills what the text leaves unresolved and never replaces what it states. */
+export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
 export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null): NapiDocumentAnalysis
 
@@ -30,6 +31,8 @@ export interface NapiAggregateTriple {
   /** `[start, end)` in UTF-16 code units. */
   spans: Array<Array<number>>
   rules: Array<string>
+  /** Only characters state the fact, never the narration. */
+  reported: boolean
 }
 
 export interface NapiAnalysis {
@@ -56,6 +59,18 @@ export interface NapiChapterFactOccurrence {
   book: number
   chapter: number
   fact: NapiFactOccurrence
+}
+
+export interface NapiChapterInput {
+  book: number
+  chapter: number
+  text: string
+  evidence?: NapiResolvedEvidence
+}
+
+export interface NapiChapterPosition {
+  book: number
+  chapter: number
 }
 
 export interface NapiChapterSpan {
@@ -102,6 +117,8 @@ export interface NapiDialogueLine {
   spokenSpans: Array<Array<number>>
   /** The speech tag naming the speaker, in UTF-16 code units. */
   tagSpan?: Array<number>
+  /** The speaker came from the caller's evidence, not from the text. */
+  supplied: boolean
 }
 
 export interface NapiDialogueResponse {
@@ -139,12 +156,26 @@ export interface NapiEventCandidate {
   trigger: Array<number>
 }
 
+/** The source text behind one relation, in UTF-16 code units. */
+export interface NapiFactEvidence {
+  sentence: [number, number]
+  /** The words that state the relation. */
+  cue: [number, number]
+  subject: NapiMentionEvidence
+  object: NapiMentionEvidence
+}
+
 export interface NapiFactOccurrence {
   candidate: NapiTripleCandidate
   polarity: string
   state?: string
   endsState: boolean
   calibratedConfidence?: number
+  factuality: import('./bindings/Factuality.js').Factuality
+  modality: import('./bindings/Modality.js').Modality
+  /** The character who makes the claim, when it is not the narration's. */
+  speaker?: string
+  evidence?: NapiFactEvidence
 }
 
 export interface NapiFamilyLink {
@@ -174,6 +205,13 @@ export interface NapiLockEvidence {
   trigger: Array<number>
 }
 
+export interface NapiMentionEvidence {
+  span: [number, number]
+  kind: import('./bindings/MentionKind.js').MentionKind
+  /** The caller's confidence when its evidence identified this mention. */
+  supplied?: number
+}
+
 export interface NapiOptions {
   aliases?: Record<string, string>
   minConfidence?: number
@@ -185,6 +223,8 @@ export interface NapiOptions {
   cast?: Array<NapiCastMember>
   /** Pairs of names, by id or alias, that are different people. */
   separate?: Array<Array<string>>
+  /** Which statements reach candidates, aggregates and conflicts. Defaults to `"standard"`. */
+  selection?: import('./bindings/Selection.js').Selection
 }
 
 export interface NapiProposition {
@@ -234,6 +274,32 @@ export interface NapiRejection {
   object: string
 }
 
+/** What the caller knows about one text, such as a coreference model's output. */
+export interface NapiResolvedEvidence {
+  /** The canonical ID of a first-person narrator. */
+  narrator?: string
+  mentions?: Array<NapiResolvedMention>
+  speakers?: Array<NapiResolvedSpeaker>
+}
+
+export interface NapiResolvedMention {
+  /** `[start, end)` in UTF-16 code units. */
+  span: [number, number]
+  /** A canonical ID, or any name the text or options give to exactly one character. */
+  name: string
+  /** From 0 to 1. */
+  confidence: number
+}
+
+export interface NapiResolvedSpeaker {
+  /** The quoted words, as `[start, end)` in UTF-16 code units. */
+  quote: [number, number]
+  /** A canonical ID, or any name the text or options give to exactly one character. */
+  speaker: string
+  /** From 0 to 1. */
+  confidence: number
+}
+
 export interface NapiSeriesAggregate {
   subject: string
   relation: string
@@ -242,6 +308,18 @@ export interface NapiSeriesAggregate {
   confidence: number
   spans: Array<NapiChapterSpan>
   rules: Array<string>
+  /** No chapter's narration states the fact. */
+  reported: boolean
+}
+
+export interface NapiSeriesDelta {
+  /** Chapters that were read. Chapters with unchanged input are skipped. */
+  read: Array<NapiChapterPosition>
+  added: Array<NapiSeriesAggregate>
+  /** Facts whose evidence, confidence or source positions differ, as they now stand. */
+  changed: Array<NapiSeriesAggregate>
+  /** Facts that no chapter supports any longer, as they last stood. */
+  removed: Array<NapiSeriesAggregate>
 }
 
 /** A source token with a UTF-16 range and an index into the same token array. */
@@ -271,6 +349,12 @@ export interface NapiTripleCandidate {
   span: Array<number>
   rule: string
 }
+
+/**
+ * Reads each chapter whose text or evidence changed, on at most `workers` threads, and returns
+ * how the graph changed. An error leaves the series unchanged.
+ */
+export declare function refreshSeriesChapters(binding: unknown, chapters: Array<NapiChapterInput>, workers?: number | undefined | null): NapiSeriesDelta
 
 export declare function removeSeriesChapter(binding: unknown, book: number, chapter: number): boolean
 

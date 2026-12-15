@@ -241,6 +241,7 @@ fn parse_predictions(raw: &str, items: &[Item]) -> Vec<AggregateTriple> {
             confidence: 1.0,
             spans: vec![[item.start, item.start]],
             rules: vec!["prediction".to_string()],
+            reported: false,
         });
     }
     out

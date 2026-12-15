@@ -225,14 +225,24 @@ fn track(turns: &[Turn], chosen: &mut Vec<Option<Identity>>, earlier: bool, reco
                 });
             }
         }
-        pending.sort_unstable_by(|a, b| {
+        let better = |a: &Hypothesis, b: &Hypothesis| {
             b.score
                 .total_cmp(&a.score)
                 .then(a.parent.cmp(&b.parent))
                 .then(a.speaker.cmp(&b.speaker))
-        });
+        };
+        // Enough survivors nearly always stand among the best few, so order the rest only if needed.
+        let head = pending.len().min(2 * BEAM_WIDTH);
+        if head < pending.len() {
+            pending.select_nth_unstable_by(head, better);
+        }
+        pending[..head].sort_unstable_by(better);
         let mut survivors = Vec::with_capacity(BEAM_WIDTH);
-        for hypothesis in pending.iter().copied() {
+        for at in 0..pending.len() {
+            if at == head {
+                pending[head..].sort_unstable_by(better);
+            }
+            let hypothesis = pending[at];
             if survivors.iter().any(|s: &Hypothesis| {
                 s.speaker == hypothesis.speaker
                     && s.before == hypothesis.before

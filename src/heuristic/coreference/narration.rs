@@ -1,4 +1,5 @@
 use super::{words, Sentence};
+use crate::heuristic::pack::lists;
 use crate::heuristic::{
     dialogue,
     entities::{self, EntityCandidate},
@@ -44,17 +45,18 @@ pub(super) fn sustained_first_person(
                         continue;
                     }
                     told_by_narrator |= w == "I" || w.eq_ignore_ascii_case("my");
-                    document |= [
-                        "diary",
-                        "letter",
-                        "account",
-                        "memoir",
-                        "testimony",
-                        "journal",
-                        "note",
-                    ]
-                    .iter()
-                    .any(|kind| w.eq_ignore_ascii_case(kind));
+                    document |= lists(
+                        &[
+                            "diary",
+                            "letter",
+                            "account",
+                            "memoir",
+                            "testimony",
+                            "journal",
+                            "note",
+                        ],
+                        w,
+                    );
                 }
                 if document && !told_by_narrator {
                     return false;
@@ -89,10 +91,7 @@ pub(super) fn sustained_first_person(
                         pack,
                     );
                 }
-            } else if ["my", "mine", "myself", "me"]
-                .iter()
-                .any(|p| word.eq_ignore_ascii_case(p))
-            {
+            } else if lists(&["my", "mine", "myself", "me"], word) {
                 first_person = true;
             }
         }
