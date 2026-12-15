@@ -89,6 +89,10 @@ fn a_wife_under_her_husbands_name_is_herself() {
     let text = "Mr. Charles Wexley drove the car. He was angry. Mr. Charles Wexley shouted.\n\n\
         Mrs. Charles Wexley wept. She wanted to stop. Mrs. Charles Wexley shut her eyes.";
     assert_apart(text, ["Mr. Charles Wexley", "Mrs. Charles Wexley"]);
+    let text = "Joe Wexley mended the gate. He whistled. Joe came in. Joe sat down.\n\n\
+        Mrs. Joe Wexley scolded. She was tall. Mrs. Joe swept the floor. Mrs. Joe frowned.";
+    assert_apart(text, ["Joe Wexley", "Mrs. Joe Wexley"]);
+    assert_same(text, ["Mrs. Joe", "Mrs. Joe Wexley"]);
     let text = "At dusk Hamid poured the coffee. He laughed. Then Hamid sat down.\n\n\
         Hamid Begum spoke from behind the curtain. Nobody saw Hamid Begum.";
     assert_apart(text, ["Hamid", "Hamid Begum"]);

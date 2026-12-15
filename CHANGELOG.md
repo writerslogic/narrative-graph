@@ -70,10 +70,13 @@ and verification.
 - The same joining covers a surname used alone beside its only full name, a
   "Miss Vane" whose sister is not a "Miss Adela", a given name beside its one
   full name, and a first-person narrator whom only others name. "Mrs. Charles
-  Vane" is a different person from Mr. Charles Vane, "Mr. John Vane" from a
-  brother called "Mr. Vane", and "Hamid Begum" from Hamid.
+  Vane" is the same person as "Mrs. Charles" and not Mr. Charles Vane. "Mr.
+  John Vane" stays apart from a brother called "Mr. Vane", and "Hamid Begum"
+  from Hamid.
 - Two people who answer each other for four lines or more are recorded as
   `speaks_to`, at low confidence, where no narration says that they talk.
+- `calibrated_confidence` uses the reviewed predictions that are still made:
+  turns 5 of 8, nominal relations 7 of 8 and exact phrases 15 of 19.
 - With a cast, only a member is addressed, so a place read as a name no
   longer cuts a two-person exchange.
 - An object pronoun never refers to the subject of its own verb ("Nora

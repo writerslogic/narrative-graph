@@ -818,16 +818,17 @@ annotated realis trigger. [LitBank dataset](https://github.com/dbamman/litbank),
 
 | LitBank check | Correct | Predictions | Gold with a named anchor |
 |---|---:|---:|---:|
-| Pronoun links | 1,404 | 2,348 | 9,924 |
-| Description links | 8 | 14 | 1,549 |
+| Pronoun links | 1,739 | 5,556 | 9,924 |
+| Description links | 20 | 189 | 1,549 |
 
 The event trigger labels overlap both detected deaths and one of two
 detected journeys. The existing six-book public relation evaluation finds
-13 of 224 labels with 5 extra predictions on labeled sentences. That gives
-0.058 recall over all tiers and 0.722 precision.
+10 of 224 labels with 3 extra predictions on labeled sentences. That gives
+0.045 recall over all tiers and 0.769 precision. The version before the
+2026-12-15 name and turn changes found 13 with 5 extra.
 
 The relation review is stored in `tests/corpus/litbank-calibration.tsv`.
-The fixture retains 94 predictions reviewed against their surrounding
+The fixture retains 66 predictions reviewed against their surrounding
 prose in complete LitBank books. One verdict was unclear. It records the
 book, byte span, candidate, polarity and rule so the test can verify the
 same predictions are being scored. The six existing evaluation novels
@@ -839,22 +840,26 @@ The review took at most one candidate per book and rule family. Candidates
 were ranked by a SHA-256 hash prefixed by the sample seed `20261123`.
 Exact phrases and inferred turns received additional fit examples from
 the same ranking. Predictions removed by subsequent rule fixes were
-discarded from the fixture.
+discarded from the fixture. On 2026-12-15 that removed 23 judged wrong and
+5 judged right, and 12 rows took the new ID of the same person or the
+canonical order of a symmetric relation. The rows that remain are
+predictions that successive versions agree on, so they may overstate how
+often a new prediction is right.
 
 Each estimate is `(correct + 4 × heuristic) / (observations + 4)`.
 Families need at least five fit verdicts.
 
 | Family | Correct | Fit verdicts |
 |---|---|---|
-| Inferred dialogue turn | 9 | 23 |
+| Inferred dialogue turn | 5 | 8 |
 | Explicit address | 10 | 10 |
-| Nominal relation | 7 | 10 |
-| Exact phrase | 15 | 22 |
+| Nominal relation | 7 | 8 |
+| Exact phrase | 15 | 19 |
 
-On the 23 supported predictions in the check split, Brier loss rose from
-0.2202 with heuristic scores to 0.2253 with the estimates. On the seven
+On the 16 supported predictions in the check split, Brier loss fell from
+0.1476 with heuristic scores to 0.1043 with the estimates. On the four
 supported predictions from the original public odd split, it moved from
-0.2271 to 0.2227. These checks provide limited evidence for choosing a
+0.2100 to 0.1737. These checks provide limited evidence for choosing a
 probability threshold.
 
 LitBank is by David Bamman and collaborators, licensed CC BY 4.0. These
