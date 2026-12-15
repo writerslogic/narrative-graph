@@ -7,7 +7,7 @@ use crate::heuristic::dialogue::quotes::QuoteMap;
 use crate::heuristic::entities::kinds::{self, Kind};
 use crate::heuristic::entities::register::{self, PronounClass, Register};
 use crate::heuristic::entities::{self, EntityCandidate, Pronoun};
-use crate::heuristic::pack::{lists, LanguagePack};
+use crate::heuristic::pack::{among, lists, LanguagePack};
 use crate::heuristic::relations::{self, Scope, Stance};
 use crate::heuristic::words::WordTable;
 use crate::heuristic::{dialogue, entities::identities, segment};
@@ -824,7 +824,7 @@ fn narrator_introductions<'a>(
                 (!m.quoted
                     && !narration::inside_single_quote(singles, sentence.start + m.start)
                     && [".", "!"].contains(&tail)
-                    && lists(&["my name is", "call me"], prefix))
+                    && among(&["my name is", "call me"], prefix))
                 .then_some(m.normalized.as_str())
             })
         })

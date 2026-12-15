@@ -1,5 +1,5 @@
 use super::{cue, Span};
-use crate::heuristic::pack::lists;
+use crate::heuristic::pack::among;
 use crate::{Modality, PropositionKind};
 use Modality::{Actual, Conditional, Future, Necessary, Possible};
 use PropositionKind::{
@@ -24,8 +24,9 @@ impl Token<'_> {
         self.entity.is_none() && self.word.eq_ignore_ascii_case(word)
     }
 
-    pub(super) fn in_set(self, words: &[&str]) -> bool {
-        self.entity.is_none() && lists(words, self.word)
+    #[inline(always)]
+    pub(super) fn in_set<const N: usize>(self, words: &[&str; N]) -> bool {
+        self.entity.is_none() && among(words, self.word)
     }
 
     pub(super) fn lexical(self) -> bool {
@@ -144,7 +145,7 @@ pub(super) fn polarity_marker(token: Token<'_>) -> bool {
 }
 
 pub(super) fn epistemic(word: &str) -> bool {
-    lists(
+    among(
         &[
             "maybe",
             "perhaps",
@@ -275,7 +276,7 @@ pub(super) fn time_expression(tokens: &[Token<'_>]) -> bool {
 }
 
 pub(super) fn object_pronoun(token: Token<'_>) -> bool {
-    lists(
+    among(
         &[
             "me",
             "us",
@@ -297,7 +298,7 @@ pub(super) fn object_pronoun(token: Token<'_>) -> bool {
 }
 
 fn subject_pronoun(token: Token<'_>) -> bool {
-    lists(
+    among(
         &[
             "i", "we", "you", "he", "she", "it", "they", "someone", "everyone", "nobody",
             "nothing", "who",

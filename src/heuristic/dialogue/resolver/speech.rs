@@ -1,7 +1,7 @@
 use super::{Identity, Occurrence, People};
 use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{lists, ENGLISH};
+use crate::heuristic::pack::{among, lists, ENGLISH};
 use crate::text::ceil_char_boundary;
 use crate::{DialogueLine, Gender};
 use std::collections::BTreeMap;
@@ -256,7 +256,7 @@ pub(super) fn paired_single_quotes(
                 .split(|c: char| !c.is_alphabetic())
                 .next()
                 .unwrap_or("");
-            if lists(
+            if among(
                 &["tis", "twas", "em", "til", "cause", "bout", "round"],
                 first,
             ) {

@@ -8,7 +8,7 @@ use super::dialogue::quotes::QuoteMap;
 use super::entities::kinds::{classify, Kind};
 use super::entities::register::Register;
 use super::entities::EntityCandidate;
-use super::pack::{is_symmetric, lists, LanguagePack, Slot, VerbRule};
+use super::pack::{among, is_symmetric, lists, LanguagePack, Slot, VerbRule};
 use crate::types::RelationshipState;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -663,7 +663,7 @@ pub(super) fn pronoun_fits_phrase(
         return true;
     }
     let word = entity.text.as_str();
-    if lists(&["my", "his", "their", "its", "our"], word) {
+    if among(&["my", "his", "their", "its", "our"], word) {
         return false;
     }
     if subject {

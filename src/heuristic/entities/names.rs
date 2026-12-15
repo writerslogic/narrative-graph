@@ -225,7 +225,7 @@ const WIFE_TITLES: &[&str] = &["mrs", "madame", "mme"];
 
 /// Give “Mrs. Charles Wilcox” an identity apart from her husband's where the text also has a
 /// “Mr. Charles Wilcox”, “Mr. Charles” or “Mrs. Charles”. Titles otherwise leave a full name's
-/// identity alone.
+/// identity alone. “Mrs. Manson” is nobody's short form where Medora Manson has that surname.
 pub(super) fn separate_wives(sentences: &mut [Sentence<'_>], opts: &Options, pack: &LanguagePack) {
     let split = |m: &EntityCandidate| {
         let lower = m.text.to_lowercase().replace('.', "");
@@ -245,6 +245,18 @@ pub(super) fn separate_wives(sentences: &mut [Sentence<'_>], opts: &Options, pac
             wives.entry(given).or_default().insert(name);
         }
     }
+    let names = || {
+        sentences
+            .iter()
+            .flat_map(|s| &s.named)
+            .map(|m| m.text.as_str())
+    };
+    let alone: BTreeSet<&str> = names().filter(|name| !name.contains(' ')).collect();
+    let surnames: BTreeSet<String> = names()
+        .filter_map(|name| name.split_once(' '))
+        .filter(|(given, surname)| alone.contains(given) && !surname.contains(' '))
+        .map(|(_, surname)| surname.to_lowercase())
+        .collect();
     for m in sentences.iter_mut().flat_map(|s| &mut s.named) {
         let Some((title, name)) = split(m).filter(|(title, _)| lists(WIFE_TITLES, title)) else {
             continue;
@@ -256,7 +268,7 @@ pub(super) fn separate_wives(sentences: &mut [Sentence<'_>], opts: &Options, pac
             continue;
         }
         let short = wives.get(given).filter(|names| names.contains(given));
-        if short.is_some_and(|names| names.len() == 2) {
+        if short.is_some_and(|names| names.len() == 2) && !surnames.contains(given) {
             m.normalized = format!("{title}_{given}");
         } else if short.is_some() || husbands.contains(&name) || husbands.contains(given) {
             m.normalized = format!("{title}_{name}");

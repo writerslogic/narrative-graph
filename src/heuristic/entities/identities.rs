@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const MALE_TITLES: &[&str] = &["mr", "mister", "monsieur", "herr", "signor", "señor"];
-const FEMALE_TITLES: &[&str] = &[
+pub(crate) const FEMALE_TITLES: &[&str] = &[
     "mrs",
     "madame",
     "mme",

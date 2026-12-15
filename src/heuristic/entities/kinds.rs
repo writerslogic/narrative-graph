@@ -1,7 +1,7 @@
 use crate::heuristic::entities::coreference::role_gender;
 use crate::heuristic::entities::register::Register;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{lists, LanguagePack, Slot};
+use crate::heuristic::pack::{among, lists, LanguagePack, Slot};
 use crate::heuristic::segment::is_section;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub fn classify(
     }
     let counted = rest.bytes().all(|b| b"IVXLCDM0123456789".contains(&b));
     let numbered = !rest.is_empty() && counted;
-    if numbered && lists(&["fig", "no", "vol"], first)
+    if numbered && among(&["fig", "no", "vol"], first)
         || (numbered || rest.is_empty()) && is_section(first)
     {
         return Kind::Thing;

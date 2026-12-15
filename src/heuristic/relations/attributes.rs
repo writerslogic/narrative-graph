@@ -1,7 +1,7 @@
 use crate::heuristic::entities::coreference::genitive_head;
 use crate::heuristic::entities::kinds::classify;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{lists, LanguagePack, Slot, CARDINALS};
+use crate::heuristic::pack::{among, lists, LanguagePack, Slot, CARDINALS};
 use crate::heuristic::relations::{
     clitic_len, conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
@@ -111,7 +111,7 @@ fn possessed(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)>
 
 fn had(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
     let (s, e) = next_word(text, at)?;
-    if !lists(&["had", "has"], &text[s..e]) {
+    if !among(&["had", "has"], &text[s..e]) {
         return None;
     }
     let mut from = e;
@@ -130,7 +130,7 @@ fn aged(text: &str, at: usize) -> Option<(&'static str, [usize; 2], usize)> {
         (text[s..e].eq_ignore_ascii_case("aged").then_some(e)?, false)
     } else {
         let (s, e) = next_word(text, at)?;
-        (lists(&["was", "is"], &text[s..e]).then_some(e)?, true)
+        (among(&["was", "is"], &text[s..e]).then_some(e)?, true)
     };
     let start = skip_space(text, value_at);
     let len = text[start..]

@@ -93,6 +93,10 @@ fn a_wife_under_her_husbands_name_is_herself() {
         Mrs. Joe Wexley scolded. She was tall. Mrs. Joe swept the floor. Mrs. Joe frowned.";
     assert_apart(text, ["Joe Wexley", "Mrs. Joe Wexley"]);
     assert_same(text, ["Mrs. Joe", "Mrs. Joe Wexley"]);
+    let text = "Medora Manson came home. She was tired. Medora slept. Medora woke late.\n\n\
+        Mrs. Manson Wexley laughed. She was stout. Mrs. Manson Wexley ate.\n\n\
+        Mrs. Manson sighed. She was poor. Mrs. Manson went out.";
+    assert_apart(text, ["Mrs. Manson", "Mrs. Manson Wexley"]);
     let text = "At dusk Hamid poured the coffee. He laughed. Then Hamid sat down.\n\n\
         Hamid Begum spoke from behind the curtain. Nobody saw Hamid Begum.";
     assert_apart(text, ["Hamid", "Hamid Begum"]);

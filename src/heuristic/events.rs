@@ -2,7 +2,7 @@ pub(super) mod legacy;
 
 use super::dialogue::quotes::{is_quote_mark, QuoteMap};
 use super::entities::EntityCandidate;
-use crate::heuristic::pack::lists;
+use crate::heuristic::pack::{among, lists};
 use crate::{
     Dialogue, Factuality, Modality, Polarity, Proposition, PropositionArgument, PropositionKind,
     PropositionLink, PropositionLinkKind, PropositionRule, SemanticRole,
@@ -1087,9 +1087,9 @@ fn ground_quoted_arguments(text: &str, proposition: &mut Proposition, span: Span
             continue;
         }
         let surface = &text[argument.span[0]..argument.span[1]];
-        if lists(&["i", "me", "myself"], surface) {
+        if among(&["i", "me", "myself"], surface) {
             argument.entity.clone_from(&proposition.speaker);
-        } else if lists(&["you", "yourself"], surface) {
+        } else if among(&["you", "yourself"], surface) {
             argument.entity.clone_from(&proposition.listener);
         }
     }

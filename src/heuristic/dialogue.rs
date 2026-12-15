@@ -4,6 +4,8 @@ pub(super) mod resolver;
 pub(super) mod script;
 use super::claims::Claim;
 use super::entities::coreference::Sentence;
+use super::entities::identities::FEMALE_TITLES;
+use super::entities::names::tells_apart;
 use super::entities::register::Register;
 use super::entities::EntityCandidate;
 use super::pack::{lists, LanguagePack};
@@ -382,6 +384,20 @@ fn solve(
     }
 }
 
+/// Whether two IDs are equal or one is only the end of the other: “Darnay” is not somebody whom
+/// Charles Darnay talks to. Young Jerry and Jerry are two people, and so are Miss Bingley and
+/// Bingley.
+fn names_one(a: &str, b: &str) -> bool {
+    let shortens = |id: &str, full: &str| {
+        full.strip_suffix(id)
+            .and_then(|lead| lead.strip_suffix('_'))
+            .is_some_and(|lead| {
+                !lead.contains('_') && !tells_apart(lead) && !FEMALE_TITLES.contains(&lead)
+            })
+    };
+    a == b || shortens(a, b) || shortens(b, a)
+}
+
 fn stretch(
     turns: &[Para],
     offset: usize,
@@ -393,6 +409,9 @@ fn stretch(
 ) {
     let side = |j: usize| (offset + j) % 2;
     let Some(pair) = pair.filter(|pair| {
+        if names_one(&pair[0], &pair[1]) {
+            return false;
+        }
         !turns.iter().enumerate().any(|(j, t)| {
             t.pronoun_tags.iter().any(|p| {
                 register.excludes(p, &pair[side(j)], pack)
@@ -412,7 +431,7 @@ fn stretch(
         let addressed: Vec<&(String, usize, usize)> = turn
             .vocatives
             .iter()
-            .filter(|(n, _, _)| n != speaker)
+            .filter(|(n, _, _)| !names_one(n, speaker))
             .collect();
         if addressed.is_empty() {
             for &span in &turn.speech {
@@ -940,7 +959,9 @@ pub(super) fn interrupted_subject(
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_interrupted, relate_turns, QuoteMerging, MIN_EXCHANGE, REPORTING_GAP_BYTES};
+    use super::{
+        merge_interrupted, names_one, relate_turns, QuoteMerging, MIN_EXCHANGE, REPORTING_GAP_BYTES,
+    };
     use crate::heuristic::{entities::coreference::Document, pack::ENGLISH, Context, WordTable};
     use crate::types::DialogueLine;
 
@@ -960,6 +981,15 @@ mod tests {
             tag_span: None,
             supplied: false,
         }
+    }
+
+    #[test]
+    fn a_surname_and_its_full_name_are_one_person_but_a_son_is_not_his_father() {
+        assert!(names_one("darnay", "charles_darnay") && names_one("charles_darnay", "darnay"));
+        assert!(!names_one("jerry", "young_jerry") && !names_one("nay", "darnay"));
+        assert!(names_one("bingley", "mr_bingley") && !names_one("bingley", "miss_bingley"));
+        assert!(!names_one("defarge", "madame_defarge"));
+        assert!(!names_one("mr_vane", "john_vane") && !names_one("vane", "sir_john_vane"));
     }
 
     #[test]

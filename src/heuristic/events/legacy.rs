@@ -1,7 +1,7 @@
 use super::super::entities::coreference::genitive_head;
 use super::super::entities::kinds::{classify, Kind};
 use super::super::entities::EntityCandidate;
-use super::super::pack::{lists, LanguagePack, Slot};
+use super::super::pack::{among, LanguagePack, Slot};
 use super::super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
@@ -142,7 +142,7 @@ fn place_after(text: &str, at: usize) -> Option<usize> {
     let start = skip_space(text, at);
     let rest = &text[start..];
     let i = rest.find(char::is_whitespace)?;
-    lists(&["in", "at", "near", "outside"], &rest[..i]).then(|| after_article(text, start + i))
+    among(&["in", "at", "near", "outside"], &rest[..i]).then(|| after_article(text, start + i))
 }
 
 fn after_article(text: &str, at: usize) -> usize {
@@ -165,7 +165,7 @@ fn valid_tail(tail: &str) -> bool {
         .next()
         .unwrap_or("");
     word.is_empty()
-        || lists(
+        || among(
             &[
                 "in",
                 "at",

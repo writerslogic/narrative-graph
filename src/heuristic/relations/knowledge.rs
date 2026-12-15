@@ -2,7 +2,7 @@ use crate::heuristic::claims::Claim;
 use crate::heuristic::dialogue::quotes::is_quote_mark;
 use crate::heuristic::entities::kinds::classify;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{lists, LanguagePack, Slot};
+use crate::heuristic::pack::{among, lists, LanguagePack, Slot};
 use crate::heuristic::relations::cooccurrence::base;
 use crate::heuristic::relations::{
     conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase, trimmed,
@@ -12,7 +12,7 @@ use crate::types::{KnowledgeFact, KnowledgeKind};
 use std::collections::BTreeMap;
 
 pub(crate) fn tell_verb(word: &str) -> bool {
-    lists(&["tell", "tells", "told"], word)
+    among(&["tell", "tells", "told"], word)
 }
 
 pub(crate) fn extract(
@@ -73,7 +73,7 @@ pub(crate) fn extract(
             None
         };
         let rest = match phrase.split_once(char::is_whitespace) {
-            Some((marker, rest)) if lists(&["about", "that"], marker) => rest,
+            Some((marker, rest)) if among(&["about", "that"], marker) => rest,
             _ if kind == KnowledgeKind::Known
                 && others.iter().any(|m| {
                     m.start == text.len() - phrase.len() && opens_complement(&text[m.end..])

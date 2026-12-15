@@ -1,4 +1,4 @@
-use super::pack::{lists, LanguagePack, CARDINALS};
+use super::pack::{among, lists, LanguagePack, CARDINALS};
 
 pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, usize)> {
     let bytes = text.as_bytes();
@@ -315,7 +315,7 @@ fn ends_after_abbreviation(
     if lists(pack.function_words, word)
         || lists(pack.pronouns, word)
         || lists(pack.deictic_pronouns, word)
-        || lists(pack.determiners, word) && !lists(&["v", "vs"], abbreviation)
+        || lists(pack.determiners, word) && !among(&["v", "vs"], abbreviation)
     {
         return true;
     }

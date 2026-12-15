@@ -3,7 +3,7 @@ use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::{
     dialogue,
     entities::identities,
-    pack::{lists, LanguagePack},
+    pack::{among, lists, LanguagePack},
 };
 use crate::{CharacterProfile, Options};
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,13 +143,13 @@ fn qualifier_end(text: &str, head: usize, pack: &LanguagePack) -> Option<usize> 
     let mut tail = words(&text[head..]);
     let (at, preposition) = tail.next()?;
     if !text[head..head + at].chars().all(char::is_whitespace)
-        || !lists(&["in", "of", "from", "with"], preposition)
+        || !among(&["in", "of", "from", "with"], preposition)
     {
         return None;
     }
     let mut end = head + at + preposition.len();
     let mut term = tail.next()?;
-    let article = lists(&["a", "an", "the"], term.1);
+    let article = among(&["a", "an", "the"], term.1);
     if preposition.eq_ignore_ascii_case("with") && !article {
         return None;
     }

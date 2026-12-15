@@ -12,8 +12,7 @@ mr_carton	speaks_to	jarvis_lorry	Asserted	4	160466	dialogue-turn
 jarvis_lorry	speaks_to	mr_carton	Asserted	9	160628	dialogue-turn
 jarvis_lorry	speaks_to	charles_darnay	Asserted	32	161129	dialogue-turn,dialogue-vocative
 carton	speaks_to	darnay	Asserted	11	165420	dialogue-turn
-darnay	speaks_to	carton	Asserted	13	165529	dialogue-turn
-darnay	speaks_to	charles_darnay	Asserted	4	166523	dialogue-turn
+darnay	speaks_to	carton	Asserted	16	165529	dialogue-turn
 mr_stryver	speaks_to	sydney	Asserted	5	174433	dialogue-vocative,dialogue-turn
 stryver	speaks_to	sydney	Asserted	23	175469	dialogue-turn,dialogue-vocative
 sydney	speaks_to	stryver	Asserted	6	175840	dialogue-turn
@@ -74,8 +73,6 @@ sydney	speaks_to	mr_barsad	Asserted	3	606224	dialogue-vocative
 carton	speaks_to	mr_barsad	Asserted	2	609747	dialogue-vocative
 jarvis_lorry	speaks_to	sydney	Asserted	3	611479	dialogue-turn
 sydney	speaks_to	jarvis_lorry	Asserted	9	611542	dialogue-turn
-sydney_carton	speaks_to	carton	Asserted	4	616861	dialogue-turn
-carton	speaks_to	sydney_carton	Asserted	3	617141	dialogue-turn
 carton	speaks_to	barsad	Asserted	7	618535	dialogue-turn
 barsad	speaks_to	carton	Asserted	7	618729	dialogue-turn
 carton	speaks_to	jarvis_lorry	Asserted	24	629946	dialogue-turn

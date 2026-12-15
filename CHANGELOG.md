@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Breaking
+
+- Public structs gained fields, so Rust code that builds them in full must add
+  the field: `Options.selection`, `AggregateTriple.reported`,
+  `DialogueLine.supplied`, and `factuality`, `modality`, `speaker` and
+  `evidence` on `FactOccurrence`. `..Options::default()` keeps compiling.
+- Character IDs can differ from 0.5.0, as listed under Changed. Match stored
+  IDs again before mixing them with new output.
+
 ### Added
 
 - `FactOccurrence` carries `factuality`, `modality`, the `speaker` who makes
@@ -44,15 +55,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   full name, a "Miss Vane" whose sister is not a "Miss Adela", a given name
   beside its one full name, and a first-person narrator whom only others name.
   "Mrs. Charles Vane" is the same person as "Mrs. Charles" and not Mr. Charles
-  Vane. "Mr. John Vane" stays apart from a brother called "Mr. Vane", and
-  "Hamid Begum" from Hamid.
+  Vane, unless Charles is somebody's surname. "Mr. John Vane" stays apart from
+  a brother called "Mr. Vane", and "Hamid Begum" from Hamid.
 - Two people who answer each other for four lines or more are recorded as
   `speaks_to`, at low confidence, where no narration says that they talk.
 - `calibrated_confidence` uses the reviewed predictions that are still made:
   turns 5 of 8, nominal relations 6 of 7 and exact phrases 15 of 19.
+- Reading takes about a third less time. A 375 KB novel takes 115 ms instead of
+  190 ms with `document`, and 39 ms instead of 49 ms with `extract`.
 
 ### Fixed
 
+- A turn no longer relates a person to themselves under a shorter name, as in
+  "Darnay speaks to Charles Darnay". A person addressed by title can still be
+  related to themselves, as in "Defarge speaks to Monsieur Defarge".
 - Relations in a document's timeline and analysis use the final character IDs.
   Before, a relation could name an ID that an identity merge had removed.
 - The npm archive includes every type file its declarations import.

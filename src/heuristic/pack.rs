@@ -91,17 +91,30 @@ pub fn is_symmetric(relation: &str) -> bool {
 
 /// Whether a lowercase word list contains `word` in any capitalization, accented letters included.
 pub(super) fn lists(list: &[&str], word: &str) -> bool {
+    if !word.is_ascii() {
+        return list
+            .iter()
+            .any(|entry| !entry.is_ascii() && eq_ci(word, entry));
+    }
     // Most entries differ in length or first letter, which is cheaper to see than to compare whole.
     let initial = word.bytes().next().unwrap_or(0) | 0x20;
     list.iter().any(|entry| {
-        if entry.is_ascii() {
-            entry.len() == word.len()
-                && entry.bytes().next().unwrap_or(0) | 0x20 == initial
-                && word.eq_ignore_ascii_case(entry)
-        } else {
-            eq_ci(word, entry)
-        }
+        entry.len() == word.len()
+            && entry.bytes().next().unwrap_or(0) | 0x20 == initial
+            && word.eq_ignore_ascii_case(entry)
     })
+}
+
+/// `lists` for a list written out at the call. Its first letters and lengths fold into one constant,
+/// which rules most words out without reading the list. Accented entries need `lists`.
+#[inline(always)]
+pub(super) fn among<const N: usize>(list: &[&str; N], word: &str) -> bool {
+    let bit = |s: &str| {
+        let initial = s.as_bytes().first().copied().unwrap_or(0);
+        1u128 << ((initial & 31) << 2 | s.len() as u8 & 3)
+    };
+    let kinds = list.iter().fold(0, |kinds, entry| kinds | bit(entry));
+    kinds & bit(word) != 0 && lists(list, word)
 }
 
 /// Counting words up to ninety.

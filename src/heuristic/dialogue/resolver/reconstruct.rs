@@ -2,7 +2,7 @@ use super::{speech, Identity, People};
 use crate::heuristic::dialogue::quotes::is_quote_mark;
 use crate::heuristic::dialogue::{resumes, QuoteMerging, REPORTING_GAP_BYTES};
 use crate::heuristic::entities::coreference::Document;
-use crate::heuristic::pack::{lists, ENGLISH};
+use crate::heuristic::pack::{among, lists, ENGLISH};
 use crate::text::{ceil_char_boundary, paragraph_break};
 use crate::DialogueLine;
 
@@ -271,7 +271,7 @@ fn independently_reported(text: &str, first: speech::Report, second: speech::Rep
     text[second.span[0]..second.span[1]]
         .split_whitespace()
         .any(|word| {
-            lists(
+            among(
                 &["replied", "replies", "answered", "answers", "retorted"],
                 word,
             )
@@ -518,7 +518,7 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
         && prefix
             .split_whitespace()
             .next_back()
-            .is_some_and(|word| lists(&["had", "has", "have"], word))
+            .is_some_and(|word| among(&["had", "has", "have"], word))
     {
         return true;
     }
@@ -572,7 +572,7 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
         return false;
     };
     article.eq_ignore_ascii_case("the")
-        && lists(
+        && among(
             &[
                 "word",
                 "term",
