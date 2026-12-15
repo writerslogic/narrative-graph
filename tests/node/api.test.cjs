@@ -412,3 +412,67 @@ test('reads Chinese when asked, with spans in UTF-16 units', () => {
 test('rejects an unknown language', () => {
   assert.throws(() => extractCandidateTriplesNapi('text', { language: 'klingon' }), /Unknown language/)
 })
+
+test('facts carry who claims them and UTF-16 evidence, for any selection', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '😀 Nora slept. Nora dreamed that Elena loved Victor.'
+  for (const [selection, aggregates] of [
+    ['high_precision', 0],
+    ['standard', 0],
+    ['discovery', 1],
+  ]) {
+    const document = analyzeDocumentNapi(text, { selection })
+    assert.equal(document.analysis.aggregates.length, aggregates, selection)
+  }
+  const [fact] = analyzeDocumentNapi(text).timeline
+  assert.equal(fact.factuality, 'embedded')
+  assert.equal(text.slice(...fact.evidence.cue), 'loved')
+  assert.equal(text.slice(...fact.evidence.subject.span), 'Elena')
+  assert.equal(text.slice(...fact.evidence.sentence), 'Nora dreamed that Elena loved Victor.')
+  assert.equal(fact.evidence.object.kind, 'name')
+  assert.throws(() => analyzeDocumentNapi(text, { selection: 'all' }), /Unknown selection/)
+})
+
+test('supplied evidence uses UTF-16 spans and is validated', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '😀 Nora met Elena. The old smuggler loved Victor.'
+  const start = text.indexOf('The old smuggler')
+  const span = [start, start + 'The old smuggler'.length]
+  const read = (span, confidence = 0.75) =>
+    analyzeDocumentNapi(text, undefined, { mentions: [{ span, name: 'Nora', confidence }] })
+  const loves = read(span).timeline.find((f) => f.candidate.relation === 'loves')
+  assert.equal(loves.candidate.subject, 'nora')
+  assert.equal(loves.evidence.subject.supplied, 0.75)
+  assert.equal(text.slice(...loves.evidence.subject.span), 'The old smuggler')
+  for (const bad of [[1, 4], [4, 1], [0, 999], [0.5, 4], [0]]) {
+    assert.throws(() => read(bad), /[Ii]nvalid evidence span/)
+  }
+  assert.throws(() => read(span, 2), /Evidence confidence/)
+})
+
+test('a refresh reads changed chapters and returns the graph difference', () => {
+  const series = new NarrativeSeries()
+  const chapters = [
+    { book: 1, chapter: 1, text: '😀 Nora loved Victor.' },
+    { book: 1, chapter: 2, text: '😀 Victor hated Dev. Nora loved Victor.' },
+  ]
+  const first = series.refreshChapters(chapters, 2)
+  assert.deepEqual(first.read, [{ book: 1, chapter: 1 }, { book: 1, chapter: 2 }])
+  assert.equal(first.added.length, 2)
+  assert.deepEqual(series.refreshChapters(chapters), {
+    read: [],
+    added: [],
+    changed: [],
+    removed: [],
+  })
+  const before = chapters[1].text
+  chapters[1].text = 'Nora loved Victor.'
+  const { read, added, changed, removed } = series.refreshChapters(chapters)
+  assert.deepEqual(read, [{ book: 1, chapter: 2 }])
+  assert.equal(added.length, 0)
+  assert.deepEqual(removed.map((a) => a.relation), ['hates'])
+  assert.equal(before.slice(...removed[0].spans[0].span), 'Victor hated Dev')
+  const spans = changed[0].spans.map((s) => chapters[s.chapter - 1].text.slice(...s.span))
+  assert.deepEqual(spans, ['Nora loved Victor', 'Nora loved Victor'])
+  assert.throws(() => series.refreshChapters(chapters, 1.5), /workers/)
+})

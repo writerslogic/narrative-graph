@@ -175,6 +175,14 @@ A terminator ends a sentence only when all of the following hold:
    `Lt.`, `etc.`, `Ave.`, …) or by a single capital letter, which covers
    initials: `J. R. R. Tolkien`, `U.S.`, `T. S. Eliot`.
 
+An initial or abbreviation ends a sentence when the next word cannot continue
+it: "So do I. He left" and "etc. Elena left", but "I. M. Pei" and "Mr. Vale".
+
+A blank line also ends a sentence, with or without punctuation, unless the
+next word is lowercase or the text before it has no terminator and a quotation
+follows. A title line alone between blank lines ("CHAPTER ONE", "Part Two")
+becomes its own sentence and contributes no names.
+
 Each of those rules has a test in `segment.rs`. Two known limitations, both
 inherent to abbreviation handling rather than fixable by another rule:
 
@@ -197,7 +205,17 @@ inherent to abbreviation handling rather than fixable by another rule:
    a particle before a lowercase word or a comma is not folded in and never
    extends the mention's end offset. English "of" is deliberately not a
    particle: it would swallow "the Duchess of Devonshire" and it is the link
-   text the "of" genitive rule matches.
+   text the "of" genitive rule matches. A place or organization noun is the
+   exception: "House of Ash" and "Saint Jude's Hospital" are one mention each.
+   A blank line ends a run, and so does a capitalized pronoun or function word,
+   which only shouted or title-case text puts beside a name.
+
+Capitals alone cannot settle some mentions, so `names.rs` revisits them with the
+whole document's word counts. "Poor" leaves "Poor Harriet" when the text writes
+"Harriet" alone and "poor" mostly in lowercase, and shouted words stay only if
+the text also writes them as a name. "Will Ladislaw" keeps "Will" because the
+text uses it as a name elsewhere.
+
 Every mention is normalized (`normalize_entity`: lowercased, spaces replaced
 with underscores) and, if the caller supplied an `aliases` map, remapped to
 its canonical form. Normalization also drops the titles leading the run
@@ -222,6 +240,13 @@ appearing together are kept apart. A titled surname needs agreeing gender
 evidence and a unique full form. Caller aliases supply canonical IDs directly.
 The narrator can come from a caller-supplied ID, an explicit self-introduction,
 or the dialogue vote.
+
+Once the whole document is read, `variants.rs` joins characters that are one
+person under several names. A family name goes to its only plausible bearer. A
+relative disputes it with every use of their given name, so "Margaret" on every
+page disputes "Miss Selby" even if "Margaret Selby" is written once. Names
+that stand side by side in a sentence stay apart. A narrator whom the narration
+never names takes the name others use when they address them.
 
 The profile learns descriptions from appositions and direct identifications.
 It uses asserted named family statements and direct inverse
@@ -382,7 +407,11 @@ the byte span of the proposition or topic phrase. A reported topic produces a
 knowledge relation using the same alias, ontology, rejection and confidence
 machinery as other triples.
 
-`Series` indexes cached chapter analyses by book and chapter. A new revision
+`Series` indexes cached chapter analyses by book and chapter. `refresh_chapter`
+and `refresh_all` hash each chapter's text and context, read only the chapters
+whose hash changed, on as many threads as the caller allows, and return the facts
+added, changed and removed. The unit is a chapter or scene because pronouns and
+speakers depend on neighbouring paragraphs. A new revision
 replaces the affected chapter's entries in the fact index. Use caller aliases
 for stable series identities across surface names. The index stores the
 extracted evidence and keeps spans relative to each chapter.
@@ -396,6 +425,42 @@ offsets that span by the sentence's start position in the original text to
 produce the final `TripleCandidate.span`. No candidate is emitted without a
 `rule`; there is no generic co-occurrence fallback path in this pipeline —
 every candidate came from one of the named patterns above.
+
+`FactOccurrence.evidence` adds the sentence, the cue words and each participant's
+words with their kind (name, pronoun or description).
+
+## Claims and selection (`src/heuristic/claims.rs`)
+
+A relation's clause decides how the text puts it forward. The proposition reader
+runs again over each sentence that states a relation, and the governing clause
+sets `factuality`, `modality` and `speaker`: "Nora said Elena loved Victor" is
+Nora's report, and "Nora dreamed Elena loved Victor" is embedded and does not
+hold. A fact inside a quotation belongs to the line's speaker.
+
+`Options.selection` decides which of these reach candidates, aggregates and
+conflicts. `Standard` takes claims that hold, whoever makes them.
+`HighPrecision` takes only what the narration states outright, and drops
+relations inferred from turn-taking. `Discovery` takes everything. The document
+timeline keeps every claim except under `HighPrecision`. None of them changes a
+score: calibration has too few reviewed verdicts to support a numeric preset.
+
+Participants of a symmetric relation (`pack::is_symmetric`) are listed
+alphabetically, so "Nora is Elena's friend" and its converse are one edge, and a
+denial in either direction conflicts with it. Identity merges rename the
+participants of every fact before aggregation.
+
+## Caller evidence and cancellation (`src/heuristic/context.rs`)
+
+`Context` can carry mentions and speakers resolved elsewhere. They are fallbacks:
+a supplied mention is used only where no mention of the reader's overlaps it, and
+a supplied speaker only on a line the reader left unattributed, before turn order
+fills the lines of a two-person exchange that remain. The name must
+match one person the reader or the options already know. The supplied confidence
+is reported beside the fact and never enters its score, and such a fact has no
+calibrated estimate.
+
+A cancellation flag in `Context` is checked before every sentence and between
+document passes.
 
 ## The two collapses
 
@@ -455,14 +520,12 @@ UTF-16 code units.
 
 ## NAPI bindings (`src/napi_bindings.rs`)
 
-`extractCandidateTriplesNapi` is the sole exported Node function. It
-converts `NapiOptions` (plain objects with `aliases`/`minConfidence`/
-`ontology`) into the Rust `Options` type, calls
-`extract_candidate_triples`, and maps each `TripleCandidate` into a
-`NapiTripleCandidate` (widening `confidence` from `f32` to `f64` and `span`
-from `usize` to `u32`, since N-API has no native `usize`/`f32`). Errors from
-the extraction pipeline (currently only an out-of-range `min_confidence`)
-surface as a rejected `napi::Error`.
+Each exported function converts `NapiOptions` into the Rust `Options` type, calls
+its Rust counterpart, and maps the result to plain objects. `confidence` widens
+from `f32` to `f64`, and every span is converted from UTF-8 bytes to UTF-16 code
+units. Supplied evidence is converted the other way, and a span that splits a
+character throws. Cached series chapters keep only the offsets their evidence
+uses.
 
 ## Known limitations
 

@@ -2,6 +2,6 @@
 
 /**
  * Suppresses this normalized triple throughout the document, including after edits.
- * Use the relation name after ontology mapping.
+ * Use the relation name after ontology mapping. Symmetric relations match in either order.
  */
 export type Rejection = { subject: string, relation: string, object: string, };

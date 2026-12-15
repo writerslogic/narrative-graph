@@ -1,4 +1,5 @@
 mod chinese;
+mod claims;
 mod context;
 mod dialogue;
 mod entities;
@@ -8,12 +9,13 @@ pub mod model;
 pub mod pack;
 mod relations;
 mod segment;
+mod words;
 
 use crate::types::{
     AggregateTriple, Analysis, AttributeEvidence, CharacterMention, CharacterProfile, Conflict,
-    Dialogue, DocumentAnalysis, EventCandidate, FactOccurrence, KnowledgeFact, Language,
-    LockEvidence, MentionKind, Options, Polarity, Proposition, PropositionLink, RelationshipState,
-    TransferEvidence, TripleCandidate,
+    Dialogue, DocumentAnalysis, EventCandidate, FactEvidence, FactOccurrence, Factuality,
+    KnowledgeFact, Language, LockEvidence, MentionEvidence, MentionKind, Options, Polarity,
+    Proposition, PropositionLink, RelationshipState, Selection, TransferEvidence, TripleCandidate,
 };
 use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
 pub(crate) use events::calendar_relation;
@@ -24,10 +26,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use context::Context;
 pub use dialogue::resolver::{Resolution, ResolutionTrace};
 #[doc(hidden)]
-#[doc(hidden)]
 pub use dialogue::QuoteMerging;
 pub use entities::extract_entities;
 pub use relations::normalize_relation;
+use words::WordTable;
 
 /// Extract asserted relation triples. Use [`extract_aggregates`] to include denials.
 pub fn extract_candidate_triples(text: &str, opts: &Options) -> Result<Vec<TripleCandidate>> {
@@ -40,13 +42,8 @@ pub fn extract_candidate_triples_in(
     opts: &Options,
     context: &Context,
 ) -> Result<Vec<TripleCandidate>> {
-    let mut candidates: Vec<TripleCandidate> = collect_candidates(text, opts, context, None)?
-        .into_iter()
-        .filter(|e| e.polarity == Polarity::Asserted)
-        .map(|e| e.candidate)
-        .collect();
-    dedup_candidates(&mut candidates);
-    Ok(candidates)
+    let emitted = collect_candidates(&WordTable::new(text), opts, context, None)?;
+    Ok(asserted(emitted))
 }
 
 /// Group claims by triple and polarity, retaining their source spans in first-occurrence order.
@@ -60,7 +57,7 @@ pub fn extract_aggregates_in(
     opts: &Options,
     context: &Context,
 ) -> Result<Vec<AggregateTriple>> {
-    let candidates = collect_candidates(text, opts, context, None)?;
+    let candidates = collect_candidates(&WordTable::new(text), opts, context, None)?;
     Ok(relations::aggregate::aggregate(candidates).0)
 }
 
@@ -71,7 +68,7 @@ pub fn find_conflicts(text: &str, opts: &Options) -> Result<Vec<Conflict>> {
 
 /// `find_conflicts` with a shared [`Context`].
 pub fn find_conflicts_in(text: &str, opts: &Options, context: &Context) -> Result<Vec<Conflict>> {
-    let candidates = collect_candidates(text, opts, context, None)?;
+    let candidates = collect_candidates(&WordTable::new(text), opts, context, None)?;
     let (aggregates, single_filler) = relations::aggregate::aggregate(candidates);
     Ok(relations::aggregate::find_conflicts(
         &aggregates,
@@ -87,7 +84,10 @@ pub fn analyze(text: &str, opts: &Options) -> Result<Analysis> {
 /// `analyze` with a shared [`Context`].
 pub fn analyze_in(text: &str, opts: &Options, context: &Context) -> Result<Analysis> {
     Ok(analysis_from_candidates(collect_candidates(
-        text, opts, context, None,
+        &WordTable::new(text),
+        opts,
+        context,
+        None,
     )?))
 }
 
@@ -218,26 +218,20 @@ fn analyze_document_inner(
         hypotheses: trace.is_some().then(ResolutionTrace::default),
         ..DocumentEvidence::default()
     };
-    let emitted = collect_candidates(text, opts, context, Some(&mut evidence))?;
-    let mut timeline: Vec<_> = emitted
-        .iter()
-        .map(|e| FactOccurrence {
-            candidate: e.candidate.clone(),
-            polarity: e.polarity,
-            state: e.state,
-            ends_state: e.ends_state,
-            calibrated_confidence: crate::rule_calibration(&e.candidate.rule)
-                .map(|calibration| calibration.estimate(e.candidate.confidence)),
-        })
-        .collect();
-    timeline.sort_by_key(|fact| fact.candidate.span);
+    let words = WordTable::new(text);
+    let mut emitted = collect_candidates(&words, opts, context, Some(&mut evidence))?;
+    context.proceed()?;
     evidence.mentions.sort_by_key(|m| m.span);
     evidence.mentions.dedup();
     let mut document = DocumentAnalysis {
-        analysis: analysis_from_candidates(emitted),
+        analysis: Analysis {
+            candidates: Vec::new(),
+            aggregates: Vec::new(),
+            conflicts: Vec::new(),
+        },
         characters: evidence.characters,
         mentions: evidence.mentions,
-        timeline,
+        timeline: Vec::new(),
         events: evidence.events,
         propositions: evidence.propositions,
         proposition_links: evidence.proposition_links,
@@ -247,7 +241,20 @@ fn analyze_document_inner(
         transfers: evidence.transfers,
         attributes: evidence.attributes,
     };
-    let forced = entities::names::prefixed_variants(text, &document);
+    for character in &mut document.characters {
+        let mut aliases = Vec::new();
+        for alias in character.aliases.iter().map(|a| entities::surface(a)) {
+            if !alias.is_empty() && !aliases.contains(&alias) {
+                aliases.push(alias);
+            }
+        }
+        character.aliases = aliases;
+    }
+    let mut forced = entities::names::prefixed_variants(&words, &document);
+    forced.extend(entities::names::unmentioned_variants(text, &document));
+    if opts.language == Language::English {
+        forced.extend(entities::variants::of_one_person(text, &document));
+    }
     let renames = entities::identities::join_forcing(&mut document, opts, &forced);
     if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
         for id in hypotheses
@@ -263,12 +270,21 @@ fn analyze_document_inner(
         *out = hypotheses;
     }
     entities::identities::attribute_within_cast(&mut document, &opts.cast);
+    for line in &mut document.dialogue.lines {
+        line.supplied &= line.speaker.is_some();
+    }
     if opts.language == Language::English {
         dialogue::script::apply(text, &mut document);
-        entities::names::drop_sentence_openers(text, &mut document);
+        let dropped = entities::names::drop_sentence_openers(&words, &mut document);
+        emitted.retain(|Emitted { candidate, .. }| {
+            !dropped.contains(&candidate.subject) && !dropped.contains(&candidate.object)
+        });
         dialogue::listeners::fill_speakers_from_alternation(text, &mut document);
+        entities::names::note_articles(text, &mut document);
+        entities::names::drop_unused(&mut document, opts, emitted.iter().map(|e| &e.candidate));
         dialogue::listeners::fill_from_turns(text, &mut document);
     }
+    context.proceed()?;
     let joint_syntax = syntax
         .as_ref()
         .is_some_and(|(_, inference)| *inference == SyntaxInference::Joint);
@@ -306,10 +322,41 @@ fn analyze_document_inner(
         .proposition_links
         .sort_by_key(|link| (link.cue, link.from, link.to, link.kind));
     document.proposition_links.dedup();
+    context.proceed()?;
     if opts.language == Language::English {
         events::qualify_turns_and_propositions(text, &mut document);
     }
+    // Joining identities above can rename either participant.
+    if !renames.is_empty() {
+        settle(&mut emitted, opts, &renames);
+    }
+    claims::attribute(text, &mut emitted, &document.dialogue.lines);
+    if opts.selection == Selection::HighPrecision {
+        emitted.retain(|fact| fact.selected(opts.selection));
+    }
+    document.timeline = emitted.iter().map(Emitted::occurrence).collect();
+    emitted.retain(|fact| fact.selected(opts.selection));
+    document.analysis = analysis_from_candidates(emitted);
     Ok(document)
+}
+
+/// The distinct triples among the claims that are asserted.
+fn asserted(emitted: Vec<Emitted>) -> Vec<TripleCandidate> {
+    let mut candidates = emitted
+        .into_iter()
+        .filter(|e| e.polarity == Polarity::Asserted)
+        .map(|e| e.candidate)
+        .collect();
+    dedup_candidates(&mut candidates);
+    candidates
+}
+
+/// The triples the caller has ruled out.
+fn rejected(opts: &Options) -> BTreeSet<(&str, &str, &str)> {
+    opts.rejections
+        .iter()
+        .map(|r| (r.subject.as_str(), r.relation.as_str(), r.object.as_str()))
+        .collect()
 }
 
 fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
@@ -334,29 +381,119 @@ pub(crate) struct Emitted {
     single_filler: bool,
     state: Option<RelationshipState>,
     ends_state: bool,
+    symmetric: bool,
+    claim: claims::Claim,
+    evidence: Option<FactEvidence>,
+}
+
+impl Emitted {
+    fn selected(&self, selection: Selection) -> bool {
+        match selection {
+            Selection::HighPrecision => {
+                self.claim.holds()
+                    && self.claim.factuality == Factuality::Asserted
+                    && self.candidate.rule != dialogue::TURN_RULE
+            }
+            Selection::Standard => self.claim.holds(),
+            Selection::Discovery => true,
+        }
+    }
+
+    fn occurrence(&self) -> FactOccurrence {
+        let supplied = self
+            .evidence
+            .as_ref()
+            .is_some_and(|e| e.subject.supplied.is_some() || e.object.supplied.is_some());
+        FactOccurrence {
+            candidate: self.candidate.clone(),
+            polarity: self.polarity,
+            state: self.state,
+            ends_state: self.ends_state,
+            calibrated_confidence: crate::rule_calibration(&self.candidate.rule)
+                .filter(|_| self.claim.holds() && !supplied)
+                .map(|calibration| calibration.estimate(self.candidate.confidence)),
+            factuality: self.claim.factuality,
+            modality: self.claim.modality,
+            speaker: self.claim.speaker.clone(),
+            evidence: self.evidence.clone(),
+        }
+    }
+}
+
+/// Apply identity renames, then restore what they can break: participants that are now one
+/// person, the fixed order of symmetric pairs, and the caller's rejections.
+fn settle(emitted: &mut Vec<Emitted>, opts: &Options, renames: &BTreeMap<String, String>) {
+    let rejected = rejected(opts);
+    emitted.retain_mut(|fact| {
+        let triple = &mut fact.candidate;
+        for id in [&mut triple.subject, &mut triple.object]
+            .into_iter()
+            .chain(&mut fact.claim.speaker)
+        {
+            if let Some(name) = renames.get(id.as_str()) {
+                id.clone_from(name);
+            }
+        }
+        if triple.subject == triple.object {
+            return false;
+        }
+        if fact.symmetric && triple.object < triple.subject {
+            std::mem::swap(&mut triple.subject, &mut triple.object);
+            if let Some(evidence) = &mut fact.evidence {
+                std::mem::swap(&mut evidence.subject, &mut evidence.object);
+            }
+        }
+        let (subject, relation, object) = (
+            triple.subject.as_str(),
+            triple.relation.as_str(),
+            triple.object.as_str(),
+        );
+        !rejected.contains(&(subject, relation, object))
+            && !(fact.symmetric && rejected.contains(&(object, relation, subject)))
+    });
 }
 
 fn collect_candidates(
-    text: &str,
+    words: &WordTable<'_>,
     opts: &Options,
     context: &Context,
     evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Emitted>> {
+    let text = words.text();
     crate::error::check_text_len(text)?;
     let min_confidence = confidence_threshold(opts)?;
+    context.validate(text)?;
+    context.proceed()?;
     let opts = &*entities::identities::with_cast(opts);
-    if opts.language == Language::Chinese {
-        let found = chinese::read(text, opts, evidence)
+    let documented = evidence.is_some();
+    let found = if opts.language == Language::Chinese {
+        chinese::read(text, opts, evidence)
             .into_iter()
-            .map(|r| (r, 0));
-        return Ok(emit(found, opts, min_confidence));
+            .map(Found::from)
+            .collect()
+    } else {
+        read_sentences(words, opts, context, evidence)?
+    };
+    let mut emitted = emit(found, min_confidence);
+    settle(&mut emitted, opts, &BTreeMap::new());
+    // The document reader keeps every claim for its timeline.
+    if !documented {
+        emitted.retain(|fact| fact.selected(opts.selection));
     }
+    Ok(emitted)
+}
+
+fn read_sentences(
+    words: &WordTable<'_>,
+    opts: &Options,
+    context: &Context,
+    mut evidence: Option<&mut DocumentEvidence>,
+) -> Result<Vec<Found>> {
     let pack = match opts.language {
         Language::Spanish => &pack::SPANISH,
         _ => reader_pack(evidence.as_ref().is_some_and(|e| e.trained_speech)),
     };
     // The contextual resolver is English-only; Spanish uses the original proposals.
-    let mut evidence = evidence;
     if let Some(e) = evidence
         .as_mut()
         .filter(|_| opts.language == Language::Spanish)
@@ -366,9 +503,67 @@ fn collect_candidates(
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);
-    let document = entities::coreference::Document::read(text, opts, pack, context, revised);
-    let found = collect_document(text, opts, pack, &document, evidence);
-    Ok(emit(found, opts, min_confidence))
+    let document = entities::coreference::Document::read(words, opts, pack, context, revised)?;
+    collect_document(words, opts, pack, &document, context, evidence)
+}
+
+/// A relation with the document offset of the text its spans are relative to.
+struct Found {
+    relation: relations::RelationCandidate,
+    offset: usize,
+    evidence: Option<FactEvidence>,
+}
+
+impl From<relations::RelationCandidate> for Found {
+    fn from(relation: relations::RelationCandidate) -> Self {
+        Self {
+            relation,
+            offset: 0,
+            evidence: None,
+        }
+    }
+}
+
+fn mention_kind(
+    sentence: &entities::coreference::Sentence<'_>,
+    mention: &entities::EntityCandidate,
+) -> MentionKind {
+    if mention.pronoun {
+        MentionKind::Pronoun
+    } else if sentence
+        .named()
+        .binary_search_by_key(&mention.start, |m| m.start)
+        .is_ok_and(|i| sentence.named()[i].end == mention.end)
+    {
+        MentionKind::Name
+    } else {
+        MentionKind::Description
+    }
+}
+
+fn fact_evidence(
+    sentence: &entities::coreference::Sentence<'_>,
+    entities: &[entities::EntityCandidate],
+    source: relations::Source,
+) -> FactEvidence {
+    let at = |[start, end]: [usize; 2]| [sentence.start + start, sentence.start + end];
+    let mention = |span: [usize; 2]| MentionEvidence {
+        span: at(span),
+        kind: entities
+            .iter()
+            .find(|m| [m.start, m.end] == span)
+            .map_or(MentionKind::Description, |m| mention_kind(sentence, m)),
+        supplied: entities
+            .iter()
+            .find(|m| [m.start, m.end] == span)
+            .and_then(|m| m.supplied),
+    };
+    FactEvidence {
+        sentence: at([0, sentence.text.len()]),
+        cue: at(source.cue),
+        subject: mention(source.subject),
+        object: mention(source.object),
+    }
 }
 
 fn confidence_threshold(opts: &Options) -> Result<f32> {
@@ -410,12 +605,14 @@ fn reader_pack(trained_speech: bool) -> &'static LanguagePack {
 }
 
 fn collect_document(
-    text: &str,
+    words: &WordTable<'_>,
     opts: &Options,
     pack: &LanguagePack,
     document: &entities::coreference::Document<'_>,
+    context: &Context,
     mut evidence: Option<&mut DocumentEvidence>,
-) -> Vec<(relations::RelationCandidate, usize)> {
+) -> Result<Vec<Found>> {
+    let text = words.text();
     let mut recent = entities::coreference::Recent::default();
     let register = &document.register;
     let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
@@ -443,16 +640,20 @@ fn collect_document(
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);
-    let mut proposed = revised.then(|| {
+    let proposed = revised.then(|| {
         document
             .sentences
             .iter()
-            .map(|sentence| read(sentence, &mut turn, &mut recent, &mut spoken))
-            .collect::<Vec<_>>()
+            .map(|sentence| {
+                context.proceed()?;
+                Ok(read(sentence, &mut turn, &mut recent, &mut spoken))
+            })
+            .collect::<Result<Vec<_>>>()
     });
+    let mut proposed = proposed.transpose()?;
     if let (Some(evidence), Some(mentions)) = (evidence.as_deref_mut(), &mut proposed) {
         let baseline = close_dialogue(
-            text,
+            words,
             opts,
             pack,
             register,
@@ -466,7 +667,7 @@ fn collect_document(
             pack,
             evidence.merging,
         ));
-        dialogue::resolver::resolve(text, document, opts, mentions, evidence);
+        dialogue::resolver::resolve(words, document, opts, context, mentions, evidence)?;
         let lines = &evidence.dialogue.lines;
         let mut last_end = 0;
         let ends: Vec<_> = lines
@@ -488,6 +689,7 @@ fn collect_document(
                         && line.listener.as_deref() == Some(&relation.object)
                 })
         });
+        dialogue::relate_turns(&document.sentences, lines, &opts.ontology, &mut spoken);
     }
 
     let recovered: Vec<_> = evidence
@@ -498,8 +700,24 @@ fn collect_document(
         .copied()
         .filter(|&[a, b]| text[a..b].starts_with(['‘', '\'']) && text[a..b].ends_with(['’', '\'']))
         .collect();
+    let supplied = context.supplied(
+        opts,
+        || match &evidence {
+            Some(evidence) if revised => evidence.characters.clone(),
+            _ => document.characters(),
+        },
+        document
+            .sentences
+            .iter()
+            .enumerate()
+            .flat_map(|(i, sentence)| match &proposed {
+                Some(mentions) => mentions[i].as_slice(),
+                None => sentence.named(),
+            }),
+    );
     let mut propositions = events::Reader::new(&recovered);
     for (i, sentence) in document.sentences.iter().enumerate() {
+        context.proceed()?;
         let original;
         let entities = if let Some(mentions) = &proposed {
             &mentions[i]
@@ -507,6 +725,7 @@ fn collect_document(
             original = read(sentence, &mut turn, &mut recent, &mut spoken);
             &original
         };
+        let entities = &*supplied.complete(sentence, entities, pack);
         if sentence.paragraph_start {
             propositions.break_paragraph();
         }
@@ -555,17 +774,7 @@ fn collect_document(
                             ) {
                                 return None;
                             }
-                            let kind = if mention.pronoun {
-                                MentionKind::Pronoun
-                            } else if sentence
-                                .named()
-                                .binary_search_by_key(&mention.start, |m| m.start)
-                                .is_ok_and(|i| sentence.named()[i].end == mention.end)
-                            {
-                                MentionKind::Name
-                            } else {
-                                MentionKind::Description
-                            };
+                            let kind = mention_kind(sentence, mention);
                             Some(CharacterMention {
                                 id: mention.normalized.clone(),
                                 kind,
@@ -584,28 +793,31 @@ fn collect_document(
                 &scope,
             ));
         }
-        found.extend(
-            relations::extract_relations(sentence.text, entities, &opts.ontology, pack, &scope)
-                .into_iter()
-                .map(|r| (r, sentence.start)),
-        );
-        found.extend(
-            relations::knowledge::extract(
-                sentence.text,
-                sentence.start,
-                entities,
-                pack,
-                &scope,
-                &opts.ontology,
-                evidence.as_deref_mut().map(|e| &mut e.knowledge),
-            )
-            .into_iter()
-            .map(|r| (r, sentence.start)),
-        );
+        let mut stated =
+            relations::extract_relations(sentence.text, entities, &opts.ontology, pack, &scope);
+        stated.extend(relations::knowledge::extract(
+            sentence.text,
+            sentence.start,
+            entities,
+            pack,
+            &scope,
+            &opts.ontology,
+            evidence.as_deref_mut().map(|e| &mut e.knowledge),
+        ));
+        claims::read(sentence, entities, &mut stated);
+        found.extend(stated.into_iter().map(|relation| {
+            Found {
+                offset: sentence.start,
+                evidence: relation
+                    .source
+                    .map(|source| fact_evidence(sentence, entities, source)),
+                relation,
+            }
+        }));
     }
     if !revised {
-        let baseline = close_dialogue(text, opts, pack, register, turn, &mut spoken);
-        if let Some(evidence) = evidence {
+        let baseline = close_dialogue(words, opts, pack, register, turn, &mut spoken);
+        if let Some(evidence) = evidence.as_deref_mut() {
             evidence.characters = document.characters();
             evidence.dialogue = Dialogue::from_lines(dialogue::merge_interrupted(
                 text,
@@ -615,20 +827,23 @@ fn collect_document(
             ));
         }
     }
-    found.extend(spoken.into_iter().map(|row| (row, 0)));
-    found.sort_by_key(|(r, offset)| {
+    if let Some(evidence) = evidence {
+        supplied.attribute(&mut evidence.dialogue.lines);
+    }
+    found.extend(spoken.into_iter().map(Found::from));
+    found.sort_by_key(|f| {
         [
-            offset + r.span[0],
-            offset + r.span[1],
-            usize::from(dialogue::is_rule(&r.rule)),
+            f.offset + f.relation.span[0],
+            f.offset + f.relation.span[1],
+            usize::from(dialogue::is_rule(&f.relation.rule)),
         ]
     });
 
-    found
+    Ok(found)
 }
 
 fn close_dialogue(
-    text: &str,
+    words: &WordTable<'_>,
     opts: &Options,
     pack: &LanguagePack,
     register: &entities::register::Register,
@@ -636,8 +851,7 @@ fn close_dialogue(
     spoken: &mut Vec<relations::RelationCandidate>,
 ) -> Dialogue {
     spoken.extend(turn.finish(&opts.ontology, register, pack, true));
-    let common = dialogue::common_words(
-        text,
+    let common = words.common(
         spoken
             .iter()
             .flat_map(|r| [r.subject.as_str(), r.object.as_str()])
@@ -654,28 +868,17 @@ fn close_dialogue(
 }
 
 // Sentence-relative spans carry their source offset. Paragraph candidates already have absolute spans.
-fn emit(
-    found: impl IntoIterator<Item = (relations::RelationCandidate, usize)>,
-    opts: &Options,
-    min_confidence: f32,
-) -> Vec<Emitted> {
-    let rejected: BTreeSet<(&str, &str, &str)> = opts
-        .rejections
-        .iter()
-        .map(|r| (r.subject.as_str(), r.relation.as_str(), r.object.as_str()))
-        .collect();
+fn emit(found: Vec<Found>, min_confidence: f32) -> Vec<Emitted> {
     let mut candidates = Vec::new();
-    for (rel, offset) in found {
+    for Found {
+        relation: rel,
+        offset,
+        evidence,
+    } in found
+    {
         let confidence = relations::cooccurrence::score_confidence(rel.base, rel.gap);
-
-        let key = (
-            rel.subject.as_str(),
-            rel.relation.as_str(),
-            rel.object.as_str(),
-        );
-        if confidence >= min_confidence && !rejected.contains(&key) {
+        if confidence >= min_confidence {
             let span = [offset + rel.span[0], offset + rel.span[1]];
-            // A caller's rejection applies to both polarities of the triple.
             let polarity = match rel.stance {
                 relations::Stance::Asserted => Polarity::Asserted,
                 relations::Stance::Denied => Polarity::Denied,
@@ -695,6 +898,9 @@ fn emit(
                 single_filler: rel.single_filler,
                 state: rel.state,
                 ends_state: rel.ends_state,
+                symmetric: rel.symmetric,
+                claim: rel.claim,
+                evidence,
             });
         }
     }

@@ -132,6 +132,7 @@ pub(super) fn to_napi_aggregate(a: AggregateTriple, offsets: &Utf16Offsets) -> N
         polarity: a.polarity.as_str().to_string(),
         confidence: a.confidence as f64,
         rules: a.rules,
+        reported: a.reported,
     }
 }
 
@@ -161,6 +162,8 @@ pub struct NapiAggregateTriple {
     /// `[start, end)` in UTF-16 code units.
     pub spans: Vec<Vec<u32>>,
     pub rules: Vec<String>,
+    /// Only characters state the fact, never the narration.
+    pub reported: bool,
 }
 
 #[napi(object)]

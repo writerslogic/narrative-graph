@@ -61,6 +61,7 @@ defaults (no aliases, no confidence floor, no ontology remapping).
 | `ontology` | `Record<string, string>` | `{}` | Recognized relation name → caller-supplied vocabulary. Relations not present in the map pass through with their heuristic default name. |
 | `cast` | `Array<{ id, aliases? }>` | `[]` | The known characters. Each alias resolves to the member's `id` as an `aliases` entry would, written with or without periods (`Mr. Voss` matches the text's `Mr Voss`). A character whose names match one member exactly, by a Mr./Monsieur title (`Mr. Voss` and `Voss`), or by an untitled diminutive (`Ned` and `Edward`) takes the member's id. In `analyzeDocumentNapi`, a dialogue speaker or listener who is no member becomes `null`; characters outside the cast keep their own profiles. An `aliases` key wins over a cast alias, and an alias two members share resolves to neither. |
 | `separate` | `Array<[string, string]>` | `[]` | Pairs of names that are different people, each matched against a character's id or aliases without case or periods. No character joins two separated names, directly or through a third. It undoes the reader's joins only: names that `aliases` or `cast` map to one id stay one character. An entry that is not two strings throws. |
+| `selection` | `"high_precision" \| "standard" \| "discovery"` | `"standard"` | Which statements reach candidates, aggregates and conflicts. `"standard"` leaves out what the text only imagines, wishes, doubts or calls possible. `"high_precision"` also leaves out what characters say and what turn-taking implies. `"discovery"` keeps everything. `timeline` marks each fact with its `factuality`, `modality` and `speaker`. |
 
 ### Result shape
 
@@ -97,6 +98,10 @@ Each `NapiAggregateTriple` carries `subject`, `relation`, `object`, plus:
 | `confidence` | `number` | The best of its supporting candidates. Repetition does not raise it: a restatement in fiction is not independent evidence, so `spans.length` is what reports corroboration and the score deliberately ignores it. |
 | `spans` | `number[][]` | Every `[start, end)` that stated the fact, in document order |
 | `rules` | `string[]` | The rules that produced them, first occurrence first, without repeats |
+| `reported` | `boolean` | Only characters state the fact, never the narration |
+
+A relation that reads the same both ways, such as `friend_of` or `spouse_of`,
+lists its two IDs alphabetically, so either phrasing gives one entry.
 
 The array is ordered by each entry's first span, so two facts about the same
 pair can be read in the order the story states them — which is what makes
@@ -303,6 +308,31 @@ to an exact scene-local source span. Keep the inference engine unchanged
 when evaluating the projection. The evaluation harness exercises the
 existing annotation input as a separate mapping condition. [Evaluation](./EVALUATION.md)
 
+### Supplying coreference and speakers
+
+Pass identities resolved elsewhere, such as `narrative-multitask` output, as the
+third argument of `analyzeDocumentNapi`, or through `Context` in Rust:
+
+```ts
+analyzeDocumentNapi(text, opts, {
+  mentions: [{ span: [16, 32], name: 'Nora', confidence: 0.8 }],
+  speakers: [{ quote: [40, 58], speaker: 'Elena', confidence: 0.9 }],
+})
+```
+
+They fill gaps and never replace what the reader resolved. A name must match one
+character the text or options already establish. `evidence.subject.supplied` and
+`dialogue.lines[].supplied` show where they were used. The CLI reads the same
+object from `--resolved FILE`, with UTF-8 byte offsets.
+
+### Updating a graph after an edit
+
+`NarrativeSeries.refreshChapters(chapters, workers)` reads only the chapters whose
+text or evidence changed and returns `{ read, added, changed, removed }`. Apply
+`removed` and `changed` by `(subject, relation, object, polarity)`. Spans move when
+text before them changes, so an edited chapter can report facts as `changed` for
+position alone. In Rust, use `Series::refresh_all`, or `refresh_chapter` for one.
+
 ### StoryLogic
 
 Upgrade the Rust dependency to 0.4 only after the release is available.
@@ -466,6 +496,7 @@ for (const quote of analysis.quotes) {
 cargo install narrative-graph --features cli
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
 narrative-graph document chapter.txt
+narrative-graph extract chapter.txt --selection high-precision
 ```
 
 Reads a file (or `-` for stdin) and writes candidates as `text` (default) or

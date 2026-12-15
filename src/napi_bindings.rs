@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod document;
+pub mod evidence;
 mod offsets;
 pub mod series;
 // The generated registration is compiled out of unit tests, which leaves these
@@ -10,7 +11,7 @@ pub mod series;
 #[cfg_attr(test, allow(dead_code))]
 mod speaker;
 
-use crate::types::{CastMember, Language, Options, Rejection};
+use crate::types::{CastMember, Language, Options, Rejection, Selection};
 use napi_derive::napi;
 
 fn failure(e: impl std::fmt::Display) -> napi::Error {
@@ -18,11 +19,11 @@ fn failure(e: impl std::fmt::Display) -> napi::Error {
 }
 
 /// Check the original float before rounding to f32 can bring an invalid value into range.
-fn threshold_from_js(value: f64) -> napi::Result<f32> {
+fn confidence_from_js(value: f64, name: &str) -> napi::Result<f32> {
     if !(0.0..=1.0).contains(&value) {
         return Err(napi::Error::new(
             napi::Status::InvalidArg,
-            format!("Confidence threshold must be between 0.0 and 1.0, got {value}"),
+            format!("{name} must be between 0.0 and 1.0, got {value}"),
         ));
     }
     Ok(value as f32)
@@ -36,7 +37,7 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
         aliases: napi_opts.aliases.unwrap_or_default().into_iter().collect(),
         min_confidence: napi_opts
             .min_confidence
-            .map(threshold_from_js)
+            .map(|value| confidence_from_js(value, "Confidence threshold"))
             .transpose()?,
         rejections: napi_opts
             .rejections
@@ -84,6 +85,19 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
                 ))
             }
         },
+        selection: match napi_opts.selection.as_deref() {
+            None | Some("standard") => Selection::Standard,
+            Some("high_precision") => Selection::HighPrecision,
+            Some("discovery") => Selection::Discovery,
+            Some(other) => {
+                return Err(napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!(
+                        "Unknown selection {other:?}; expected \"high_precision\", \"standard\" or \"discovery\""
+                    ),
+                ))
+            }
+        },
     })
 }
 
@@ -99,6 +113,9 @@ pub struct NapiOptions {
     pub cast: Option<Vec<NapiCastMember>>,
     /// Pairs of names, by id or alias, that are different people.
     pub separate: Option<Vec<Vec<String>>>,
+    /// Which statements reach candidates, aggregates and conflicts. Defaults to `"standard"`.
+    #[napi(ts_type = "import('./bindings/Selection.js').Selection")]
+    pub selection: Option<String>,
 }
 
 #[napi(object)]

@@ -13,6 +13,8 @@ import binding, {
   type NapiProposition,
   type NapiPropositionArgument,
   type NapiPropositionLink,
+  type NapiResolvedEvidence,
+  type NapiSeriesDelta,
   type NapiSyntaxToken,
   type NapiTripleCandidate,
 } from 'narrative-graph'
@@ -82,6 +84,22 @@ const updated: boolean = series.updateChapter(1, 1, 1, 'Cass met Nora.')
 const span: number[] | undefined = series.aggregates()[0]?.spans[0]?.span
 const historySpan: number[] | undefined = series.relationshipHistory('cass', 'nora')[0]?.fact.candidate.span
 void [confidence, unattributed, speaker, spokenSpans, updated, span, historySpan]
+const evidence: NapiResolvedEvidence = {
+  narrator: 'cass',
+  mentions: [{ span: [0, 4], name: 'Cass', confidence: 0.9 }],
+  speakers: [{ quote: [0, 4], speaker: 'Nora', confidence: 0.9 }],
+}
+const resolved = analyzeDocumentNapi('Cass met Nora.', { selection: 'high_precision' }, evidence)
+const fact = resolved.timeline[0]
+const claim: 'asserted' | 'reported' | 'embedded' | 'hypothetical' | 'question' | 'directive' | undefined =
+  fact?.factuality
+const mentionKind: 'name' | 'pronoun' | 'description' | undefined = fact?.evidence?.subject.kind
+const delta: NapiSeriesDelta = series.refreshChapters([{ book: 1, chapter: 2, text: '', evidence }], 2)
+const reported: boolean | undefined = delta.added[0]?.reported
+void [claim, mentionKind, reported]
+// @ts-expect-error an unknown selection is rejected
+const unknownSelection: NapiOptions = { selection: 'everything' }
+void unknownSelection
 
 const analysis: SpeakerAnalysis = SpeakerModel.load('unused').analyzeSpeakers('x')
 const firstQuote: SpeakerQuote | undefined = analysis.quotes[0]

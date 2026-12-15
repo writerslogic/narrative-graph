@@ -90,6 +90,7 @@ pub(crate) fn rewrite_ids(
         clear(&mut line.speaker);
         if speaker_gone {
             line.tag_span = None;
+            line.supplied = false;
         }
         clear(&mut line.listener);
         if line.listener.is_some() && line.listener == line.speaker {
@@ -101,6 +102,7 @@ pub(crate) fn rewrite_ids(
     for entry in &mut document.timeline {
         renamed(&mut entry.candidate.subject);
         renamed(&mut entry.candidate.object);
+        clear(&mut entry.speaker);
     }
     document
         .timeline
@@ -143,6 +145,7 @@ fn rewrite_analysis(
         match merged.get_mut(&key) {
             Some(into) => {
                 into.confidence = into.confidence.max(a.confidence);
+                into.reported &= a.reported;
                 into.spans.extend(a.spans);
                 into.spans.sort();
                 for rule in a.rules {
@@ -208,7 +211,8 @@ mod tests {
     use super::rewrite_ids;
     use crate::types::{
         AggregateTriple, Conflict, ConflictKind, DialogueLine, EventCandidate, EventKind,
-        FactOccurrence, KnowledgeFact, KnowledgeKind, Polarity, RelationshipState, TripleCandidate,
+        FactOccurrence, Factuality, KnowledgeFact, KnowledgeKind, Modality, Polarity,
+        RelationshipState, TripleCandidate,
     };
     use crate::{analyze_document, DocumentAnalysis, Options};
     use std::collections::{BTreeMap, BTreeSet};
@@ -233,6 +237,7 @@ mod tests {
             confidence: 0.5,
             spans: vec![span],
             rules: vec!["r".into()],
+            reported: false,
         }
     }
 
@@ -258,6 +263,10 @@ mod tests {
             state: Some(RelationshipState::Friends),
             ends_state: false,
             calibrated_confidence: None,
+            factuality: Factuality::Reported,
+            modality: Modality::Actual,
+            speaker: Some("mr_voss".into()),
+            evidence: None,
         }];
         doc.events = vec![
             EventCandidate {
@@ -291,6 +300,7 @@ mod tests {
             span: [0, 5],
             spoken_spans: vec![[0, 5]],
             tag_span: Some([5, 9]),
+            supplied: false,
         }]);
         doc
     }

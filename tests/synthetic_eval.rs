@@ -3,7 +3,7 @@
 //! Run `cargo test --test synthetic_eval -- --nocapture` for the numbers and
 //! the per-case misses.
 
-use narrative_graph::heuristic::Context;
+use narrative_graph::heuristic::{pack::is_symmetric, Context};
 use narrative_graph::{extract_aggregates_in, Options, Polarity};
 use std::collections::BTreeSet;
 
@@ -369,7 +369,17 @@ const BOOK: Book = Book {
 fn score(label: &str, cases: &[(&Case, BTreeSet<Claim>)]) -> (usize, usize, usize) {
     let (mut tp, mut fp, mut fn_) = (0, 0, 0);
     for (case, found) in cases {
-        let gold: BTreeSet<Claim> = case.gold.iter().copied().collect();
+        let gold: BTreeSet<Claim> = case
+            .gold
+            .iter()
+            .map(|&(subject, relation, object, polarity)| {
+                if is_symmetric(relation) && object < subject {
+                    (object, relation, subject, polarity)
+                } else {
+                    (subject, relation, object, polarity)
+                }
+            })
+            .collect();
         for claim in found {
             if gold.contains(claim) {
                 tp += 1;

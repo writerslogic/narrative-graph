@@ -51,7 +51,7 @@ fn kinship_nouns_yield_their_relation() {
             "tomás",
         ),
         ("Iván era el tío de Marco.", "iván", "uncle_of", "marco"),
-        ("Pía es la prima de Elena.", "pía", "cousin_of", "elena"),
+        ("Pía es la prima de Elena.", "elena", "cousin_of", "pía"),
         ("Marta es la esposa de Bruno.", "marta", "wife_of", "bruno"),
         ("Bruno es el hijo de Rosa.", "bruno", "son_of", "rosa"),
         (

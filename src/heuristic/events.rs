@@ -2,6 +2,7 @@ pub(super) mod legacy;
 
 use super::dialogue::quotes::{is_quote_mark, QuoteMap};
 use super::entities::EntityCandidate;
+use crate::heuristic::pack::{among, lists};
 use crate::{
     Dialogue, Factuality, Modality, Polarity, Proposition, PropositionArgument, PropositionKind,
     PropositionLink, PropositionLinkKind, PropositionRule, SemanticRole,
@@ -1007,10 +1008,7 @@ pub(super) fn attribute(
             .find(|c: char| !c.is_alphabetic())
             .unwrap_or(source.len());
         // For verb-first tags, the reporting clause supplies the subject.
-        if !speech_verbs
-            .iter()
-            .any(|word| source[..end].eq_ignore_ascii_case(word))
-        {
+        if !lists(speech_verbs, &source[..end]) {
             continue;
         }
         let name = source[end..].trim();
@@ -1046,25 +1044,12 @@ pub(super) fn attribute(
         propositions.sort_by_key(|p| p.predicate);
         propositions.dedup_by_key(|p| p.predicate);
     }
-    let mut pieces: Vec<_> = dialogue
-        .lines
-        .iter()
-        .flat_map(|line| line.spoken_spans.iter().map(move |&span| (span, line)))
-        .collect();
-    pieces.sort_unstable_by_key(|(span, _)| *span);
-    let mut next = 0;
-    let mut active = Vec::new();
+    let mut quotations = super::dialogue::OpenQuotations::new(&dialogue.lines);
     for index in 0..propositions.len() {
         let proposition = &mut propositions[index];
         let [start, end] = proposition.predicate;
-        active.retain(|&(span, _): &(Span, &crate::DialogueLine)| span[1] > start);
-        while let Some(&piece) = pieces.get(next).filter(|(span, _)| span[0] <= start) {
-            if piece.0[1] > start {
-                active.push(piece);
-            }
-            next += 1;
-        }
-        let Some(&(span, line)) = active
+        let Some(&(span, line)) = quotations
+            .at(start)
             .iter()
             .filter(|(span, _)| end <= span[1])
             .min_by_key(|(span, _)| span[1] - span[0])
@@ -1102,15 +1087,9 @@ fn ground_quoted_arguments(text: &str, proposition: &mut Proposition, span: Span
             continue;
         }
         let surface = &text[argument.span[0]..argument.span[1]];
-        if ["i", "me", "myself"]
-            .iter()
-            .any(|word| surface.eq_ignore_ascii_case(word))
-        {
+        if among(&["i", "me", "myself"], surface) {
             argument.entity.clone_from(&proposition.speaker);
-        } else if ["you", "yourself"]
-            .iter()
-            .any(|word| surface.eq_ignore_ascii_case(word))
-        {
+        } else if among(&["you", "yourself"], surface) {
             argument.entity.clone_from(&proposition.listener);
         }
     }

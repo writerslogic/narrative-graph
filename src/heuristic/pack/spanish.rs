@@ -13,6 +13,7 @@ const NONE: &str = "\0";
 
 pub static SPANISH: LanguagePack = LanguagePack {
     sentence_openers: SENTENCE_OPENERS,
+    function_words: &[],
     name_particles: &[
         "de", "del", "la", "las", "los", "van", "von", "da", "dos", "das",
     ],

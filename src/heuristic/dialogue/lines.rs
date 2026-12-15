@@ -1,7 +1,7 @@
 use super::{interrupted, is_vocative, speech_tag_span};
 use crate::heuristic::dialogue::quotes::{is_quote_mark, QuoteMap};
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::LanguagePack;
+use crate::heuristic::pack::{lists, LanguagePack};
 use crate::text::unique;
 use crate::types::DialogueLine;
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +56,7 @@ impl Line {
             ],
             spoken_spans: self.spoken.clone(),
             tag_span: speaker.and_then(|name| self.speakers.get(name)).copied(),
+            supplied: false,
         }
     }
 
@@ -100,12 +101,7 @@ pub(super) fn observe(
             }
             continue;
         }
-        if mention.pronoun
-            && !pack
-                .first_person_pronouns
-                .iter()
-                .any(|p| mention.text.eq_ignore_ascii_case(p))
-        {
+        if mention.pronoun && !lists(pack.first_person_pronouns, &mention.text) {
             continue;
         }
         let Some(mut tag) = speech_tag_span(sentence, [mention.start, mention.end], quotes, pack)
@@ -137,11 +133,7 @@ pub(super) fn observe(
     for (word, start) in super::words(sentence) {
         let end = start + word.len();
         if quotes.inside(start)
-            || !(word.eq_ignore_ascii_case("i")
-                || pack
-                    .subject_pronouns
-                    .iter()
-                    .any(|p| word.eq_ignore_ascii_case(p)))
+            || !(word.eq_ignore_ascii_case("i") || lists(pack.subject_pronouns, word))
         {
             continue;
         }
@@ -162,11 +154,7 @@ pub(super) fn observe(
                 .rsplit(|c: char| !c.is_alphabetic())
                 .filter(|word| !word.is_empty())
                 .take(4)
-                .any(|w| {
-                    pack.speech_verbs
-                        .iter()
-                        .any(|v| crate::heuristic::pack::eq_ci(w, v))
-                });
+                .any(|w| lists(pack.speech_verbs, w));
         if !(continuous
             || extends
             || start == 0
@@ -207,7 +195,7 @@ fn takes_recipient(sentence: &str, tag: [usize; 2], m: &EntityCandidate) -> bool
         .next()
         .unwrap_or("");
     gap.is_empty()
-        && OBJECT_VERBS.iter().any(|v| verb.eq_ignore_ascii_case(v))
+        && lists(&OBJECT_VERBS, verb)
         && !sentence[m.end..].starts_with(['\u{2019}', '\''])
 }
 

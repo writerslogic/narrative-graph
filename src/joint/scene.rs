@@ -512,6 +512,7 @@ impl<'a> Passage<'a> {
                 speaker: None,
                 listener: None,
                 tag_span: None,
+                supplied: false,
             });
         }
     }

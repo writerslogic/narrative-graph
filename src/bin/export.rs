@@ -118,6 +118,7 @@ mod tests {
             confidence: 0.9,
             spans: vec![[0, 1], [2, 3]],
             rules: Vec::new(),
+            reported: false,
         }
     }
 

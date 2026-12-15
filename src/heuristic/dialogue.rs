@@ -2,10 +2,13 @@ pub(super) mod listeners;
 pub(super) mod quotes;
 pub(super) mod resolver;
 pub(super) mod script;
+use super::claims::Claim;
 use super::entities::coreference::Sentence;
+use super::entities::identities::FEMALE_TITLES;
+use super::entities::names::tells_apart;
 use super::entities::register::Register;
 use super::entities::EntityCandidate;
-use super::pack::LanguagePack;
+use super::pack::{lists, LanguagePack};
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use crate::text::paragraph_break;
 use crate::types::{CastMember, Dialogue, DialogueLine};
@@ -16,6 +19,8 @@ mod lines;
 
 const BASE: f32 = 0.7;
 const INFERRED: f32 = 0.5;
+/// Answered lines that show two people talking when nothing else does.
+const MIN_EXCHANGE: usize = 4;
 
 pub const RULE: &str = "dialogue-vocative";
 pub const TURN_RULE: &str = "dialogue-turn";
@@ -35,6 +40,7 @@ struct Para {
     resumed: bool,
     first_person: bool,
     opens_quoted: bool,
+    after_narration: bool,
 }
 
 #[derive(Default)]
@@ -88,10 +94,7 @@ impl Turn {
             );
         }
         for m in mentions {
-            let first_person = pack
-                .first_person_pronouns
-                .iter()
-                .any(|p| m.text.eq_ignore_ascii_case(p));
+            let first_person = lists(pack.first_person_pronouns, &m.text);
             if m.quoted {
                 if !m.pronoun
                     && !pack.honorifics.contains(&m.normalized.as_str())
@@ -119,7 +122,7 @@ impl Turn {
             if quotes.inside(at) {
                 continue;
             }
-            let is_pronoun = |list: &[&str]| list.iter().any(|p| word.eq_ignore_ascii_case(p));
+            let is_pronoun = |list: &[&str]| lists(list, word);
             let probe = EntityCandidate {
                 text: word.to_string(),
                 normalized: word.to_lowercase(),
@@ -127,6 +130,7 @@ impl Turn {
                 end: at + word.len(),
                 pronoun: true,
                 quoted: false,
+                supplied: None,
             };
             if pack.resuming_verbs.contains(&word) {
                 para.resumed = true;
@@ -227,6 +231,7 @@ impl Turn {
         if para.speech.is_empty() {
             self.quiet += 1;
         } else {
+            para.after_narration = self.quiet > 0;
             self.quiet = 0;
             self.vote(&para);
             // An apostrophe can look like a closing quote. Require a reopened paragraph with a compatible speaker.
@@ -323,7 +328,11 @@ fn solve(
         })
         .collect();
     let tagged: Vec<bool> = anchors.iter().map(Option::is_some).collect();
-    let mut breaks: Vec<bool> = turns.iter().map(|t| t.speakers.len() > 1).collect();
+    // Either person may speak first after a paragraph of narration.
+    let mut breaks: Vec<bool> = turns
+        .iter()
+        .map(|t| t.speakers.len() > 1 || t.after_narration)
+        .collect();
     for i in 1..turns.len() {
         let addressed = turns[i - 1]
             .vocatives
@@ -375,6 +384,20 @@ fn solve(
     }
 }
 
+/// Whether two IDs are equal or one is only the end of the other: “Darnay” is not somebody whom
+/// Charles Darnay talks to. Young Jerry and Jerry are two people, and so are Miss Bingley and
+/// Bingley.
+fn names_one(a: &str, b: &str) -> bool {
+    let shortens = |id: &str, full: &str| {
+        full.strip_suffix(id)
+            .and_then(|lead| lead.strip_suffix('_'))
+            .is_some_and(|lead| {
+                !lead.contains('_') && !tells_apart(lead) && !FEMALE_TITLES.contains(&lead)
+            })
+    };
+    a == b || shortens(a, b) || shortens(b, a)
+}
+
 fn stretch(
     turns: &[Para],
     offset: usize,
@@ -386,10 +409,14 @@ fn stretch(
 ) {
     let side = |j: usize| (offset + j) % 2;
     let Some(pair) = pair.filter(|pair| {
+        if names_one(&pair[0], &pair[1]) {
+            return false;
+        }
         !turns.iter().enumerate().any(|(j, t)| {
             t.pronoun_tags.iter().any(|p| {
-                !register.allows(p, &pair[side(j)], pack)
-                    && register.allows(p, &pair[1 - side(j)], pack)
+                register.excludes(p, &pair[side(j)], pack)
+                    || !register.allows(p, &pair[side(j)], pack)
+                        && register.allows(p, &pair[1 - side(j)], pack)
             })
         })
     }) else {
@@ -404,7 +431,7 @@ fn stretch(
         let addressed: Vec<&(String, usize, usize)> = turn
             .vocatives
             .iter()
-            .filter(|(n, _, _)| n != speaker)
+            .filter(|(n, _, _)| !names_one(n, speaker))
             .collect();
         if addressed.is_empty() {
             for &span in &turn.speech {
@@ -470,6 +497,102 @@ fn solve_tagged(turns: &[Para], tagged: &[bool], out: &mut ConversationOutput<'_
     }
 }
 
+/// The quoted spans that hold each of a series of ascending positions.
+pub(super) struct OpenQuotations<'a> {
+    pieces: std::iter::Peekable<std::vec::IntoIter<([usize; 2], &'a DialogueLine)>>,
+    open: Vec<([usize; 2], &'a DialogueLine)>,
+}
+
+impl<'a> OpenQuotations<'a> {
+    pub(super) fn new(lines: &'a [DialogueLine]) -> Self {
+        let mut pieces: Vec<_> = lines
+            .iter()
+            .flat_map(|line| line.spoken_spans.iter().map(move |&span| (span, line)))
+            .collect();
+        pieces.sort_unstable_by_key(|(span, _)| *span);
+        Self {
+            pieces: pieces.into_iter().peekable(),
+            open: Vec::new(),
+        }
+    }
+
+    /// Spans open at `start`, in order of where they begin. `start` must not decrease.
+    pub(super) fn at(&mut self, start: usize) -> &[([usize; 2], &'a DialogueLine)] {
+        self.open.retain(|(span, _)| span[1] > start);
+        while let Some(piece) = self.pieces.next_if(|(span, _)| span[0] <= start) {
+            if piece.0[1] > start {
+                self.open.push(piece);
+            }
+        }
+        &self.open
+    }
+}
+
+/// Record who speaks to whom in each sentence of a settled line whose listener answers in the
+/// line before or after it. One short exchange may be misread, so a pair that nothing else shows
+/// talking needs `MIN_EXCHANGE` such lines.
+pub(super) fn relate_turns(
+    sentences: &[Sentence<'_>],
+    lines: &[DialogueLine],
+    ontology: &BTreeMap<String, String>,
+    spoken: &mut Vec<RelationCandidate>,
+) {
+    fn pair<'a>(a: &'a str, b: &'a str) -> [&'a str; 2] {
+        if a < b {
+            [a, b]
+        } else {
+            [b, a]
+        }
+    }
+    let mut exchanges: BTreeMap<[&str; 2], usize> = BTreeMap::new();
+    let mut turns = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let (Some(speaker), Some(listener)) = (line.speaker.as_deref(), line.listener.as_deref())
+        else {
+            continue;
+        };
+        let answers = |other: Option<&DialogueLine>| {
+            other.is_some_and(|other| other.speaker.as_deref() == Some(listener))
+        };
+        if speaker != listener
+            && (answers(lines.get(i + 1)) || answers(i.checked_sub(1).map(|i| &lines[i])))
+        {
+            *exchanges.entry(pair(speaker, listener)).or_default() += 1;
+            turns.push((line, speaker, listener));
+        }
+    }
+    let supported: BTreeSet<[&str; 2]> = exchanges
+        .into_iter()
+        .filter(|(people, lines)| {
+            *lines >= MIN_EXCHANGE
+                || spoken
+                    .iter()
+                    .any(|r| pair(&r.subject, &r.object) == *people)
+        })
+        .map(|(people, _)| people)
+        .collect();
+    let mut known: BTreeSet<([usize; 2], String, String)> = spoken
+        .iter()
+        .map(|r| (r.span, r.subject.clone(), r.object.clone()))
+        .collect();
+    for (line, speaker, listener) in turns {
+        if !supported.contains(&pair(speaker, listener)) {
+            continue;
+        }
+        for &[start, end] in &line.spoken_spans {
+            let first = sentences.partition_point(|s| s.start + s.text.len() <= start);
+            for sentence in sentences[first..].iter().take_while(|s| s.start < end) {
+                let span = [sentence.start, sentence.start + sentence.text.len()];
+                if known.insert((span, speaker.to_string(), listener.to_string())) {
+                    spoken.push(candidate(
+                        speaker, listener, span, TURN_RULE, INFERRED, ontology,
+                    ));
+                }
+            }
+        }
+    }
+}
+
 fn candidate(
     speaker: &str,
     listener: &str,
@@ -491,6 +614,9 @@ fn candidate(
         role: None,
         state: None,
         ends_state: false,
+        symmetric: false,
+        claim: Claim::default(),
+        source: None,
     }
 }
 
@@ -590,11 +716,7 @@ pub(super) fn resumes(
     if !agree || paragraph_break(gap) {
         return false;
     }
-    let report = |word: &str| {
-        pack.speech_verbs
-            .iter()
-            .any(|verb| word.eq_ignore_ascii_case(verb))
-    };
+    let report = |word: &str| lists(pack.speech_verbs, word);
     if merging == QuoteMerging::V4e {
         let trim = |c: char| {
             c.is_whitespace()
@@ -698,18 +820,8 @@ fn compact_report(
     {
         return false;
     }
-    let subject = |word: &str| {
-        word.eq_ignore_ascii_case("i")
-            || pack
-                .subject_pronouns
-                .iter()
-                .any(|p| word.eq_ignore_ascii_case(p))
-    };
-    let report = |word: &str| {
-        pack.speech_verbs
-            .iter()
-            .any(|v| word.eq_ignore_ascii_case(v))
-    };
+    let subject = |word: &str| word.eq_ignore_ascii_case("i") || lists(pack.subject_pronouns, word);
+    let report = |word: &str| lists(pack.speech_verbs, word);
     let adjacent = subject(first) && report(second) || report(first) && subject(second);
     match third {
         None => adjacent,
@@ -727,33 +839,6 @@ pub fn is_rule(rule: &str) -> bool {
 pub fn is_voice(name: &str, tags: usize, turn: &Turn, register: &Register) -> bool {
     !register.is_thing(name)
         && (register.is_person(name) || turn.voices.get(name).is_some_and(|&n| n >= tags))
-}
-
-pub fn common_words<'a>(text: &str, names: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
-    let mut counts: BTreeMap<String, (usize, usize)> = names
-        .filter(|n| n.chars().all(char::is_alphabetic))
-        .map(|n| (n.to_string(), (0, 0)))
-        .collect();
-    if counts.is_empty() {
-        return BTreeSet::new();
-    }
-    for word in text.split(|c: char| !c.is_alphabetic()) {
-        let Some(first) = word.chars().next() else {
-            continue;
-        };
-        if let Some((lower, capital)) = counts.get_mut(word.to_lowercase().as_str()) {
-            if first.is_lowercase() {
-                *lower += 1;
-            } else {
-                *capital += 1;
-            }
-        }
-    }
-    counts
-        .into_iter()
-        .filter(|(_, (lower, capital))| lower >= capital)
-        .map(|(name, _)| name)
-        .collect()
 }
 
 fn is_vocative(sentence: &str, m: &EntityCandidate) -> bool {
@@ -790,10 +875,7 @@ pub(super) fn names_quoted_speaker(
         (adverb.ends_with("ly")
             && tail[..a].chars().all(char::is_whitespace)
             && tail[a + adverb.len()..b].chars().all(char::is_whitespace)
-            && pack
-                .speech_verbs
-                .iter()
-                .any(|v| verb.eq_ignore_ascii_case(v)))
+            && lists(pack.speech_verbs, verb))
         .then_some([subject[0], subject[1] + b + verb.len()])
     });
     tag.and_then(|tag| lines::attaches_to(sentence, quotes.ranges(), tag))
@@ -877,8 +959,10 @@ pub(super) fn interrupted_subject(
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_interrupted, QuoteMerging, REPORTING_GAP_BYTES};
-    use crate::heuristic::pack::ENGLISH;
+    use super::{
+        merge_interrupted, names_one, relate_turns, QuoteMerging, MIN_EXCHANGE, REPORTING_GAP_BYTES,
+    };
+    use crate::heuristic::{entities::coreference::Document, pack::ENGLISH, Context, WordTable};
     use crate::types::DialogueLine;
 
     fn line(text: &str, spoken: &[&str], speaker: Option<&str>) -> DialogueLine {
@@ -895,7 +979,50 @@ mod tests {
             span: [spans[0][0], spans.last().expect("span")[1]],
             spoken_spans: spans,
             tag_span: None,
+            supplied: false,
         }
+    }
+
+    #[test]
+    fn a_surname_and_its_full_name_are_one_person_but_a_son_is_not_his_father() {
+        assert!(names_one("darnay", "charles_darnay") && names_one("charles_darnay", "darnay"));
+        assert!(!names_one("jerry", "young_jerry") && !names_one("nay", "darnay"));
+        assert!(names_one("bingley", "mr_bingley") && !names_one("bingley", "miss_bingley"));
+        assert!(!names_one("defarge", "madame_defarge"));
+        assert!(!names_one("mr_vane", "john_vane") && !names_one("vane", "sir_john_vane"));
+    }
+
+    #[test]
+    fn a_short_exchange_alone_does_not_relate_two_people() {
+        let turns = ["“One.”", "“Two.”", "“Three.”", "“Four.”", "“Five.”"];
+        let related = |count: usize| {
+            let text = turns[..count].join("\n\n");
+            let lines: Vec<DialogueLine> = turns[..count]
+                .iter()
+                .enumerate()
+                .map(|(i, turn)| {
+                    let [speaker, listener] = if i % 2 == 0 {
+                        ["ivo", "petra"]
+                    } else {
+                        ["petra", "ivo"]
+                    };
+                    DialogueLine {
+                        listener: Some(listener.to_string()),
+                        ..line(&text, &[turn], Some(speaker))
+                    }
+                })
+                .collect();
+            let opts = crate::Options::default();
+            let words = WordTable::new(&text);
+            let document = Document::read(&words, &opts, &ENGLISH, &Context::default(), false);
+            let mut spoken = Vec::new();
+            let sentences = &document.expect("document").sentences;
+            relate_turns(sentences, &lines, &opts.ontology, &mut spoken);
+            spoken.len()
+        };
+        assert_eq!(related(MIN_EXCHANGE - 1), 0);
+        assert_eq!(related(MIN_EXCHANGE), MIN_EXCHANGE);
+        assert_eq!(related(MIN_EXCHANGE + 1), MIN_EXCHANGE + 1);
     }
 
     #[test]
@@ -953,7 +1080,7 @@ mod tests {
         }
     }
 
-    use super::{common_words, Turn};
+    use super::Turn;
 
     #[test]
     fn a_narrator_needs_three_votes_and_twice_the_runner_up() {
@@ -971,18 +1098,5 @@ mod tests {
             Some("jane")
         );
         assert_eq!(narrator(&[("jane", 4), ("rose", 3)]), None);
-    }
-
-    #[test]
-    fn a_word_written_lowercase_as_often_as_capitalized_is_not_a_name() {
-        let text =
-            "Presently Rose said no. Rose came presently. Rose left; a rose fell. Presently.";
-        let common = common_words(text, ["presently", "rose", "miss_abbot"].into_iter());
-        assert!(common.is_empty(), "{common:?}");
-        let common = common_words(
-            &format!("{text} It ended presently."),
-            ["presently", "rose"].into_iter(),
-        );
-        assert_eq!(common.into_iter().collect::<Vec<_>>(), ["presently"]);
     }
 }

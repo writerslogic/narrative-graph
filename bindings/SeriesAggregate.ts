@@ -2,4 +2,8 @@
 import type { ChapterSpan } from "./ChapterSpan";
 import type { Polarity } from "./Polarity";
 
-export type SeriesAggregate = { subject: string, relation: string, object: string, polarity: Polarity, confidence: number, spans: Array<ChapterSpan>, rules: Array<string>, };
+export type SeriesAggregate = { subject: string, relation: string, object: string, polarity: Polarity, confidence: number, spans: Array<ChapterSpan>, rules: Array<string>, 
+/**
+ * No chapter's narration states the fact.
+ */
+reported: boolean, };

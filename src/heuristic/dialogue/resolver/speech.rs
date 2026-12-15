@@ -1,7 +1,7 @@
 use super::{Identity, Occurrence, People};
 use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::ENGLISH;
+use crate::heuristic::pack::{among, lists, ENGLISH};
 use crate::text::ceil_char_boundary;
 use crate::{DialogueLine, Gender};
 use std::collections::BTreeMap;
@@ -194,6 +194,7 @@ pub(super) fn recover_quoted_reports(
                     span: [start, end],
                     spoken_spans: vec![[start, end]],
                     tag_span: id.map(|_| cue.span),
+                    supplied: false,
                 };
                 if container.is_some() {
                     recovered.embedded.push((line, cue));
@@ -228,7 +229,13 @@ pub(super) fn paired_single_quotes(
     straight: bool,
 ) -> impl Iterator<Item = [usize; 2]> + '_ {
     let mut open = None;
-    text.char_indices().filter_map(move |(at, mark)| {
+    // Every curly mark begins with this byte, which occurs nowhere inside another character.
+    let marks = text
+        .bytes()
+        .enumerate()
+        .filter(|&(_, b)| b == b'\'' || b == 0xE2);
+    marks.filter_map(move |(at, _)| {
+        let mark = text[at..].chars().next()?;
         if mark != '‘' && mark != '’' && !(straight && mark == '\'') {
             return None;
         }
@@ -249,10 +256,10 @@ pub(super) fn paired_single_quotes(
                 .split(|c: char| !c.is_alphabetic())
                 .next()
                 .unwrap_or("");
-            if ["tis", "twas", "em", "til", "cause", "bout", "round"]
-                .iter()
-                .any(|w| first.eq_ignore_ascii_case(w))
-            {
+            if among(
+                &["tis", "twas", "em", "til", "cause", "bout", "round"],
+                first,
+            ) {
                 return None;
             }
             open = Some((at, mark));
@@ -382,6 +389,7 @@ pub(super) fn reading(
                             span,
                             quoted: true,
                             direct: true,
+                            narrated: true,
                         });
                     }
                 }
@@ -477,7 +485,7 @@ pub(super) fn reading(
                     .get(observed)
                     .filter(|m| m.span[0] < lines[i].span[1])
                 {
-                    if mention.span[1] <= lines[i].span[1] && mention.direct && !mention.quoted {
+                    if mention.span[1] <= lines[i].span[1] && mention.narrated && !mention.quoted {
                         frequency[mention.id] = (frequency[mention.id] + 1).min(30);
                     }
                     observed += 1;
@@ -894,9 +902,7 @@ fn words(text: &str, at: usize) -> impl DoubleEndedIterator<Item = Word<'_>> {
 }
 
 fn is_word(word: &str, words: &[&str]) -> bool {
-    words
-        .iter()
-        .any(|candidate| word.eq_ignore_ascii_case(candidate))
+    lists(words, word)
 }
 
 pub(super) fn report(
@@ -1512,6 +1518,7 @@ mod tests {
                 span: [3, 6],
                 id: 0,
                 direct: true,
+                narrated: true,
                 quoted: true,
             }],
             frequency: vec![1],
@@ -1531,6 +1538,7 @@ mod tests {
                 speaker: Some("nora".into()),
                 listener: Some("dev".into()),
                 tag_span: None,
+                supplied: false,
             };
             assert_eq!(
                 source_listener(&text, &people, &line, 0, &[]).is_some(),
@@ -1556,6 +1564,7 @@ mod tests {
                 span: [start, start + "Dev".len()],
                 id: 0,
                 direct: true,
+                narrated: true,
                 quoted: true,
             }],
             frequency: vec![1],
@@ -1569,6 +1578,7 @@ mod tests {
             speaker: None,
             listener: Some("dev".into()),
             tag_span: None,
+            supplied: false,
         };
         let start = text.find('‘').unwrap();
         let end = text.find('’').unwrap() + '’'.len_utf8();

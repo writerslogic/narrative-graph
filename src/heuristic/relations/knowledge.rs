@@ -1,19 +1,18 @@
+use crate::heuristic::claims::Claim;
 use crate::heuristic::dialogue::quotes::is_quote_mark;
 use crate::heuristic::entities::kinds::classify;
 use crate::heuristic::entities::EntityCandidate;
-use crate::heuristic::pack::{LanguagePack, Slot};
+use crate::heuristic::pack::{among, lists, LanguagePack, Slot};
 use crate::heuristic::relations::cooccurrence::base;
 use crate::heuristic::relations::{
-    conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase,
-    RelationCandidate, Scope, Stance,
+    conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase, trimmed,
+    RelationCandidate, Scope, Source, Stance,
 };
 use crate::types::{KnowledgeFact, KnowledgeKind};
 use std::collections::BTreeMap;
 
 pub(crate) fn tell_verb(word: &str) -> bool {
-    ["tell", "tells", "told"]
-        .iter()
-        .any(|verb| word.eq_ignore_ascii_case(verb))
+    among(&["tell", "tells", "told"], word)
 }
 
 pub(crate) fn extract(
@@ -74,13 +73,7 @@ pub(crate) fn extract(
             None
         };
         let rest = match phrase.split_once(char::is_whitespace) {
-            Some((marker, rest))
-                if ["about", "that"]
-                    .iter()
-                    .any(|w| marker.eq_ignore_ascii_case(w)) =>
-            {
-                rest
-            }
+            Some((marker, rest)) if among(&["about", "that"], marker) => rest,
             _ if kind == KnowledgeKind::Known
                 && others.iter().any(|m| {
                     m.start == text.len() - phrase.len() && opens_complement(&text[m.end..])
@@ -129,6 +122,13 @@ pub(crate) fn extract(
                     role: None,
                     state: None,
                     ends_state: false,
+                    symmetric: false,
+                    claim: Claim::default(),
+                    source: Some(Source {
+                        subject: [actor.start, actor.end],
+                        object: [object.start, object.end],
+                        cue: trimmed(text, [actor.end, start.min(object.start)]),
+                    }),
                 });
             }
         };
@@ -175,7 +175,7 @@ pub(crate) fn opens_complement(after_topic: &str) -> bool {
 }
 
 fn knowledge_verb(word: &str) -> Option<KnowledgeKind> {
-    let matches = |forms: &[&str]| forms.iter().any(|form| word.eq_ignore_ascii_case(form));
+    let matches = |forms: &[&str]| lists(forms, word);
     if tell_verb(word) {
         Some(KnowledgeKind::Told)
     } else if matches(&["learned", "learnt", "learns"]) {

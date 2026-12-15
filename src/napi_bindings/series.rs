@@ -2,9 +2,10 @@ use super::document::{
     to_napi_document, to_napi_fact, to_napi_profile, NapiCharacterProfile, NapiDocumentAnalysis,
     NapiFactOccurrence,
 };
+use super::evidence::{to_context, NapiResolvedEvidence};
 use super::offsets::Utf16Offsets;
 use super::{failure, to_options, NapiOptions};
-use crate::{ChapterPosition, Series};
+use crate::{ChapterInput, ChapterPosition, Series, SeriesAggregate};
 use napi::bindgen_prelude::External;
 use napi_derive::napi;
 use std::collections::BTreeMap;
@@ -83,24 +84,125 @@ pub fn series_aggregates(
         .series
         .aggregates()
         .into_iter()
-        .map(|a| NapiSeriesAggregate {
-            subject: a.subject,
-            relation: a.relation,
-            object: a.object,
-            polarity: a.polarity.as_str().to_string(),
-            confidence: f64::from(a.confidence),
-            rules: a.rules,
-            spans: a
-                .spans
-                .into_iter()
-                .map(|s| NapiChapterSpan {
-                    book: s.position.book,
-                    chapter: s.position.chapter,
-                    span: binding.offsets[&s.position].span(s.span),
-                })
-                .collect(),
-        })
+        .map(|a| to_napi_series_aggregate(a, &binding.offsets))
         .collect()
+}
+
+fn to_napi_series_aggregate(
+    aggregate: SeriesAggregate,
+    offsets: &BTreeMap<ChapterPosition, Utf16Offsets>,
+) -> NapiSeriesAggregate {
+    NapiSeriesAggregate {
+        subject: aggregate.subject,
+        relation: aggregate.relation,
+        object: aggregate.object,
+        polarity: aggregate.polarity.as_str().to_string(),
+        confidence: f64::from(aggregate.confidence),
+        rules: aggregate.rules,
+        reported: aggregate.reported,
+        spans: aggregate
+            .spans
+            .into_iter()
+            .map(|s| NapiChapterSpan {
+                book: s.position.book,
+                chapter: s.position.chapter,
+                span: offsets[&s.position].span(s.span),
+            })
+            .collect(),
+    }
+}
+
+/// Reads each chapter whose text or evidence changed, on at most `workers` threads, and returns
+/// how the graph changed. An error leaves the series unchanged.
+#[napi]
+pub fn refresh_series_chapters(
+    #[napi(ts_arg_type = "unknown")] binding: &mut External<SeriesBinding>,
+    chapters: Vec<NapiChapterInput>,
+    workers: Option<f64>,
+) -> napi::Result<NapiSeriesDelta> {
+    let workers = bounded_integer(workers.unwrap_or(1.0), MAX_WORKERS, "workers")? as usize;
+    let mut inputs = Vec::with_capacity(chapters.len());
+    let mut tables = BTreeMap::new();
+    for chapter in chapters {
+        let position = chapter_position(chapter.book, chapter.chapter)?;
+        let context = to_context(&chapter.text, chapter.evidence)?;
+        tables.insert(position, Utf16Offsets::new(&chapter.text)?);
+        inputs.push((position, chapter.text, context));
+    }
+    let inputs: Vec<_> = inputs
+        .iter()
+        .map(|(position, text, context)| ChapterInput {
+            position: *position,
+            text,
+            context,
+        })
+        .collect();
+    let binding = &mut **binding;
+    let delta = binding
+        .series
+        .refresh_all(&inputs, workers)
+        .map_err(failure)?;
+    // A removed fact was stated only by the replaced texts, so their offsets still apply to it.
+    let removed = delta
+        .removed
+        .into_iter()
+        .map(|a| to_napi_series_aggregate(a, &binding.offsets))
+        .collect();
+    for &position in &delta.read {
+        if let (Some(table), Some(document)) =
+            (tables.remove(&position), binding.series.chapter(position))
+        {
+            binding
+                .offsets
+                .insert(position, table.for_document(document));
+        }
+    }
+    let converted = |facts: Vec<SeriesAggregate>| {
+        facts
+            .into_iter()
+            .map(|a| to_napi_series_aggregate(a, &binding.offsets))
+            .collect()
+    };
+    Ok(NapiSeriesDelta {
+        read: delta
+            .read
+            .iter()
+            .map(|p| NapiChapterPosition {
+                book: p.book,
+                chapter: p.chapter,
+            })
+            .collect(),
+        added: converted(delta.added),
+        changed: converted(delta.changed),
+        removed,
+    })
+}
+
+const MAX_WORKERS: u64 = 256;
+
+#[napi(object)]
+pub struct NapiChapterInput {
+    pub book: f64,
+    pub chapter: f64,
+    pub text: String,
+    pub evidence: Option<NapiResolvedEvidence>,
+}
+
+#[napi(object)]
+pub struct NapiChapterPosition {
+    pub book: u32,
+    pub chapter: u32,
+}
+
+#[napi(object)]
+pub struct NapiSeriesDelta {
+    /// Chapters that were read. Chapters with unchanged input are skipped.
+    pub read: Vec<NapiChapterPosition>,
+    pub added: Vec<NapiSeriesAggregate>,
+    /// Facts whose evidence, confidence or source positions differ, as they now stand.
+    pub changed: Vec<NapiSeriesAggregate>,
+    /// Facts that no chapter supports any longer, as they last stood.
+    pub removed: Vec<NapiSeriesAggregate>,
 }
 
 #[napi]
@@ -159,6 +261,8 @@ pub struct NapiSeriesAggregate {
     pub confidence: f64,
     pub spans: Vec<NapiChapterSpan>,
     pub rules: Vec<String>,
+    /// No chapter's narration states the fact.
+    pub reported: bool,
 }
 
 #[napi(object)]

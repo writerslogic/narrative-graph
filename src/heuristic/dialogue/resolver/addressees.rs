@@ -98,6 +98,7 @@ pub(super) fn read(
                         id,
                         span: [a, b],
                         direct: true,
+                        narrated: true,
                         quoted: true,
                     });
                 }
