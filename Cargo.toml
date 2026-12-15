@@ -1,7 +1,8 @@
 [package]
 name = "narrative-graph"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
+autobins = false
 rust-version = "1.77"
 license = "Apache-2.0"
 authors = ["WritersLogic, Inc. <david@writerslogic.com>"]
@@ -16,9 +17,13 @@ exclude = [
     "tests/corpus/",
     "tests/corpus.rs",
     "tests/real_text_eval.rs",
+    "tests/fixtures/",
+    "*.onnx",
+    "*.npz",
     ".agents/",
     ".playwright/",
     ".playwright-cli/",
+    "tests/wasm/",
 ]
 
 [package.metadata.docs.rs]
@@ -37,6 +42,11 @@ anyhow = { version = "1.0", optional = true }
 clap = { version = "4.4", features = ["derive"], optional = true }
 sentencepiece-rs = { version = "0.2.2", optional = true }
 tract-onnx = { version = "0.23.10", default-features = false, optional = true }
+regex = { version = "1", optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
+sha2 = { version = "0.11", optional = true }
+# Pinned: the wasm-bindgen CLI must match this version exactly (see the wasm CI job).
+wasm-bindgen = { version = "=0.2.126", optional = true }
 
 [build-dependencies]
 napi-build = { version = "2.2", optional = true }
@@ -49,8 +59,17 @@ serde = ["dep:serde"]
 json = ["serde", "dep:serde_json"]
 bindings = ["serde", "dep:ts-rs"]
 node-api = ["dep:napi", "dep:napi-derive", "dep:napi-build", "bindings", "json"]
+wasm = ["json", "dep:wasm-bindgen"]
 cli = ["dep:clap", "dep:anyhow", "json"]
-model = ["json", "dep:anyhow", "dep:sentencepiece-rs", "dep:tract-onnx"]
+model = [
+    "json",
+    "dep:anyhow",
+    "dep:sentencepiece-rs",
+    "dep:tract-onnx",
+    "dep:tokenizers",
+    "dep:sha2",
+    "dep:regex",
+]
 
 [[example]]
 name = "precision_sample"
@@ -58,6 +77,14 @@ required-features = ["json"]
 
 [[example]]
 name = "student_corpus"
+required-features = ["model"]
+
+[[example]]
+name = "narrative_model"
+required-features = ["model"]
+
+[[example]]
+name = "speaker_model"
 required-features = ["model"]
 
 [[bin]]

@@ -1,6 +1,9 @@
 //! Review the changed snapshot lines before regenerating the whole-book baselines with
 //! `NG_BLESS=1 cargo test --release --test corpus -- --ignored`.
 
+mod chunks;
+
+use chunks::chunks;
 use narrative_graph::{analyze, AggregateTriple, Analysis, Options};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -15,14 +18,14 @@ fn triple(a: &AggregateTriple) -> String {
     )
 }
 
-fn render(analysis: &Analysis) -> String {
+fn render(analysis: &Analysis, offset: usize) -> String {
     let mut out = String::new();
     for a in &analysis.aggregates {
         out.push_str(&format!(
             "{}\t{}\t{}\t{}\n",
             triple(a),
             a.spans.len(),
-            a.spans[0][0],
+            offset + a.spans[0][0],
             a.rules.join(",")
         ));
     }
@@ -65,7 +68,15 @@ fn whole_book_output_matches_the_snapshots() {
     for book in BOOKS {
         let text = std::fs::read_to_string(root.join(format!("{book}.txt")))
             .unwrap_or_else(|e| panic!("reading {book}.txt: {e}"));
-        let actual = render(&analyze(&text, &Options::default()).expect("analysis failed"));
+        let actual: String = chunks(&text)
+            .into_iter()
+            .map(|(offset, part)| {
+                render(
+                    &analyze(part, &Options::default()).expect("analysis failed"),
+                    offset,
+                )
+            })
+            .collect();
         let path = root.join(format!("snapshots/{book}.tsv"));
 
         if bless {

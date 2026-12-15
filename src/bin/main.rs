@@ -1,5 +1,6 @@
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
+use narrative_graph::error::{NarrativeGraphError, TEXT_LIMIT};
 use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
@@ -8,6 +9,8 @@ use narrative_graph::{
     Options, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
     SyntaxToken,
 };
+mod export;
+
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
@@ -96,6 +99,7 @@ enum Command {
 enum Lang {
     English,
     Chinese,
+    Spanish,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -144,6 +148,10 @@ impl From<Resolved> for narrative_graph::Context {
 enum Format {
     Json,
     Text,
+    /// Graphviz digraph of aggregated facts; denied facts are dashed
+    Dot,
+    /// GraphML of aggregated facts; denied facts carry denied=true
+    Graphml,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -233,8 +241,7 @@ fn main() -> anyhow::Result<()> {
                 resolution.map(Resolution::from).unwrap_or_default(),
                 merging,
             )?;
-            serde_json::to_writer(&mut out, &analysis)?;
-            return output_result(out.flush());
+            return write_json_line(&mut out, &analysis);
         }
         let document = if let Some(path) = syntax {
             let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
@@ -256,20 +263,14 @@ fn main() -> anyhow::Result<()> {
             };
             analyze_document_in(&text, &options, &context)?
         };
-        let encoded = if let Some(path) = passages {
+        if let Some(path) = passages {
             let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
             let passages: Vec<SourcePassage> = serde_json::from_reader(BufReader::new(file))
                 .with_context(|| format!("Read source passages from {}", path.display()))?;
             let evidence = document.proposition_evidence(&text, &passages)?;
-            serde_json::to_writer(&mut out, &evidence)
-        } else {
-            serde_json::to_writer(&mut out, &document)
-        };
-        let result = encoded.map_err(io::Error::from).and_then(|()| {
-            writeln!(out)?;
-            out.flush()
-        });
-        return output_result(result);
+            return write_json_line(&mut out, &evidence);
+        }
+        return write_json_line(&mut out, &document);
     }
     let Command::Extract {
         input,
@@ -294,6 +295,23 @@ fn main() -> anyhow::Result<()> {
         selection: selection.into(),
         ..Options::default()
     };
+    if matches!(format, Format::Dot | Format::Graphml) {
+        #[cfg(feature = "model")]
+        anyhow::ensure!(
+            model.is_none(),
+            "--model cannot be combined with --format dot or graphml"
+        );
+        let analysis = narrative_graph::analyze(&text, &opts)?;
+        let rendered = match format {
+            Format::Dot => export::dot(&analysis.aggregates),
+            _ => export::graphml(&analysis.aggregates),
+        };
+        let mut out = BufWriter::new(io::stdout().lock());
+        return output_result(
+            out.write_all(rendered.as_bytes())
+                .and_then(|()| out.flush()),
+        );
+    }
     #[cfg(feature = "model")]
     let candidates = match model {
         Some(path) => {
@@ -312,20 +330,58 @@ impl From<Lang> for Language {
         match value {
             Lang::English => Self::English,
             Lang::Chinese => Self::Chinese,
+            Lang::Spanish => Self::Spanish,
         }
     }
 }
 
+/// Reads at most `TEXT_LIMIT` bytes into memory and refuses a longer input.
 fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
+    let limit = TEXT_LIMIT as u64 + 1;
+    let mut bytes = Vec::new();
     if input.as_os_str() == "-" {
-        let mut buffer = String::new();
         io::stdin()
-            .read_to_string(&mut buffer)
+            .lock()
+            .take(limit)
+            .read_to_end(&mut bytes)
             .context("failed to read stdin")?;
-        Ok(buffer)
-    } else {
-        fs::read_to_string(input).with_context(|| format!("failed to read {}", input.display()))
+        if bytes.len() > TEXT_LIMIT {
+            anyhow::bail!(
+                "stdin is over the {TEXT_LIMIT}-byte limit; split it into chapters or sections"
+            );
+        }
+        return String::from_utf8(bytes).context("stdin is not UTF-8");
     }
+    let failed = || format!("failed to read {}", input.display());
+    let file = fs::File::open(input).with_context(failed)?;
+    let length = file.metadata().with_context(failed)?.len();
+    if length > TEXT_LIMIT as u64 {
+        return Err(NarrativeGraphError::TextTooLong {
+            length: usize::try_from(length).unwrap_or(usize::MAX),
+            limit: TEXT_LIMIT,
+        }
+        .into());
+    }
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .with_context(failed)?;
+    if bytes.len() > TEXT_LIMIT {
+        anyhow::bail!(
+            "{} grew past the {TEXT_LIMIT}-byte limit while it was read",
+            input.display()
+        );
+    }
+    String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8", input.display()))
+}
+
+fn write_json_line(mut out: impl Write, value: &impl serde::Serialize) -> anyhow::Result<()> {
+    let result = serde_json::to_writer(&mut out, value)
+        .map_err(io::Error::from)
+        .and_then(|()| {
+            writeln!(out)?;
+            out.flush()
+        });
+    output_result(result)
 }
 
 fn output_result(result: io::Result<()>) -> anyhow::Result<()> {
@@ -345,6 +401,7 @@ fn write_candidates(
             serde_json::to_writer_pretty(&mut out, candidates)?;
             writeln!(out)?;
         }
+        Format::Dot | Format::Graphml => unreachable!("graph formats render aggregates"),
         Format::Text => {
             for c in candidates {
                 writeln!(
@@ -356,4 +413,32 @@ fn write_candidates(
         }
     }
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ClosedPipe;
+
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn json_output_ends_in_a_newline() {
+        let mut out = Vec::new();
+        write_json_line(&mut out, &vec![1, 2]).unwrap();
+        assert_eq!(out, b"[1,2]\n");
+    }
+
+    #[test]
+    fn json_output_treats_a_closed_pipe_as_success() {
+        write_json_line(ClosedPipe, &vec![1, 2]).unwrap();
+    }
 }

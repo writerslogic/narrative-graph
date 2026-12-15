@@ -63,6 +63,7 @@ mrs_bragge	acquaintance_of	mrs_suckling	Asserted	1	658995	of-genitive-acquaintan
 frank	speaks_to	miss_bates	Asserted	4	679329	dialogue-turn
 miss_bates	speaks_to	frank	Asserted	4	680003	dialogue-turn
 emma	speaks_to	mrs_smallridge	Asserted	1	731933	dialogue-vocative
+frank_churchill	loves	emma	Asserted	1	798216	phrase-love
 henry	nephew_of	emma	Asserted	1	831609	kin-prefix-nephew-pattern
 mrs_elton	speaks_to	mr_elton	Asserted	4	847824	dialogue-turn
 mr_elton	speaks_to	mrs_elton	Asserted	3	848585	dialogue-turn

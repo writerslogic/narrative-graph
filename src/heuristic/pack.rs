@@ -1,9 +1,21 @@
 //! Vocabulary for readers that use capitalization, possessive clitics and sentence-final punctuation.
 
-use super::cooccurrence::base;
+use super::relations::cooccurrence::base;
 
 mod names;
 mod phrases;
+mod spanish;
+
+pub use spanish::SPANISH;
+
+/// Case-insensitive comparison with a lowercase vocabulary form, covering accented letters.
+pub(super) fn eq_ci(word: &str, form: &str) -> bool {
+    if form.is_ascii() {
+        word.eq_ignore_ascii_case(form)
+    } else {
+        word.to_lowercase() == form
+    }
+}
 
 /// A relation licensed by one or two markers between the mentions.
 pub struct VerbRule {
@@ -77,14 +89,18 @@ pub fn is_symmetric(relation: &str) -> bool {
     )
 }
 
-/// Whether a lowercase word list contains `word` in any capitalization.
+/// Whether a lowercase word list contains `word` in any capitalization, accented letters included.
 pub(super) fn lists(list: &[&str], word: &str) -> bool {
     // Most entries differ in length or first letter, which is cheaper to see than to compare whole.
     let initial = word.bytes().next().unwrap_or(0) | 0x20;
     list.iter().any(|entry| {
-        entry.len() == word.len()
-            && entry.bytes().next().unwrap_or(0) | 0x20 == initial
-            && word.eq_ignore_ascii_case(entry)
+        if entry.is_ascii() {
+            entry.len() == word.len()
+                && entry.bytes().next().unwrap_or(0) | 0x20 == initial
+                && word.eq_ignore_ascii_case(entry)
+        } else {
+            eq_ci(word, entry)
+        }
     })
 }
 
@@ -149,6 +165,8 @@ pub struct LanguagePack {
     pub locative_prepositions: &'static [&'static str],
     pub temporal_names: &'static [&'static str],
     pub abbreviations: &'static [&'static str],
+    /// Abbreviations that double as ordinary words or names; they abbreviate only before a lowercase word or digit.
+    pub ambiguous_abbreviations: &'static [&'static str],
     pub possessive_nouns: &'static [(&'static str, &'static str, f32)],
     pub possessive_copulas: &'static [&'static str],
     pub appositive_modifiers: &'static [&'static str],
@@ -187,7 +205,73 @@ pub struct LanguagePack {
     pub possessive_tails: &'static [&'static str],
 }
 
-pub static ENGLISH: LanguagePack = LanguagePack {
+/// English speech verbs. The speaker model was trained before the last three were added, so its
+/// reader leaves them out.
+const SPEECH_VERBS: &[&str] = &[
+    "said",
+    "says",
+    "asked",
+    "asks",
+    "cried",
+    "cries",
+    "replied",
+    "replies",
+    "answered",
+    "answers",
+    "exclaimed",
+    "exclaims",
+    "shouted",
+    "shouts",
+    "called",
+    "calls",
+    "whispered",
+    "whispers",
+    "continued",
+    "continues",
+    "interrupted",
+    "interrupts",
+    "inquired",
+    "inquires",
+    "demanded",
+    "demands",
+    "returned",
+    "rejoined",
+    "added",
+    "adds",
+    "repeated",
+    "pronounced",
+    "hallooed",
+    "screamed",
+    "muttered",
+    "murmured",
+    "observed",
+    "remarked",
+    "retorted",
+    "sobbed",
+    "snapped",
+    "growled",
+    "laughed",
+    "began",
+    "pleaded",
+    "urged",
+    "insisted",
+    "declared",
+    "resumed",
+    "told",
+    "tells",
+    "warned",
+    "warns",
+    "assured",
+    "begged",
+    "reminded",
+    "ordered",
+    "suggested",
+    "pursued",
+    "persisted",
+    "lied",
+];
+
+const ENGLISH_PACK: LanguagePack = LanguagePack {
     sentence_openers: SENTENCE_OPENERS,
     function_words: FUNCTION_WORDS,
     name_particles: NAME_PARTICLES,
@@ -218,67 +302,7 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "ourselves",
     ],
     resuming_verbs: &["continued", "resumed", "pursued", "persisted"],
-    speech_verbs: &[
-        "said",
-        "says",
-        "asked",
-        "asks",
-        "cried",
-        "cries",
-        "replied",
-        "replies",
-        "answered",
-        "answers",
-        "exclaimed",
-        "exclaims",
-        "shouted",
-        "lied",
-        "shouts",
-        "called",
-        "calls",
-        "whispered",
-        "whispers",
-        "continued",
-        "continues",
-        "interrupted",
-        "interrupts",
-        "inquired",
-        "inquires",
-        "demanded",
-        "demands",
-        "returned",
-        "rejoined",
-        "added",
-        "adds",
-        "repeated",
-        "pronounced",
-        "hallooed",
-        "screamed",
-        "muttered",
-        "murmured",
-        "observed",
-        "remarked",
-        "retorted",
-        "sobbed",
-        "snapped",
-        "growled",
-        "laughed",
-        "began",
-        "pleaded",
-        "urged",
-        "insisted",
-        "declared",
-        "resumed",
-        "told",
-        "tells",
-        "warned",
-        "warns",
-        "assured",
-        "begged",
-        "reminded",
-        "ordered",
-        "suggested",
-    ],
+    speech_verbs: SPEECH_VERBS,
     subject_pronouns: &["he", "she", "it", "they"],
     clause_openers: &[
         "after", "although", "and", "as", "because", "before", "but", "if", "or", "since", "so",
@@ -314,6 +338,7 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "midsummer",
     ],
     abbreviations: ABBREVIATIONS,
+    ambiguous_abbreviations: AMBIGUOUS_ABBREVIATIONS,
     possessive_nouns: POSSESSIVE_NOUNS,
     possessive_copulas: POSSESSIVE_COPULAS,
     appositive_modifiers: APPOSITIVE_MODIFIERS,
@@ -378,6 +403,14 @@ pub static ENGLISH: LanguagePack = LanguagePack {
         "for", "since", "during", "until", "when", "while", "before", "after", "at", "in", "from",
         "once", "then", "now", "there", "here", "too", "again", "as", "by", "that", "who",
     ],
+};
+
+pub static ENGLISH: LanguagePack = ENGLISH_PACK;
+
+/// English as the speaker model's training reader read it.
+pub(crate) static ENGLISH_TRAINED: LanguagePack = LanguagePack {
+    speech_verbs: SPEECH_VERBS.split_at(SPEECH_VERBS.len() - 3).0,
+    ..ENGLISH_PACK
 };
 
 #[rustfmt::skip]
@@ -498,9 +531,13 @@ const PRONOUNS: &[&str] = &[
 const ABBREVIATIONS: &[&str] = &[
     "mr", "mrs", "ms", "dr", "prof", "rev", "fr", "sr", "jr", "st", "hon", "msgr", "lt", "capt",
     "col", "gen", "sgt", "maj", "adm", "cmdr", "gov", "sen", "rep", "det", "insp", "supt", "etc",
-    "vs", "viz", "cf", "al", "ibid", "approx", "est", "min", "max", "inc", "ltd", "co", "corp",
-    "dept", "univ", "mt", "ft", "ave", "blvd", "no", "vol", "ed", "pp", "fig",
+    "vs", "viz", "cf", "ibid", "approx", "inc", "ltd", "co", "corp", "dept", "univ", "mt", "ft",
+    "blvd", "vol", "pp",
 ];
+
+/// Words that are also ordinary words or names: an abbreviation only when a
+/// lowercase word or a digit follows ("no. 5", "et al. said").
+const AMBIGUOUS_ABBREVIATIONS: &[&str] = &["al", "est", "min", "max", "ave", "no", "ed", "fig"];
 
 // Each tuple maps “X is Y's noun” to relation(X, Y) and a base confidence.
 const POSSESSIVE_NOUNS: &[(&str, &str, f32)] = &[
@@ -562,6 +599,8 @@ const POSSESSIVE_NOUNS: &[(&str, &str, f32)] = &[
     ("twin", "twin_of", base::POSSESSIVE_FACTUAL),
     ("fiance", "fiance_of", base::POSSESSIVE_FACTUAL),
     ("fiancee", "fiance_of", base::POSSESSIVE_FACTUAL),
+    ("fiancé", "fiance_of", base::POSSESSIVE_FACTUAL),
+    ("fiancée", "fiance_of", base::POSSESSIVE_FACTUAL),
     ("girlfriend", "girlfriend_of", base::POSSESSIVE_FACTUAL),
     ("boyfriend", "boyfriend_of", base::POSSESSIVE_FACTUAL),
     ("partner", "partner_of", base::POSSESSIVE_STANCE),
@@ -677,3 +716,15 @@ const RELATIVE_RULES: &[VerbRule] = &[
         base: base::RELATIVE_CLAUSE,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::ENGLISH;
+
+    #[test]
+    fn every_resuming_verb_is_a_speech_verb() {
+        for verb in ENGLISH.resuming_verbs {
+            assert!(ENGLISH.speech_verbs.contains(verb), "{verb}");
+        }
+    }
+}

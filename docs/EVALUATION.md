@@ -231,6 +231,9 @@ calibration error was 0.051.
 | LitBank raw exact realis heads on 100 texts | BookNLP Big reached 83.89% F1. The first joint candidate reached 40.31% and its frozen Graph baseline reached 29.96%. BookNLP's release checkpoint was trained on LitBank annotations. |
 | BookNLP transfer to ProppLearner | The released BookNLP detector reached 70.58% exact head F1. The first joint candidate reached 86.97%. BookNLP targets realis while ProppLearner also annotates other event mentions, which limits this transfer comparison. Gating the independent argument decoder on BookNLP triggers reached 23.63% exact record F1. |
 | ModernBookNLP LitBank quotation scorer | Replaying the released Joint predictions yielded 77.39 pooled CoNLL F1. Graph yielded 25.03 with its dialogue output and 26.05 with proposition-level attribution for unassigned turns, scored on the same prepared text. |
+| Narrative model on the ModernBookNLP quotation scorer, LitBank holdout | One run on the 20 works in both the narrative-lens final holdout and ModernBookNLP's evaluation set (363 gold quotes). `NarrativeModel` v2 scored 53.37 pooled CoNLL F1: 29 quotes had no matching quotation and 102 had no speaker in the window. Joint, run locally, scored 81.18 on the same works and reproduced 77.39 on all 89. Inputs were the prepared tokenized text, with quotations taken between double quotes. Script: `tests/corpus/tools/evaluate_narrative_model_attribution.py`. |
+| Narrative model speaker recall, LitBank development works | On the 70 development works in ModernBookNLP's evaluation set (1,208 gold quotes), taking quotations from `narrative_model::quotations` and filling out-of-window speakers raised pooled CoNLL F1 from 61.87 to 73.09. Missed quotations fell from 210 to 134 and quotations without a speaker from 244 to 12. The remaining misses are mostly space-separated straight single quotes and dash-introduced speech. The holdout has not been rescored. |
+| LitBank named entities | The standalone NER fine-tune reached 0.864 F1 and the narrative model's entity head 0.822, under different author-disjoint fold assignments. The entity head replaces the fine-tune, which is not hosted. |
 | BOOKCOREF full-book gold | Official archived Longdoc predictions scored 67.05 CoNLL F1, Maverick XL 61.02, and BookNLP 42.22. Graph scored 25.03 on text reconstructed from the released word tokens. The Graph condition uses prepared word spacing. |
 | CaTeRS raw stories | Joint decoding localized 2,095 of 2,272 event spans with exact-first matching, versus 1,429 for the frozen candidate. It recovered 6 of 225 scoreable causal edges with 26 predictions, versus 5 with 25. It recovered 24 of 1,963 scoreable temporal edges. The gold includes implicit relations. |
 
@@ -347,7 +350,7 @@ over the pattern set documented in
 |---|---|---|
 | `src/heuristic/segment.rs` (`cargo test`) | 14 | Sentence segmentation: honorifics, initials, ellipses, decimals, em-dashes, quoted dialogue with attribution, terminator runs, multibyte offsets, empty input, and a 20k-case property test asserting no panic and valid char-boundary offsets |
 | `tests/heuristic.rs` (`cargo test`) | 84 | Each relation pattern fires on a canonical example, confidence ordering, span correctness, `min_confidence` filtering, rule attribution, and multi-relation sentences; plus nested mentions (`Jane` inside `Mary Jane`), a surface form recurring inside an earlier word (`Dev` inside `Devon`), an entity whose lowercase form changes byte length (`İ`), a possessive bounded to its noun phrase, passive-voice role orientation, spans covering the token that licensed the relation, a referent mentioned twice yielding both relations, no self-relations, whole-word lexicon matching (`grandmother` is not `mother`), stance nouns scoring below stated kinship, one label shared between a noun rule and a verb rule, and a 20k-case property test over the whole pipeline asserting no panic and valid char-boundary spans. Ten of them came out of the near-miss probing below. Seven assert that nothing is emitted: a possessive without a copula, a reported possessive, a non-head relational noun, a denied or suspended relation, a question, a plural copula, and a capitalized pronoun inside dialogue. Three guard the other direction, so the gates cannot be tightened into silence: a sentence opener dropped without losing the mention after it, a given name that reads as a function word, and each copula the possessive still accepts. Entity boundaries have their own group: a name particle inside a run, a trailing particle that must not be folded in, a leading title dropped from the identity, a title in front of one name word kept because it is doing the distinguishing work, and a style qualifier that is only a title in front of another title. Ten more cover the alias lexicon: a lowercase key becoming a mention, case-insensitive matching alongside an exact uppercase key, an overlapping key that must not replace the run it spans, longest key first, no match inside a longer word, offsets that address the source text past a multi-byte character, a lexicon mention resolving a pronoun, a nearer capitalized run keeping that pronoun instead, a key covering a pronoun replacing it, and a lexicon mention taken outright where no capitalized word precedes the pronoun. Document-level behaviour has its own group: one fact stated three ways yielding one aggregate with three spans, repetition not raising an aggregate's confidence, aggregates ordered by where the story states them while the per-sentence output keeps its own order, a rejection suppressing only the triple it names and keying on the relation the caller saw, a denial recorded as the opposite claim in three phrasings, a conditional denial settling nothing, an assertion and its denial flagged with both spans, two compatible facts about one pair flagged as nothing, the cardinality constraint binding the object rather than the subject, a pronoun taking the previous sentence's referent once the document has said who she is, a chain stopping at a paragraph break, two pronouns in one sentence never sharing a referent, a cross-sentence link agreeing in gender, a personal pronoun refusing a thing and `it` refusing a person, an unestablished capital refused as a referent, a plural pronoun never linking at all, a capitalized pronoun never becoming a graph node, and the typographic apostrophe separating a mention as the straight one does |
-| `types.rs` binding-export tests (`cargo test --features bindings`) | 8 | `ts-rs` regenerates `bindings/*.ts` from `Options`, `TripleCandidate`, `SpannedTriple`, `Rejection`, `AggregateTriple`, `Polarity`, `Conflict` and `ConflictKind` without drift |
+| `types.rs` binding-export tests (`cargo test --features bindings`) | 7 | `ts-rs` regenerates `bindings/*.ts` from `Options`, `TripleCandidate`, `Rejection`, `AggregateTriple`, `Polarity`, `Conflict` and `ConflictKind` without drift |
 | `tests/node/api.test.cjs` (`npm test`) | 13 | The N-API surface: extraction, empty input, `minConfidence` filtering, `aliases` (including a titled surface form as the key), `ontology`, the title rule reaching the binding, the out-of-range-confidence error, a suppressed rejection, aggregation with its order and spans, a denial flagged against its assertion, and cross-sentence pronoun linking with its agreement check |
 | `tests/node/types.test.mts` (`npm run test:types`) | — | `index.d.ts` accepts valid `NapiOptions`/results and rejects invalid ones (`tsc --strict`) |
 
@@ -387,7 +390,7 @@ $ echo "Elena is Marco's sister. Marco mentors Dev, who works at the Archive." \
 ]
 ```
 
-Confidence is `score_confidence(base, gap)` (`src/heuristic/cooccurrence.rs`):
+Confidence is `score_confidence(base, gap)` (`src/heuristic/relations/cooccurrence.rs`):
 a base score carried by the pattern that matched — stated kinship and role
 highest, then direct verb patterns, then social stance and relative-clause
 patterns — reduced by up to 15% as the character gap between subject and
@@ -646,8 +649,8 @@ redistributable corpus has been adopted.
 `tests/real_text_eval.rs` scores whole-book extraction against hand labels on
 sentences sampled by fixed seed (`tests/corpus/tools/sample_public.py`): 150
 from the six public-domain novels in `tests/corpus/`, and a private set
-(`NG_PRIVATE_EVAL`, never committed) of 173 from contemporary novels and the
-author's manuscript excerpts. Labels are tiered: stated, `implied`, and
+(`NG_PRIVATE_EVAL`, never committed) of 173. Private-set numbers below are
+aggregates from data readers cannot obtain and are not reproducible by them. Labels are tiered: stated, `implied`, and
 described (a bracketed side such as `[her mother = Mrs. Bennet]`).
 `tests/corpus.rs` snapshots every whole-book aggregate, so a rule change shows
 as the claims it adds and loses.
@@ -688,9 +691,7 @@ and `speaks_to` is the most frequent relation.
 `NG_HALF=even|odd` scores one half. `NG_PREDICTIONS` (public) and
 `NG_PRIVATE_PREDICTIONS` (private) score a file of `item | A | relation | B`
 lines with the same matcher instead of the library;
-`tests/corpus/tools/teacher.py` writes one from a local ollama model. Builds
-use `CARGO_TARGET_DIR=/Volumes/C/rust-target-narrative-graph`, because other
-sessions hold the lock on the shared target directory for hours.
+`tests/corpus/tools/teacher.py` writes one from a local ollama model. 
 
 The report gives each tier a ceiling: the share of labels that are
 matchable, with both sides named and a relation from the guide (its lists,
@@ -730,8 +731,7 @@ vocabulary:`, since an invented name used once can neither be learned nor
 ruled for. A denied label is never rewritten: denying a specific act is not
 denying the broader relation. Public: 9 rewritten, 98 outside the
 vocabulary (9 of them `visits` to a place), 5 duplicates of an existing
-label; private: 12, 94 and 1 (backups `labels.before-relations.txt`,
-`labels.before-names.txt`). Eight private nameless sides got the name the
+label; private: 12, 94 and 1. Eight private nameless sides got the name the
 book gives them, checked against the text; the other 51 are never named.
 The guide now says to leave a relation out when none fits.
 
@@ -818,7 +818,7 @@ annotated realis trigger. [LitBank dataset](https://github.com/dbamman/litbank),
 
 | LitBank check | Correct | Predictions | Gold with a named anchor |
 |---|---:|---:|---:|
-| Pronoun links | 1,739 | 5,556 | 9,924 |
+| Pronoun links | 1,748 | 5,505 | 9,924 |
 | Description links | 20 | 189 | 1,549 |
 
 The event trigger labels overlap both detected deaths and one of two
@@ -828,7 +828,7 @@ detected journeys. The existing six-book public relation evaluation finds
 2026-12-15 name and turn changes found 13 with 5 extra.
 
 The relation review is stored in `tests/corpus/litbank-calibration.tsv`.
-The fixture retains 66 predictions reviewed against their surrounding
+The fixture retains 64 predictions reviewed against their surrounding
 prose in complete LitBank books. One verdict was unclear. It records the
 book, byte span, candidate, polarity and rule so the test can verify the
 same predictions are being scored. The six existing evaluation novels
@@ -842,7 +842,9 @@ Exact phrases and inferred turns received additional fit examples from
 the same ranking. Predictions removed by subsequent rule fixes were
 discarded from the fixture. On 2026-12-15 that removed 23 judged wrong and
 5 judged right, and 12 rows took the new ID of the same person or the
-canonical order of a symmetric relation. The rows that remain are
+canonical order of a symmetric relation. Merging those changes with 0.5.0 the
+same day removed two more judged right and renamed five. Books over the text
+limit are now read in parts. The rows that remain are
 predictions that successive versions agree on, so they may overstate how
 often a new prediction is right.
 
@@ -853,13 +855,13 @@ Families need at least five fit verdicts.
 |---|---|---|
 | Inferred dialogue turn | 5 | 8 |
 | Explicit address | 10 | 10 |
-| Nominal relation | 7 | 8 |
+| Nominal relation | 6 | 7 |
 | Exact phrase | 15 | 19 |
 
-On the 16 supported predictions in the check split, Brier loss fell from
-0.1476 with heuristic scores to 0.1043 with the estimates. On the four
-supported predictions from the original public odd split, it moved from
-0.2100 to 0.1737. These checks provide limited evidence for choosing a
+On the 15 supported predictions in the check split, Brier loss fell from
+0.1526 with heuristic scores to 0.1111 with the estimates. Before the merge
+with 0.5.0, on the four supported predictions from the original public odd
+split, it moved from 0.2100 to 0.1737. These checks provide limited evidence for choosing a
 probability threshold.
 
 LitBank is by David Bamman and collaborators, licensed CC BY 4.0. These
@@ -874,28 +876,25 @@ NG_HALF=odd cargo test --release --test real_text_eval -- --include-ignored --no
 
 ### Paid teacher (2026-11-23)
 
-Authorised by the user as an exception to the paid-API rule: score a frontier
-model as teacher on public even items first; if it reaches about 0.6 recall
-at 0.7 precision, it labels public-domain training windows only. Private
-text is never sent (`teacher.py --provider openai` refuses any other corpus).
-Requests go through the OpenAI Batch API (`--batch submit`, then `--batch
-collect`) at half price, with the guide first so its prefix is cached.
-gpt-6.2-astra also reviewed the labels, so its agreement with them may read
-high. Batch `batch_6b040fc3ffe081908bd1cd8b71d7af54`, state in
-`/Volumes/C/ng-teacher/public-even-astra.txt.batch.json`.
+Score a frontier model as teacher on public even items first; if it reaches
+about 0.6 recall at 0.7 precision, it labels public-domain training windows
+only. Private text is never sent (`teacher.py --provider openai` refuses any
+other corpus). Requests go through the OpenAI Batch API (`--batch submit`,
+then `--batch collect`) at half price, with the guide first so its prefix is
+cached. The same model also reviewed the labels, so its agreement with them
+may read high.
 
 Result, public even (106 labels): recall 0.585 over all tiers (0.633 over the
 matchable), precision 0.705 over 88 extractions; stated 9/10, implied 1/9,
 described 52/87. Several of the 26 false positives are spellings the matcher
 does not join (`Adela` for Adèle, `Lizzy` for Elizabeth). That is at the bar
 set for a usable teacher (about 0.6 and 0.7), against 0.206 and 0.163 for
-qwen3:14b. Answers: `/Volumes/C/ng-teacher/public-even-astra.raw.txt`.
+qwen3:14b.
 
 ### Local student (2026-11-23)
 
 The teacher labeled 2,004 public-domain training windows and returned 2,361
-claims. The batch state, sample, and answers are in
-`/Volumes/C/ng-teacher/student`. The DeBERTa-v3-small run used 1,405 training
+claims. The DeBERTa-v3-small run used 1,405 training
 windows and 396 validation windows. It selected epoch one and a threshold of
 0.16 on teacher validation, where precision was 0.260 and recall was 0.198.
 A trial that scored name tokens at their locations in the passage reached
@@ -915,5 +914,33 @@ of 106 claims with 22 false positives. It found 12 of 118 on the held-out
 half with 20 false positives.
 
 The `model` feature serves the ONNX export with Tract and SentencePiece.
-The trained checkpoint is at `/Volumes/C/ng-teacher/student/deberta-v3-small-ranked`.
+The trained checkpoint is not distributed.
 See the [training and evaluation commands](../tests/corpus/README.md#local-student).
+
+## Ignored tests and their environment
+
+`cargo test` skips every `#[ignore]` test. Run one with `-- --ignored` (or
+`--include-ignored`), in release mode where noted. Variable names only; the
+tests that read none are slow in debug builds.
+
+| Test | Environment variables |
+| --- | --- |
+| `tests/corpus.rs` `whole_book_output_matches_the_snapshots` | `NG_BLESS` (optional) |
+| `tests/real_text_eval.rs` `real_text_precision_and_recall` | `NG_HALF` (optional), `NG_PREDICTIONS` (optional) |
+| `tests/real_text_eval.rs` `public_confidence_calibration` | none |
+| `tests/real_text_eval.rs` `private_text_precision_and_recall` | `NG_PRIVATE_EVAL`, `NG_HALF` (optional), `NG_PRIVATE_PREDICTIONS` (optional) |
+| `tests/litbank.rs` `named_character_links_and_event_triggers` | `NG_LITBANK_ROOT` |
+| `tests/litbank.rs` `relation_calibration_matches_adjudications` | `NG_LITBANK_ROOT` |
+| `tests/perf_worst_case.rs` (four tests) | none |
+| `src/narrative_model.rs` `quotations_with_many_spoken_spans` | none |
+| `src/heuristic/dialogue/script.rs` `apply_on_a_long_script_with_one_speaker_runs` | none |
+| `src/heuristic/chinese.rs` `vocatives_in_one_comma_only_sentence` | none |
+| `src/heuristic/relations.rs` `extract_relations_on_an_unpunctuated_name_list` | none |
+| `src/speaker_model/runtime/tests.rs` `a_real_export_names_the_speakers_of_a_scene` | `SPEAKER_MODEL_DIR` |
+| `src/speaker_model/runtime/tests.rs` `analyze_writes_the_scored_prediction_format` | `SPEAKER_MODEL_DIR`, `SPEAKER_PARITY_IN`, `SPEAKER_PARITY_OUT` |
+| `src/speaker_model/runtime/tests.rs` `a_real_export_gives_one_result_serial_reordered_and_threaded` | `SPEAKER_MODEL_DIR` |
+| `src/speaker_model/manifest.rs` `exported_manifest_matches_its_artifacts` | `SPEAKER_MANIFEST_DIR`, `SPEAKER_MANIFEST_MODEL` |
+| `src/joint.rs` `roster_preparation_matches_the_training_build` | `JOINT_ROSTER_IN`, `JOINT_ROSTER_OUT`, `JOINT_WINDOWS_OUT` (optional), `JOINT_TOKENIZER` (with `JOINT_WINDOWS_OUT`), `JOINT_NOMINAL` (optional) |
+| `src/joint.rs` `speakers_match_the_scored_predictions` | `JOINT_MODEL`, `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_PREDICTIONS`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint.rs` `reader_stages` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_STAGES_OUT`, `JOINT_FROM_TEXT` (optional) |
+| `src/joint.rs` `scorer_inputs` | `JOINT_TOKENIZER`, `JOINT_ROSTER_IN`, `JOINT_SCORER_OUT`, `JOINT_FROM_TEXT` (optional) |

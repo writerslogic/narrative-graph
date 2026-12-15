@@ -10,8 +10,11 @@
 //! Run `cargo test --release --test real_text_eval -- --include-ignored
 //! --nocapture` for the numbers, per relation and per miss.
 
+use narrative_graph::error::TEXT_LIMIT;
 use narrative_graph::heuristic::pack::ENGLISH;
-use narrative_graph::{analyze_document, extract_aggregates, AggregateTriple, Options, Polarity};
+use narrative_graph::{
+    analyze_document, extract_aggregates, AggregateTriple, FactOccurrence, Options, Polarity,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -346,6 +349,54 @@ struct Tally {
     missed: usize,
 }
 
+/// Pieces of `text` no longer than the text limit, cut after a blank line
+/// where one exists, with each piece's byte offset in `text`.
+fn pieces(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < text.len() {
+        let mut end = (start + TEXT_LIMIT).min(text.len());
+        if end < text.len() {
+            if let Some(cut) = text[start..end].rfind("\n\n") {
+                end = start + cut + 2;
+            }
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+        }
+        out.push((start, &text[start..end]));
+        start = end;
+    }
+    out
+}
+
+fn aggregates_of(text: &str) -> Vec<AggregateTriple> {
+    let mut all = Vec::new();
+    for (offset, piece) in pieces(text) {
+        for mut a in extract_aggregates(piece, &Options::default()).expect("extraction") {
+            for span in &mut a.spans {
+                span[0] += offset;
+                span[1] += offset;
+            }
+            all.push(a);
+        }
+    }
+    all
+}
+
+fn timeline_of(text: &str) -> Vec<FactOccurrence> {
+    let mut all = Vec::new();
+    for (offset, piece) in pieces(text) {
+        let analysis = analyze_document(piece, &Options::default()).expect("extraction");
+        for mut fact in analysis.timeline {
+            fact.candidate.span[0] += offset;
+            fact.candidate.span[1] += offset;
+            all.push(fact);
+        }
+    }
+    all
+}
+
 fn ratio(n: usize, d: usize) -> f64 {
     if d == 0 {
         1.0
@@ -381,7 +432,7 @@ fn evaluate(root: &Path, predictions: Option<&Path>) -> (bool, f64, f64) {
                     })
                     .cloned()
                     .collect(),
-                None => extract_aggregates(&text, &Options::default()).expect("extraction"),
+                None => aggregates_of(&text),
             };
             (text, aggregates)
         });
@@ -549,16 +600,15 @@ fn public_confidence_calibration() {
     let mut groups = BTreeMap::<(bool, String), (u32, u32)>::new();
     let mut held_out = (0u32, 0.0f64, 0.0f64);
     for item in items.iter().filter(|item| half.keeps(item.number)) {
-        let (text, analysis) = books.entry(&item.book).or_insert_with(|| {
+        let (text, timeline) = books.entry(&item.book).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(format!("{}.txt", item.book)))
                 .expect("novel text");
-            let analysis = analyze_document(&text, &Options::default()).expect("extraction");
-            (text, analysis)
+            let timeline = timeline_of(&text);
+            (text, timeline)
         });
         let end = locate(text, item.start, &item.sentence).expect("labelled sentence");
         let mut predictions = BTreeMap::new();
-        for fact in analysis
-            .timeline
+        for fact in timeline
             .iter()
             .filter(|f| (item.start..end).contains(&f.candidate.span[0]))
         {

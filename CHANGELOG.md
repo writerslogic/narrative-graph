@@ -7,28 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Release candidate 0.4.0. Registry publication remains gated on evaluation
-and verification.
-
 ### Added
 
-- English document analysis returns source-anchored predicates, role
-  phrases, factuality, modality and explicit proposition links. Use
-  `narrative-graph document FILE` for JSON or the existing Rust and Node
-  document and series APIs.
-- The npm archive validates CJS and ESM declarations and bundled addons
-  through offline installation before publishing.
-
-- `Options.cast` lists known characters with their aliases. Aliases resolve
-  to the member's id, names matching a member by title or diminutive join
-  it, and dialogue speakers and listeners outside the cast are left unknown.
-- `Options.separate` keeps two names apart that the reader would join, so an
-  author can correct identity resolution with names the output shows.
-- `DialogueLine.tag_span` (`tagSpan` in Node) is the speech tag that names
-  the speaker.
-- `DocumentAnalysis.locks`, `transfers` and `attributes` report things
-  locked or unlocked, objects passing between characters, and eye, hair and
-  beard colour, complexion, skin and age, each with source spans.
 - `FactOccurrence` carries `factuality`, `modality`, the `speaker` who makes
   the claim, and `evidence`: the sentence, the cue words and each
   participant's words. `AggregateTriple.reported` marks facts that only
@@ -60,28 +40,16 @@ and verification.
   `lizzie`. Stored IDs from earlier versions can differ.
 - Every character has a mention. A character always written with an article,
   such as "the Invisible Man", lists that form as an alias.
-- Quotations that narration interrupts to report them are one dialogue line.
-- Explicit single-person addresses ground second-person event arguments
-  within the spoken turn. Embedded reports retain their own scope and
-  overt narrative subjects can carry across wrapped lines.
-- Profiles that name one person, such as Voss and Mr. Voss or Ned and
-  Edward, are joined into one character. A female title, or a given-name
-  title such as Sir, keeps names apart.
-- The same joining covers a surname used alone beside its only full name, a
-  "Miss Vane" whose sister is not a "Miss Adela", a given name beside its one
-  full name, and a first-person narrator whom only others name. "Mrs. Charles
-  Vane" is the same person as "Mrs. Charles" and not Mr. Charles Vane. "Mr.
-  John Vane" stays apart from a brother called "Mr. Vane", and "Hamid Begum"
-  from Hamid.
+- One person's names join in more cases: a surname used alone beside its only
+  full name, a "Miss Vane" whose sister is not a "Miss Adela", a given name
+  beside its one full name, and a first-person narrator whom only others name.
+  "Mrs. Charles Vane" is the same person as "Mrs. Charles" and not Mr. Charles
+  Vane. "Mr. John Vane" stays apart from a brother called "Mr. Vane", and
+  "Hamid Begum" from Hamid.
 - Two people who answer each other for four lines or more are recorded as
   `speaks_to`, at low confidence, where no narration says that they talk.
 - `calibrated_confidence` uses the reviewed predictions that are still made:
-  turns 5 of 8, nominal relations 7 of 8 and exact phrases 15 of 19.
-- With a cast, only a member is addressed, so a place read as a name no
-  longer cuts a two-person exchange.
-- An object pronoun never refers to the subject of its own verb ("Nora
-  handed her the plate"), an object "it" is no evidence that the name before
-  it is a thing, and "I" ends no name.
+  turns 5 of 8, nominal relations 6 of 7 and exact phrases 15 of 19.
 
 ### Fixed
 
@@ -103,6 +71,203 @@ and verification.
   it, and "said he" never gives a line to a woman.
 - "With a smile replied" and "after a moment added" no longer make the smile or
   the moment the speaker.
+
+## [0.5.0] - 2026-12-12
+
+The npm binaries include the model runtime (feature `model`), so
+`SpeakerModel.load` and `fromBytes` run an export you supply; no speaker model
+export is published yet. `npm run build:lean` builds an addon without the
+runtime, in which both throw.
+
+### Added
+
+- `SpeakerModel` (feature `model`) attributes each quotation in raw text to a
+  character, using the multi-head speaker model run locally with tract. It
+  lives beside `narrative_model`, reads the text with the crate's reader and
+  builds the character roster itself. Offsets are UTF-8 bytes, and each
+  quotation records the window and probability its decision came from.
+  `SpeakerModel::load` and `from_bytes` check the model files against the
+  manifest digests and validate the graph's inputs and outputs before use.
+- `SpeakerModel::plan`, `run_window` and `decode` split analysis into window
+  planning, one scored window and decoding, so callers can cache window
+  results or run windows in parallel. `SpeakerPlan`, `SpeakerWindow` and
+  `WindowResult` are the plan types.
+- `SpeakerManifest` and `SpeakerQuantization` describe the speaker model files,
+  and are re-exported at the crate root.
+- Roster slots map to canonical document characters, so a speaker can be
+  matched to a character in the document analysis.
+- Node: `SpeakerModel` (`load`, `fromBytes`, `analyzeSpeakers`) and the
+  `SpeakerAnalysis`, `SpeakerCharacter` and `SpeakerQuote` types, with UTF-16
+  offsets. The model runs only in an addon built with `npm run build:model`;
+  `npm run build:debug:model` is the debug variant.
+- `narrative_graph::error::TEXT_LIMIT` (1 MiB) is the largest text one call
+  accepts. `narrative_model::TEXT_LIMIT` is the same constant.
+- `narrative_model::quotations` collects quotation spans for the narrative
+  model from Graph's dialogue spans, which include single-quoted speech, plus
+  any double-quoted spans the dialogue output omits.
+- Documentation of the speaker model, its trust model and the window plan API.
+- `Language::Spanish` (`"spanish"` in Node, `--language spanish` on the CLI)
+  reads Spanish names, pronouns, kinship and work relations, and dialogue in
+  « » or curly quotes. Events, propositions and knowledge stay English-only.
+- `--format dot` and `--format graphml` on `extract` render the aggregated
+  facts as a directed graph.
+- The opt-in `wasm` feature exports analysis as JSON in and out for
+  `wasm32-unknown-unknown`.
+- `as_str` on the output enums returns the same name as their JSON and Node
+  output.
+- `PartialEq` on `TripleCandidate`, `AggregateTriple`, `Conflict`, `Analysis`,
+  `Options`, `DocumentAnalysis`, `FactOccurrence` and `SeriesAggregate`;
+  `PartialEq` and `Eq` on `PropositionEvidence`; `Clone` and `PartialEq` on
+  `NarrativeGraphError`.
+
+### Changed
+
+- Breaking: `ConflictKind`, `EventKind`, `KnowledgeKind`, `MentionKind` and
+  `RelationshipState` are `#[non_exhaustive]`, like the other extensible
+  output enums, so a `match` on them needs a wildcard arm.
+- The narrative model fills speakers its attribution head leaves outside the
+  window from the previous quotation across a short unpunctuated tag, from the
+  quotation two back in a two-speaker exchange, or from the nearest preceding
+  mention within 120 bytes. `NarrativeQuote::speaker_source` (new field,
+  breaking) records which rule chose the speaker. On the LitBank development
+  works in ModernBookNLP's scorer this raised pooled CoNLL F1 from 61.87 to
+  73.09.
+- Breaking: `NarrativeGraphError`, `NarrativeFailureKind`, `SpeakerSource` and
+  the speaker output types are `#[non_exhaustive]`. Matches on the enums need
+  a wildcard arm, and the structs cannot be built with a struct literal
+  outside the crate.
+- Breaking: every document-level heuristic entry point returns
+  `NarrativeGraphError::TextTooLong` for text longer than `TEXT_LIMIT` bytes
+  instead of working on it. The Node functions and the CLI fail with the same
+  message, and the CLI reads no more than the limit into memory.
+  `extract_entities`, which reads one sentence, is unchanged.
+- Breaking: `narrative_model::SPAN_LIMIT` rises from 10,000 to `TEXT_LIMIT / 8`
+  (131,072), so a maximal text can carry a span for every eight bytes.
+- Breaking: `SpannedTriple` is removed. It was unused.
+- Breaking: `heuristic::pack::LanguagePack` gains `ambiguous_abbreviations`,
+  which takes the conditional abbreviations listed below out of
+  `abbreviations`.
+- Breaking: `narrative_model` quotations that no window carried have
+  confidence 0.0 instead of 1.0, and `SpeakerSource::Unscored` unless a
+  fallback rule supplies the speaker.
+- `content_key` and `canonical_key` values change for verbs. The same verb now
+  gets one key across base, past, third-person and `-ing` forms (`added`,
+  `decided`, `agreed`, `going`, `goes`, `died` and `dies` previously
+  diverged). A base ending in `c` is read as taking a silent `e`, so `synced`
+  keys as `synce` while `sync` keys as `sync`. Stored keys for these verbs
+  will not match new output.
+- `al.`, `est.`, `min.`, `max.`, `ave.`, `no.`, `ed.` and `fig.` end a
+  sentence unless a lowercase word or digit follows. `Mr.`, `Co.`, `Ft.`,
+  `Vol.`, `pp.` and the other titles never do, as before. A single capital
+  letter and a period are read as an initial when another initial follows;
+  otherwise they end a sentence when the letter is `I` or the next word is a
+  pronoun or a common sentence opener.
+- Capitalized name runs end at a blank line, and blank lines are detected the
+  same way for LF and CRLF text.
+- Quotes pair by opener kind, so German and guillemet quotations close, also
+  when the quotation runs across sentences.
+- A `when` or `while` overlap link runs from the governing event to the
+  subordinate event when events are read from dependency syntax, as it
+  already did elsewhere.
+- Common `-ed` words that are not verbs, such as `hundred`, `sacred`, `aged`
+  and `indeed`, are no longer read as participles.
+- A lock or transfer verb after `then` or `and` is reported once, not twice.
+- `pursued` and `persisted` count as speech verbs, so resume cues resolve.
+- Transfer evidence is emitted in document order.
+- A lock stated after any number of `of` phrases is found.
+- A character's identity evidence outranks name lists and place or
+  organization head classes, so a person is no longer filed as a place or
+  organization. Against a head class such as `Park` or `Hall` it takes a
+  title or two pronouns.
+- Section headings, including hyphenated numbers such as `CHAPTER
+  TWENTY-ONE`, are no longer read as play-script speakers, and a script
+  needs a speaker who speaks more than once.
+- Kin nouns after a hyphen are rejected unless listed. In the Chinese copula
+  rule a kin term must end the clause or be followed by punctuation or a
+  sentence particle, so 女婿 no longer reads as 女. The last character of a
+  common word such as 对方 or 东方 is not read as a surname before a title.
+- `fiancé` and `fiancée` match with accents. Relation phrases without a
+  copula match, and `been` is treated as filler.
+- `one year old` reads as an age.
+- Character ids are renamed and purged consistently in the analysis, timeline
+  and every evidence field, including event locations and knowledge topics.
+  A dialogue line whose speaker is dropped loses its
+  `speaker` and `tag_span` instead of naming a character that is not listed.
+- `document --speaker-candidates` output ends in a newline, like the other
+  JSON output, and a closed pipe ends a run quietly.
+
+### Fixed
+
+- Node: series chapters with non-ASCII text no longer panic when an analysis
+  span is absent from the timeline.
+- Node: `analyzeAsyncNapi` rejects over-limit text before queuing work.
+- Proposition keys trim whitespace around entity ids.
+- A period before a blank line ends its sentence after any abbreviation, so a
+  paragraph ending in `Co.` no longer runs into the next one.
+- Role matches that fold to a non-role word no longer panic.
+- The speaker model runs only the speaker head, so windows with one quotation
+  work on current tract 0.23 releases.
+- Quotations merge across an interruption using the speech verbs the model
+  was trained with.
+- The speaker model's raw-text windows name characters the way the training
+  reader did, so leading function words, salutations and clause-break
+  punctuation no longer end up in character ids. A leading `will` or `may` is
+  kept where the text shows it is a given name. The speaker model's reader
+  uses the speech verbs it was trained with, without `pursued` and
+  `persisted`.
+- Speed: quote lookups, vocative and attribution lookups in Chinese, script
+  turn lookups, clause and question lookups for relation candidates, and
+  anaphoric object resolution no longer rescan the text for each query.
+
+## [0.4.1] - 2026-12-07
+
+### Added
+
+- `narrative_model::NarrativeModel` (feature `model`) runs the narrative
+  multi-task export locally with tract: person mentions, pronoun and alias
+  coreference clusters, and quotation speakers. The model and tokenizer are
+  checked against the manifest digests before loading. This moves the model
+  from Narrative Lens into Graph, which owns extraction.
+
+## [0.4.0] - 2026-12-06
+
+This release contains no learned speaker model. Speaker attribution uses the
+built-in rule-based engine; the joint-attribution model remains unpublished.
+
+### Added
+
+- English document analysis returns source-anchored predicates, role
+  phrases, factuality, modality and explicit proposition links. Use
+  `narrative-graph document FILE` for JSON or the existing Rust and Node
+  document and series APIs.
+- The npm archive validates CJS and ESM declarations and bundled addons
+  through offline installation before publishing.
+
+- `Options.cast` lists known characters with their aliases. Aliases resolve
+  to the member's id, names matching a member by title or diminutive join
+  it, and dialogue speakers and listeners outside the cast are left unknown.
+- `Options.separate` keeps two names apart that the reader would join, so an
+  author can correct identity resolution with names the output shows.
+- `DialogueLine.tag_span` (`tagSpan` in Node) is the speech tag that names
+  the speaker.
+- `DocumentAnalysis.locks`, `transfers` and `attributes` report things
+  locked or unlocked, objects passing between characters, and eye, hair and
+  beard colour, complexion, skin and age, each with source spans.
+
+### Changed
+
+- Quotations that narration interrupts to report them are one dialogue line.
+- Explicit single-person addresses ground second-person event arguments
+  within the spoken turn. Embedded reports retain their own scope and
+  overt narrative subjects can carry across wrapped lines.
+- Profiles that name one person, such as Voss and Mr. Voss or Ned and
+  Edward, are joined into one character. A female title, or a given-name
+  title such as Sir, keeps names apart.
+- With a cast, only a member is addressed, so a place read as a name no
+  longer cuts a two-person exchange.
+- An object pronoun never refers to the subject of its own verb ("Nora
+  handed her the plate"), an object "it" is no evidence that the name before
+  it is a thing, and "I" ends no name.
 
 ### Single-package distribution prepared in 0.3.2
 

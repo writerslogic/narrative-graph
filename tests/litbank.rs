@@ -1,6 +1,9 @@
+mod chunks;
+
+use chunks::chunks;
 use narrative_graph::{
-    analyze_document, rule_calibration, CalibrationGroup, EventKind, MentionKind, Options,
-    Polarity, RuleCalibration,
+    analyze_document, rule_calibration, CalibrationGroup, MentionKind, Options, Polarity,
+    RuleCalibration,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -165,12 +168,7 @@ fn named_character_links_and_event_triggers() {
             .filter_map(|((_, label), &span)| (*label == "EVENT").then_some(span))
             .collect();
         for event in analysis.events {
-            let kind = match event.kind {
-                EventKind::Duel => "duel",
-                EventKind::Proposal => "proposal",
-                EventKind::Journey => "journey",
-                EventKind::Death => "death",
-            };
+            let kind = event.kind.as_str();
             let count = events.entry(kind).or_default();
             count.predicted += 1;
             count.correct += usize::from(
@@ -227,11 +225,24 @@ fn relation_calibration_matches_adjudications() {
             "D" => Polarity::Denied,
             _ => panic!("unexpected polarity"),
         };
-        let document = books.entry(*book).or_insert_with(|| {
+        let parts = books.entry(*book).or_insert_with(|| {
             let text = std::fs::read_to_string(original.join(format!("{book}.txt")))
                 .expect("LitBank novel");
-            analyze_document(&text, &Options::default()).expect("extract complete LitBank novel")
+            chunks(&text)
+                .into_iter()
+                .map(|(offset, part)| {
+                    let document = analyze_document(part, &Options::default())
+                        .expect("extract complete LitBank novel");
+                    (offset, document)
+                })
+                .collect::<Vec<_>>()
         });
+        let (offset, document) = parts
+            .iter()
+            .rev()
+            .find(|(offset, _)| *offset <= span[0])
+            .expect("the first part starts at 0");
+        let span = span.map(|at| at - offset);
         let Some(fact) = document.timeline.iter().find(|fact| {
             let c = &fact.candidate;
             c.span == span

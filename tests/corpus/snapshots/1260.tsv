@@ -29,6 +29,7 @@ jane	knows_about	miss_adèle	Asserted	1	267260	phrase-knows-about
 mr_rochester	speaks_to	mrs_fairfax	Asserted	3	277203	dialogue-turn
 mrs_fairfax	speaks_to	mr_rochester	Asserted	1	277375	dialogue-turn
 mr_miles	speaks_to	miss_eyre	Asserted	1	292319	dialogue-vocative
+mr_rochester	speaks_to	miss_eyre	Asserted	1	293499	dialogue-vocative
 jane	knows_about	mr_rochester	Asserted	3	333060	phrase-knows-about
 mrs_fairfax	speaks_to	john	Asserted	1	376262	dialogue-vocative
 mrs_fairfax	speaks_to	miss_ingram	Asserted	1	377144	dialogue-vocative
@@ -71,4 +72,5 @@ st_john	speaks_to	miss_oliver	Asserted	1	839561	dialogue-turn
 miss_oliver	speaks_to	st_john_rivers	Asserted	6	839641	dialogue-turn
 miss_adèle	pupil_of	jane	Asserted	1	848348	kin-prefix-pupil-pattern
 st_john_rivers	speaks_to	jane	Asserted	38	872773	dialogue-turn
+st_john	kissed	jane	Asserted	1	918158	phrase-kiss
 jane	speaks_to	mary	Asserted	1	1034307	dialogue-vocative

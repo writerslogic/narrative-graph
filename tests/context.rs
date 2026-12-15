@@ -116,12 +116,10 @@ fn a_supplied_speaker_fills_only_an_unattributed_line() {
     let lines = &document.dialogue.lines;
     assert_eq!(lines[1].speaker.as_deref(), Some("elena"));
     assert!(!lines[1].supplied);
-    if plain.dialogue.lines[0].speaker.is_none() {
-        assert_eq!(lines[0].speaker.as_deref(), Some("victor"));
-        assert!(lines[0].supplied);
-    } else {
-        assert_eq!(lines[0], plain.dialogue.lines[0]);
-    }
+    // The text never says who speaks first, so the caller's answer stands before any turn-order guess.
+    assert!(!plain.dialogue.lines[0].supplied);
+    assert_eq!(lines[0].speaker.as_deref(), Some("victor"));
+    assert!(lines[0].supplied);
 }
 
 #[test]

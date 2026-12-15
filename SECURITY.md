@@ -23,3 +23,12 @@ publishing details.
 - **OpenSSF Scorecard**, **Dependency Review**, and **Dependabot** run in CI.
 - Releases are published with build provenance where the package registry supports it (see the badges
   and the release workflow).
+
+## Speaker model trust model
+
+The speaker model's `manifest.json` records SHA-256 digests of `model.onnx` and `tokenizer.json`.
+The digests detect corruption or partial replacement of the model files. They do not detect a
+coordinated replacement of all three files by someone who can write the model directory, who can
+write a matching manifest. Tract parses the ONNX graph, so load a model only from a directory you
+control. The load step validates the speaker output and the input names, ranks and element types
+against the supported profile before running, and refuses a graph that does not match.

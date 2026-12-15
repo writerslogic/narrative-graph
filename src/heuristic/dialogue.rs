@@ -1,11 +1,16 @@
+pub(super) mod listeners;
+pub(super) mod quotes;
+pub(super) mod resolver;
+pub(super) mod script;
 use super::claims::Claim;
-use super::coreference::Sentence;
+use super::entities::coreference::Sentence;
+use super::entities::register::Register;
 use super::entities::EntityCandidate;
 use super::pack::{lists, LanguagePack};
-use super::quotes::{is_quote_mark, is_speech_mark, QuoteMap};
-use super::register::Register;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
+use crate::text::paragraph_break;
 use crate::types::{CastMember, Dialogue, DialogueLine};
+use quotes::{is_quote_mark, is_speech_mark, QuoteMap};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod lines;
@@ -735,8 +740,8 @@ pub(super) fn resumes(
             && (!narration.contains(['.', '?', '!'])
                 || super::segment::split_sentences(narration, pack).len() == 1);
         let report = outside_comma.unwrap_or(report);
-        if !single_clause
-            && !(paused
+        if !(single_clause
+            || (paused
                 && next.tag_span.is_none()
                 && compact_report(
                     report,
@@ -744,7 +749,7 @@ pub(super) fn resumes(
                     previous.tag_span,
                     pack,
                     suspended,
-                ))
+                )))
         {
             return false;
         }
@@ -806,18 +811,6 @@ fn compact_report(
                 || subject(first) && second.ends_with("ly") && report(word)
         }
     }
-}
-
-pub(super) fn paragraph_break(gap: &str) -> bool {
-    let mut segments = gap.split('\n').skip(1);
-    let mut between = segments.next();
-    for segment in segments {
-        if between.is_some_and(|s| s.trim().is_empty()) {
-            return true;
-        }
-        between = Some(segment);
-    }
-    false
 }
 
 pub fn is_rule(rule: &str) -> bool {
@@ -948,7 +941,7 @@ pub(super) fn interrupted_subject(
 #[cfg(test)]
 mod tests {
     use super::{merge_interrupted, relate_turns, QuoteMerging, MIN_EXCHANGE, REPORTING_GAP_BYTES};
-    use crate::heuristic::{coreference::Document, pack::ENGLISH, Context, WordTable};
+    use crate::heuristic::{entities::coreference::Document, pack::ENGLISH, Context, WordTable};
     use crate::types::DialogueLine;
 
     fn line(text: &str, spoken: &[&str], speaker: Option<&str>) -> DialogueLine {

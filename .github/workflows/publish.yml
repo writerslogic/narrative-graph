@@ -2,6 +2,11 @@ name: Verify and publish registry packages
 
 on:
   workflow_dispatch:
+    inputs:
+      publish-npm:
+        description: Publish the already released version to npm (main only)
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -92,7 +97,7 @@ jobs:
 
     - name: Install Node.js
       if: ${{ !matrix.alpine }}
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '20'
 
@@ -106,7 +111,11 @@ jobs:
     - name: Build addon on Alpine
       if: ${{ matrix.alpine }}
       run: |
+        # The container builds natively, so use its gcc instead of the cross
+        # linker name napi assumes for musl targets.
         docker run --rm -v "$PWD:/w" -w /w -e RUSTFLAGS='-C target-feature=-crt-static' \
+          -e CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=gcc \
+          -e CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=gcc \
           "$ALPINE_RUST" sh -euc 'apk add --no-cache musl-dev nodejs npm
                                   npm ci --omit=optional
                                   npm run build -- --target "$1"' sh ${{ matrix.target }}
@@ -127,7 +136,7 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '20'
 
@@ -157,7 +166,7 @@ jobs:
         consumer_dir="$(mktemp -d)"
         trap 'rm -rf "$consumer_dir"' EXIT
         cp tests/node/types.test.{cts,mts} "$consumer_dir/"
-        npm --prefix "$consumer_dir" install --offline --ignore-scripts --omit=optional --no-audit --no-fund dist/*.tgz
+        npm --prefix "$consumer_dir" install --offline --ignore-scripts --omit=optional --no-audit --no-fund "$PWD"/dist/*.tgz
         ./node_modules/.bin/tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes \
           --target es2022 --module nodenext --moduleResolution nodenext --types node \
           --typeRoots "$PWD/node_modules/@types" "$consumer_dir/types.test.cts" "$consumer_dir/types.test.mts"
@@ -184,7 +193,7 @@ jobs:
         name: npm-package
         path: dist
 
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       if: ${{ !matrix.alpine }}
       with:
         node-version: '20'
@@ -201,8 +210,9 @@ jobs:
           "$ALPINE_RUST" sh -euc 'apk add --no-cache nodejs npm
                                   sh -euc "$PACKED_SMOKE"'
 
+  # npm trusted publishing: npmjs.com trusts this workflow file, so no token is stored.
   publish-npm:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (inputs.publish-npm && github.ref == 'refs/heads/main')
     needs: [verify, verify-crate]
     runs-on: ubuntu-latest
     permissions:
@@ -211,14 +221,23 @@ jobs:
       attestations: write
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
-        node-version: '20'
+        fetch-depth: 0
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
         registry-url: 'https://registry.npmjs.org'
 
+    # A manual run may differ from the released tag only in workflow files.
     - name: Match release tag to package version
-      run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      run: |
+        tag="v$(node -p 'require("./package.json").version')"
+        if [ "$GITHUB_EVENT_NAME" = release ]; then
+          test "$GITHUB_REF_NAME" = "$tag"
+        else
+          git diff --exit-code --stat "refs/tags/$tag" HEAD -- . ':(exclude).github'
+        fi
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
@@ -231,9 +250,7 @@ jobs:
         subject-path: 'dist/*.tgz'
 
     - name: Publish verified archive
-      run: npm publish dist/*.tgz --provenance --access public
-      env:
-        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      run: npm publish ./dist/*.tgz --provenance --access public
 
   publish-crate:
     if: github.event_name == 'release'

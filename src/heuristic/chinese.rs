@@ -22,8 +22,8 @@
 //! are both listed wherever they differ.
 
 use super::claims::Claim;
-use super::cooccurrence::base;
 use super::pack::is_symmetric;
+use super::relations::cooccurrence::base;
 use super::relations::{normalize_relation, RelationCandidate, Stance};
 use super::DocumentEvidence;
 use crate::types::{
@@ -172,6 +172,18 @@ const KIN: &[(&str, &str)] = &[
 
 const GENITIVES: &[&str] = &["的", "之"];
 
+/// Two-character words ending in a surname character; a title after them
+/// does not make the final character a name.
+const SURNAME_COMPOUNDS: &[&str] = &[
+    "地方", "對方", "对方", "雙方", "双方", "前方", "後方", "后方", "各方", "四方", "多方", "東方",
+    "东方", "西方", "南方", "北方", "遠方", "远方", "官方", "我方", "敵方", "敌方", "男方", "女方",
+];
+
+/// Sentence particles that may follow a complete copular kin term.
+const KIN_TAILS: &[&str] = &[
+    "了", "啊", "呀", "呢", "吧", "罢", "罷", "哦", "噢", "嘛", "哇",
+];
+
 const APPOSITIVE_FILLERS: &[&str] = &["", "名叫", "叫做", "名", "叫"];
 
 const COPULAS: &[&str] = &["乃是", "便是", "就是", "即是", "是", "乃", "即", "係", "系"];
@@ -298,6 +310,7 @@ pub(super) fn read(
                 held_open,
                 question,
             };
+            let near = Near::new(&inside);
             let mut addressed = Vec::new();
             for (i, a) in inside.iter().enumerate() {
                 for b in &inside[i + 1..] {
@@ -322,8 +335,12 @@ pub(super) fn read(
                     }
                 }
             }
+            if near.ordered {
+                // Stable, so pairs ending together keep the order they were found in.
+                addressed.sort_by_key(|&(_, b): &(&Mention, &Mention)| b.end);
+            }
             out.extend(
-                vocatives(&para.chars, &quoted, &inside, from)
+                vocatives(&para.chars, &quoted, &near, from)
                     .into_iter()
                     .map(|(a, b)| {
                         let found = Found {
@@ -337,7 +354,7 @@ pub(super) fn read(
                     }),
             );
             for &range in quotes {
-                let Some(quote) = attribution(&para, &quoted, &inside, &addressed, from, range)
+                let Some(quote) = attribution(&para, &quoted, &near, &addressed, from, range)
                 else {
                     continue;
                 };
@@ -361,6 +378,52 @@ pub(super) fn read(
             .collect();
     }
     out
+}
+
+/// The mentions of one sentence. Mentions never overlap, so when they are listed in order the ones
+/// near a position are found by search; any other list is scanned whole.
+struct Near<'m, 'a> {
+    all: &'a [&'m Mention],
+    ordered: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SCAN_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+impl<'m, 'a> Near<'m, 'a> {
+    fn new(all: &'a [&'m Mention]) -> Self {
+        let ordered =
+            all.iter().all(|m| m.start < m.end) && all.windows(2).all(|w| w[0].end <= w[1].start);
+        #[cfg(test)]
+        let ordered = ordered && !SCAN_ONLY.with(|f| f.get());
+        Self { all, ordered }
+    }
+
+    /// A superset, in order, of the mentions ending within `width` characters before `at`.
+    fn ending_near(&self, at: usize, width: usize) -> &'a [&'m Mention] {
+        if !self.ordered {
+            return self.all;
+        }
+        let from = self.all.partition_point(|m| m.end + width < at);
+        let to = self.all.partition_point(|m| m.end <= at);
+        &self.all[from..to.max(from)]
+    }
+
+    fn starting_at(&self, at: usize) -> impl Iterator<Item = &'m Mention> + 'a {
+        let from = if self.ordered {
+            self.all.partition_point(|m| m.start < at)
+        } else {
+            0
+        };
+        let ordered = self.ordered;
+        self.all[from..]
+            .iter()
+            .copied()
+            .take_while(move |m| !ordered || m.start == at)
+            .filter(move |m| m.start == at)
+    }
 }
 
 struct Sentence<'a> {
@@ -416,11 +479,15 @@ impl Sentence<'_> {
         let after = &self.chars[b.end..self.end];
         let after = strip_any(after, GENITIVES)?;
         let (kin, relation) = longest_prefix(after, KIN)?;
-        // A second possessive makes the kinship indirect.
-        if after
-            .get(kin)
-            .is_some_and(|c| GENITIVES.iter().any(|g| equals(&[*c], g)))
-        {
+        // The kin term must end the clause (or be followed by punctuation or
+        // a sentence particle); otherwise 女婿 would read as 女, and a second
+        // possessive makes the kinship indirect.
+        let tail = &after[kin..];
+        let ends = tail.first().map_or(true, |c| !c.is_alphanumeric())
+            || KIN_TAILS.iter().any(|t| {
+                strip(tail, t).is_some_and(|r| r.first().map_or(true, |c| !c.is_alphanumeric()))
+            });
+        if !ends {
             return None;
         }
         Some(Found {
@@ -478,11 +545,11 @@ fn marriage(between: &[char]) -> Option<Found> {
 fn vocatives<'m>(
     chars: &[char],
     quoted: &[bool],
-    mentions: &[&'m Mention],
+    near: &Near<'m, '_>,
     from: usize,
 ) -> Vec<(&'m Mention, &'m Mention)> {
     let mut out = Vec::new();
-    for listener in mentions.iter().filter(|m| m.quoted) {
+    for listener in near.all.iter().filter(|m| m.quoted) {
         let Some(open) = listener.start.checked_sub(1) else {
             continue;
         };
@@ -493,7 +560,7 @@ fn vocatives<'m>(
         let Some(verb) = speech_verb_start(chars, from, end) else {
             continue;
         };
-        if let Some(speaker) = tagged_speaker(quoted, mentions, verb) {
+        if let Some(speaker) = tagged_speaker(quoted, near, verb) {
             if speaker.name != listener.name {
                 out.push((speaker, *listener));
             }
@@ -525,10 +592,10 @@ fn speech_verb_start(chars: &[char], from: usize, end: usize) -> Option<usize> {
 
 fn tagged_speaker<'m>(
     quoted: &[bool],
-    mentions: &[&'m Mention],
+    near: &Near<'m, '_>,
     verb_start: usize,
 ) -> Option<&'m Mention> {
-    mentions
+    near.ending_near(verb_start, 4)
         .iter()
         .copied()
         .filter(|m| !m.quoted && m.end <= verb_start && verb_start - m.end <= 4)
@@ -549,7 +616,7 @@ struct Quotation<'m> {
 fn attribution<'m>(
     para: &Paragraph,
     quoted: &[bool],
-    mentions: &[&'m Mention],
+    near: &Near<'m, '_>,
     addressed: &[(&'m Mention, &'m Mention)],
     from: usize,
     [open, close]: [usize; 2],
@@ -562,7 +629,20 @@ fn attribution<'m>(
         return None;
     }
     let end = tag_end(chars, from, open);
-    let directed = addressed
+    // A pair counts when its listener ends at the tag or a speech verb before it ends it.
+    let reach = SPEECH_VERBS
+        .iter()
+        .map(|v| v.chars().count())
+        .max()
+        .unwrap_or(0);
+    let candidates = if near.ordered {
+        let from = addressed.partition_point(|&(_, b)| b.end + reach < end);
+        let to = addressed.partition_point(|&(_, b)| b.end <= end);
+        &addressed[from..to.max(from)]
+    } else {
+        addressed
+    };
+    let directed = candidates
         .iter()
         .copied()
         .filter(|&(_, b)| {
@@ -577,12 +657,11 @@ fn attribution<'m>(
     }
     let speaker = directed.map(|(a, _)| a).or_else(|| {
         verb.filter(|&at| !quoted[at])
-            .and_then(|at| tagged_speaker(quoted, mentions, at))
+            .and_then(|at| tagged_speaker(quoted, near, at))
     });
-    let listener = mentions
-        .iter()
-        .copied()
-        .find(|m| m.quoted && m.start == open + 1 && m.end < close && vocative_tail(chars, m.end))
+    let listener = near
+        .starting_at(open + 1)
+        .find(|m| m.quoted && m.end < close && vocative_tail(chars, m.end))
         .or_else(|| directed.map(|(_, b)| b))
         .filter(|m| speaker.map_or(true, |a| a.name != m.name));
     let role_speaker = speaker.filter(|m| {
@@ -949,6 +1028,13 @@ fn mentions(
             continue;
         };
         let after = start + surname.len();
+        let inside_word = start > 0
+            && SURNAME_COMPOUNDS
+                .iter()
+                .any(|w| equals(&chars[start - 1..start + 1], w));
+        if inside_word {
+            continue;
+        }
         if let Some(title) = titles.iter().find(|t| chars[after..].starts_with(t)) {
             let end = after + title.len();
             claim(start, end, chars[start..end].iter().collect(), &mut out);
@@ -1024,5 +1110,123 @@ mod tests {
         let chars: Vec<char> = "他道：“去罷。”她笑了．".chars().collect();
         let ends: Vec<usize> = sentences(&chars).into_iter().map(|(_, e)| e).collect();
         assert_eq!(ends, vec![8, 12]);
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::SCAN_ONLY;
+    use crate::{analyze_document, extract_candidate_triples, Language, Options};
+
+    fn options() -> Options {
+        Options {
+            language: Language::Chinese,
+            aliases: [("黛玉", "daiyu"), ("寶玉", "baoyu"), ("鳳姐", "fengjie")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn render(text: &str, scan_only: bool) -> String {
+        SCAN_ONLY.with(|flag| flag.set(scan_only));
+        let options = options();
+        let document = analyze_document(text, &options);
+        let triples = extract_candidate_triples(text, &options);
+        SCAN_ONLY.with(|flag| flag.set(false));
+        format!("{document:?}\\n{triples:?}")
+    }
+
+    /// Random passages of names, speech tags, vocatives and quotes, compared between the
+    /// positional lookups and the whole-sentence scans they replace.
+    #[test]
+    fn positional_lookups_match_whole_sentence_scans() {
+        const TOKENS: &[&str] = &[
+            "王夫人",
+            "李先生",
+            "林姑娘",
+            "黛玉",
+            "寶玉",
+            "鳳姐",
+            "說道",
+            "笑道",
+            "问",
+            "告訴",
+            "道",
+            "叫",
+            "：",
+            "，",
+            "，",
+            "。",
+            "！",
+            "？",
+            "“",
+            "”",
+            "「",
+            "」",
+            "對着",
+            "和",
+            "跟",
+            "的",
+            "妹妹",
+            "是",
+            "我",
+            "你",
+            "然而",
+            "已經",
+            "了",
+            "他",
+            "如果",
+            " ",
+            "\\n",
+        ];
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut speech_seen = 0;
+        for text in [
+            "王夫人對着李先生說道：「你好。」",
+            "王夫人向李先生道：「我是你的姐姐。」",
+            "王夫人和林姑娘笑道：“好。” 李先生對着王夫人問：「何事？」",
+            "王夫人對着李先生說道：「林姑娘，」李先生對着王夫人道：「鳳姐，來。」",
+            "王夫人對着李先生笑說：「你好」，林姑娘對着黛玉叫：「寶玉，」。",
+            "「李先生，」王夫人說道，「王夫人，」李先生道。",
+        ] {
+            let fast = render(text, false);
+            assert_eq!(fast, render(text, true), "{text:?}");
+            speech_seen += fast.matches("speaks_to").count();
+        }
+        for case in 0..400 {
+            let length = 6 + (next() % 70) as usize;
+            let text: String = (0..length)
+                .map(|_| TOKENS[(next() % TOKENS.len() as u64) as usize])
+                .collect();
+            let fast = render(&text, false);
+            let scan = render(&text, true);
+            assert_eq!(fast, scan, "case {case}: {text:?}");
+            speech_seen += fast.matches("speaks_to").count();
+        }
+        assert!(speech_seen > 50, "the passages exercised too little speech");
+    }
+
+    /// Wall-clock only; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn vocatives_in_one_comma_only_sentence() {
+        for units in [20_000usize, 40_000, 80_000] {
+            let text = "王夫人說道：「李先生，」，".repeat(units);
+            let started = std::time::Instant::now();
+            let document = analyze_document(&text, &options()).unwrap();
+            eprintln!(
+                "vocatives: {units} units, {} lines, {:?}",
+                document.dialogue.lines.len(),
+                started.elapsed()
+            );
+        }
     }
 }

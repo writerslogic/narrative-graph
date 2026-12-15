@@ -90,7 +90,8 @@ fn is_boundary(
 
     if run == "." && !closed_quote {
         let preceding = preceding_word(text, run_start);
-        if is_abbreviation(preceding, pack)
+        let next_char = next_word_start(text, next);
+        if is_abbreviation(preceding, next_char, text, next, pack)
             && !ends_after_abbreviation(text, run_start - preceding.len(), run_start, next, pack)
         {
             return false;
@@ -132,11 +133,6 @@ fn unpunctuated_break(text: &str, at: usize) -> Option<usize> {
         .then_some(next)
 }
 
-/// The first byte at or after `at` that does not begin whitespace.
-pub(super) fn skip_space(text: &str, at: usize) -> usize {
-    text.len() - text[at..].trim_start().len()
-}
-
 const HEADINGS: &[&str] = &[
     "act", "book", "canto", "chapter", "episode", "epilogue", "part", "prologue", "scene",
     "section", "volume",
@@ -160,7 +156,7 @@ pub(super) fn is_heading(text: &str, sentence: &str, start: usize) -> bool {
     let trimmed = before.trim_end();
     let after = &text[start + sentence.len()..];
     let words = sentence.split_whitespace().count();
-    if sentence.contains(super::quotes::is_speech_mark)
+    if sentence.contains(super::dialogue::quotes::is_speech_mark)
         || sentence.ends_with(['!', '?'])
         || words > MAX_HEADING_WORDS
     {
@@ -240,19 +236,55 @@ fn preceding_word(text: &str, end: usize) -> &str {
     &text[start..end]
 }
 
-fn is_abbreviation(word: &str, pack: &LanguagePack) -> bool {
+/// Words that open a sentence far more often than they follow an initial.
+const SENTENCE_STARTERS: &[&str] = &[
+    "the", "a", "an", "then", "and", "but", "so", "when", "as", "after", "before", "there", "this",
+    "that", "these", "those", "if", "while", "now", "later", "once", "we", "i", "you",
+];
+
+fn is_abbreviation(
+    word: &str,
+    next_char: Option<char>,
+    text: &str,
+    next: usize,
+    pack: &LanguagePack,
+) -> bool {
     if word.is_empty() {
         return false;
     }
     let mut chars = word.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
-        if c.is_uppercase() {
-            return true;
-        }
+        // A lone capital is an initial before another initial ("I. M. Vale"), and else unless it
+        // is the pronoun "I" or the next word plainly starts a new sentence ("Plan B. Then ...").
+        return c.is_uppercase()
+            && (starts_initial(text, next) || c != 'I' && !starts_sentence(text, next, pack));
     }
-    pack.abbreviations
+    if pack
+        .abbreviations
         .iter()
         .any(|abbr| abbr.eq_ignore_ascii_case(word))
+    {
+        return true;
+    }
+    pack.ambiguous_abbreviations
+        .iter()
+        .any(|abbr| abbr.eq_ignore_ascii_case(word))
+        && next_char.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit())
+}
+
+fn starts_initial(text: &str, from: usize) -> bool {
+    let mut chars = text[from..].trim_start().chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.next() == Some('.')
+}
+
+fn starts_sentence(text: &str, from: usize, pack: &LanguagePack) -> bool {
+    let Some(word) = text[from..].split_whitespace().next() else {
+        return false;
+    };
+    let word = word
+        .trim_matches(|c: char| !c.is_alphabetic())
+        .to_lowercase();
+    SENTENCE_STARTERS.contains(&word.as_str()) || pack.pronouns.contains(&word.as_str())
 }
 
 /// Whether the period of the abbreviation or initial at `start..end` also ends a sentence, judged
@@ -344,6 +376,13 @@ mod tests {
                 "\"Get out,\" Marco said. Elena left.",
                 vec!["\"Get out,\" Marco said.", "Elena left."],
             ),
+            (
+                "He shook for Tellson and Co.\n\n\"Can I help?\" asked Mr. Lorry.",
+                vec![
+                    "He shook for Tellson and Co.",
+                    "\"Can I help?\" asked Mr. Lorry.",
+                ],
+            ),
         ] {
             assert_eq!(texts(input), expected, "{input:?}");
         }
@@ -355,6 +394,9 @@ mod tests {
             "Dr. Smith went home.",
             "Mrs. Chen met Lt. Vasquez at the dock.",
             "J. R. R. Tolkien wrote it.",
+            "I. M. Vale designed it.",
+            "He moved to Ft. Worth.",
+            "Vol. II opened.",
             "She paused... then left.",
             "She met the\n\nold man.",
             "Elena said\n\n\"Hello.\"",
@@ -388,6 +430,43 @@ mod tests {
         }
         assert!(!super::is_heading("ELENA", "ELENA", 0));
         assert!(!super::is_heading("ELENA\nNo.", "ELENA", 0));
+    }
+
+    #[test]
+    fn ordinary_words_and_names_before_a_period_end_the_sentence() {
+        for (input, expected) in [
+            (
+                "She said no. Bob left the room.",
+                vec!["She said no.", "Bob left the room."],
+            ),
+            (
+                "Alice kissed Max. Bob watched.",
+                vec!["Alice kissed Max.", "Bob watched."],
+            ),
+            (
+                "They called Ed. Nora answered.",
+                vec!["They called Ed.", "Nora answered."],
+            ),
+            (
+                "Marco came with Elena and I. We left at dawn.",
+                vec!["Marco came with Elena and I.", "We left at dawn."],
+            ),
+            (
+                "It was Plan B. Then she left.",
+                vec!["It was Plan B.", "Then she left."],
+            ),
+        ] {
+            assert_eq!(texts(input), expected, "{input:?}");
+        }
+        for input in [
+            "See no. 5 for details.",
+            "Read vol. 2 first.",
+            "Smith et al. showed it.",
+            "Then J. Morrow arrived.",
+            "Elena met J. Morrow at dawn.",
+        ] {
+            assert_eq!(texts(input), vec![input], "{input:?}");
+        }
     }
 
     #[test]

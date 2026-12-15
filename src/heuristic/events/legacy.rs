@@ -1,11 +1,11 @@
-use super::super::coreference::genitive_head;
+use super::super::entities::coreference::genitive_head;
+use super::super::entities::kinds::{classify, Kind};
 use super::super::entities::EntityCandidate;
-use super::super::kinds::{classify, Kind};
 use super::super::pack::{lists, LanguagePack, Slot};
 use super::super::relations::{
     conditioned_before, ends_in_question, opens_possessive, pronoun_fits_phrase, Scope,
 };
-use super::super::segment::skip_space;
+use crate::text::skip_space;
 use crate::types::{EventCandidate, EventKind};
 
 const PREDICATES: &[(EventKind, &[&str])] = &[

@@ -1,9 +1,10 @@
-use super::super::cooccurrence::base;
+use super::super::relations::cooccurrence::base;
 use super::{PhraseRule, Slot};
 
 // Keep negators as fillers so the stance stage can still record a denial.
 pub(super) const PHRASE_FILLERS: &[&str] = &[
     "had",
+    "been",
     "has",
     "have",
     "was",
@@ -57,7 +58,7 @@ pub(super) const PHRASE_FILLERS: &[&str] = &[
 pub(super) const PHRASE_TRAILERS: &[&str] =
     &["the", "a", "an", "his", "her", "their", "its", "our"];
 
-const fn rule(
+pub(super) const fn rule(
     phrases: &'static [&'static str],
     relation: &'static str,
     rule: &'static str,
@@ -76,7 +77,7 @@ const fn rule(
     }
 }
 
-const fn passive(
+pub(super) const fn passive(
     phrases: &'static [&'static str],
     relation: &'static str,
     rule: &'static str,
@@ -97,14 +98,13 @@ const fn passive(
 
 use Slot::{Any, Person, Place, Venue};
 
-pub(super) static PHRASE_RULES: &[PhraseRule] = &[
+pub(super) const PHRASE_RULES: &[PhraseRule] = &[
     rule(
         &[
             "married",
             "marries",
             "marry",
-            "is married to",
-            "was married to",
+            "married to",
             "got married to",
             "gets married to",
             "wed",
@@ -615,9 +615,8 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
         &[
             "is in",
             "was in",
-            "is located in",
-            "was located in",
-            "is situated in",
+            "located in",
+            "situated in",
             "stands in",
             "sits in",
             "lies in",
@@ -633,8 +632,7 @@ pub(super) static PHRASE_RULES: &[PhraseRule] = &[
             "joined",
             "joins",
             "join",
-            "is a member of",
-            "was a member of",
+            "a member of",
             "belongs to",
             "belonged to",
         ],

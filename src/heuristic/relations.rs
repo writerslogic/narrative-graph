@@ -1,10 +1,16 @@
+pub(super) mod aggregate;
+pub(super) mod attributes;
+pub(super) mod cooccurrence;
+pub(super) mod knowledge;
+pub(super) mod objects;
 use super::claims::Claim;
+use super::dialogue::quotes::QuoteMap;
+use super::entities::kinds::{classify, Kind};
+use super::entities::register::Register;
 use super::entities::EntityCandidate;
-use super::kinds::{classify, Kind};
 use super::pack::{is_symmetric, lists, LanguagePack, Slot, VerbRule};
-use super::quotes::QuoteMap;
-use super::register::Register;
 use crate::types::RelationshipState;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 pub struct Scope<'a> {
@@ -51,6 +57,7 @@ pub fn extract_relations(
 ) -> Vec<RelationCandidate> {
     let mut relations = Vec::new();
     let mut scratch = String::new();
+    let index = OnceCell::new();
 
     debug_assert!(entities.windows(2).all(|w| w[0].start <= w[1].start));
 
@@ -66,7 +73,9 @@ pub fn extract_relations(
                 continue;
             }
 
-            if let Some(m) = find_relation_pattern(text, subj, obj, pack, scope, &mut scratch) {
+            if let Some(m) =
+                find_relation_pattern(text, subj, obj, pack, scope, &index, &mut scratch)
+            {
                 let (s, o) = if m.swapped { (obj, subj) } else { (subj, obj) };
                 let state = RelationshipState::from_relation(&m.relation);
                 let span_end = m.span_end.unwrap_or(obj.end);
@@ -184,8 +193,12 @@ impl PatternMatch {
     }
 }
 
+/// Case-insensitive (ASCII case only) whole-word search; non-ASCII needle
+/// bytes compare exactly, so matches stay on char boundaries. A match preceded by
+/// '-' is rejected so "half-brother" never matches the bare "brother"; listed
+/// hyphenated nouns start with a letter and are matched whole.
 fn find_ascii_ci_word(haystack: &str, needle: &str) -> Option<(usize, usize)> {
-    debug_assert!(needle.is_ascii() && !needle.is_empty());
+    debug_assert!(!needle.is_empty());
     let (hay, needle) = (haystack.as_bytes(), needle.as_bytes());
     if hay.len() < needle.len() {
         return None;
@@ -196,7 +209,7 @@ fn find_ascii_ci_word(haystack: &str, needle: &str) -> Option<(usize, usize)> {
             hay[i..i + needle.len()].eq_ignore_ascii_case(needle)
                 && !hay
                     .get(i.wrapping_sub(1))
-                    .is_some_and(u8::is_ascii_alphanumeric)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
                 && !hay
                     .get(i + needle.len())
                     .is_some_and(u8::is_ascii_alphanumeric)
@@ -380,16 +393,19 @@ fn fold_into(out: &mut String, text: &str) {
     }
 }
 
-fn find_relation_pattern(
-    text: &str,
+fn find_relation_pattern<'a>(
+    text: &'a str,
     subj: &EntityCandidate,
     obj: &EntityCandidate,
-    pack: &LanguagePack,
+    pack: &'a LanguagePack,
     scope: &Scope,
+    index: &OnceCell<SentenceIndex<'a>>,
     scratch: &mut String,
 ) -> Option<PatternMatch> {
     // Use source offsets directly. Nested mentions can overlap and their byte gap could underflow.
-    if subj.end > obj.start || super::coreference::genitive_head(text, subj.start, pack).is_some() {
+    if subj.end > obj.start
+        || super::entities::coreference::genitive_head(text, subj.start, pack).is_some()
+    {
         return None;
     }
 
@@ -403,16 +419,17 @@ fn find_relation_pattern(
     fold_into(scratch, &text[start..end]);
     let between = scratch.as_str();
 
+    let index = || index.get_or_init(|| SentenceIndex::new(text, pack));
     let stance = match assertion_stance(between, pack) {
-        Stance::Denied if suspended_before(text, subj.start, pack) => Stance::Suspended,
+        Stance::Denied if index().suspended_before(subj.start) => Stance::Suspended,
         other => other,
     };
-    if stance == Stance::Suspended || ends_in_question(text, obj.end) {
+    if stance == Stance::Suspended || index().ends_in_question(obj.end) {
         return None;
     }
 
     let found = match_pair(text, subj, obj, pack, scope, between, gap, stance)?;
-    (!conditioned_before(text, subj.start, pack)).then_some(found)
+    (!index().conditioned_before(subj.start)).then_some(found)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -446,6 +463,171 @@ fn match_pair(
         _ => found,
     })
 }
+
+/// Prefix and tail facts about one sentence, answered by search instead of a scan per query.
+/// Each method returns what the free function of the same name returns for `text`.
+struct SentenceIndex<'a> {
+    text: &'a str,
+    pack: &'a LanguagePack,
+    /// The word lists hold no empty entry, so empty split segments never match.
+    searchable: bool,
+    terminators: Vec<usize>,
+    clause_ends: Vec<usize>,
+    dash_ends: Vec<usize>,
+    letters: Runs,
+    alphanumerics: Runs,
+}
+
+/// Maximal runs of word characters, with a running count of those a predicate flags.
+struct Runs {
+    spans: Vec<(usize, usize)>,
+    flagged: Vec<usize>,
+}
+
+impl Runs {
+    fn new(text: &str, is_word: fn(char) -> bool, flag: impl Fn(&str) -> bool) -> Self {
+        let mut spans = Vec::new();
+        let mut open = None;
+        for (i, c) in text.char_indices() {
+            match (is_word(c), open) {
+                (true, None) => open = Some(i),
+                (false, Some(s)) => {
+                    spans.push((s, i));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(s) = open {
+            spans.push((s, text.len()));
+        }
+        let mut flagged = vec![0];
+        for &(s, e) in &spans {
+            flagged.push(flagged[flagged.len() - 1] + usize::from(flag(&text[s..e])));
+        }
+        Self { spans, flagged }
+    }
+
+    /// Runs wholly before `to`, and the run cut by it, if any.
+    fn ending_by(&self, to: usize) -> (usize, Option<(usize, usize)>) {
+        let whole = self.spans.partition_point(|&(_, e)| e <= to);
+        let cut = self.spans.get(whole).copied().filter(|&(s, _)| s < to);
+        (whole, cut)
+    }
+}
+
+impl<'a> SentenceIndex<'a> {
+    fn new(text: &'a str, pack: &'a LanguagePack) -> Self {
+        let searchable = !pack.suspending_words.contains(&"") && !pack.infinitive_marker.is_empty();
+        let mut terminators = Vec::new();
+        let mut clause_ends = Vec::new();
+        let mut dash_ends = Vec::new();
+        for (i, c) in text.char_indices() {
+            if matches!(c, '.' | '!' | '?') {
+                terminators.push(i);
+            }
+            if CLAUSE_BREAKS.contains(&c) {
+                clause_ends.push(i + c.len_utf8());
+            }
+        }
+        // Overlapping pairs ("---") each end a clause, as `rfind` sees them.
+        dash_ends.extend(
+            text.as_bytes()
+                .windows(2)
+                .enumerate()
+                .filter(|(_, pair)| *pair == b"--")
+                .map(|(i, _)| i + 2),
+        );
+        Self {
+            text,
+            pack,
+            searchable,
+            terminators,
+            clause_ends,
+            dash_ends,
+            letters: Runs::new(text, char::is_alphabetic, |word| {
+                let lower = word.to_lowercase();
+                lower == word && pack.suspending_words.contains(&lower.as_str())
+            }),
+            alphanumerics: Runs::new(
+                text,
+                |c| c.is_ascii_alphanumeric(),
+                |word| {
+                    let lower = word.to_lowercase();
+                    pack.suspending_words.contains(&lower.as_str())
+                        || lower == pack.infinitive_marker
+                },
+            ),
+        }
+    }
+
+    fn suspended_before(&self, from: usize) -> bool {
+        if !self.searchable {
+            return suspended_before(self.text, from, self.pack);
+        }
+        let (whole, cut) = self.alphanumerics.ending_by(from);
+        if self.alphanumerics.flagged[whole] > 0 {
+            return true;
+        }
+        cut.is_some_and(|(start, _)| {
+            let lower = self.text[start..from].to_lowercase();
+            self.pack.suspending_words.contains(&lower.as_str())
+                || lower == self.pack.infinitive_marker
+        })
+    }
+
+    fn ends_in_question(&self, from: usize) -> bool {
+        self.terminators
+            .get(self.terminators.partition_point(|&i| i < from))
+            .is_some_and(|&i| self.text[i..].starts_with('?'))
+    }
+
+    fn conditioned_before(&self, from: usize) -> bool {
+        if !self.searchable {
+            return conditioned_before(self.text, from, self.pack);
+        }
+        let last_end = |ends: &[usize]| {
+            ends.partition_point(|&e| e <= from)
+                .checked_sub(1)
+                .map(|i| ends[i])
+        };
+        let clause_start = last_end(&self.clause_ends)
+            .max(last_end(&self.dash_ends))
+            .unwrap_or(0);
+        let suspends = |word: &str, first: bool| {
+            let lower = word.to_lowercase();
+            self.pack.suspending_words.contains(&lower.as_str())
+                && (word == lower || (first && lower != "may"))
+        };
+        // The first segment is a word only when a run of letters opens the clause.
+        let first = self
+            .letters
+            .spans
+            .get(
+                self.letters
+                    .spans
+                    .partition_point(|&(s, _)| s < clause_start),
+            )
+            .filter(|&&(s, _)| s == clause_start && s < from);
+        let opener = first.map_or("", |&(s, e)| &self.text[s..e.min(from)]);
+        if suspends(opener, true) {
+            return true;
+        }
+        let letters = &self.letters;
+        let (whole, cut) = letters.ending_by(from);
+        let after = letters.spans.partition_point(|&(s, _)| s <= clause_start);
+        if whole > after && letters.flagged[whole] > letters.flagged[after] {
+            return true;
+        }
+        cut.is_some_and(|(start, _)| {
+            start > clause_start && suspends(&self.text[start..from], false)
+        })
+    }
+}
+
+const CLAUSE_BREAKS: [char; 7] = [
+    ';', ':', '\u{2014}', '"', '\u{201C}', '\u{201D}', '\u{2018}',
+];
 
 pub(super) fn conditioned_before(text: &str, from: usize, pack: &LanguagePack) -> bool {
     let prefix = &text[..from];
@@ -589,7 +771,7 @@ fn match_phrase_rules(
             if !rule.subject.admits(subject_kind) || !rule.object.admits(object_kind) {
                 continue;
             }
-            if rule.relation == "knows" && super::knowledge::opens_complement(&text[obj.end..]) {
+            if rule.relation == "knows" && knowledge::opens_complement(&text[obj.end..]) {
                 continue;
             }
             return Some(
@@ -609,7 +791,7 @@ fn match_plural_pair(
     between: &str,
     gap: usize,
 ) -> Option<PatternMatch> {
-    if between.trim() != "and" || subj.pronoun || obj.pronoun {
+    if between.trim() != pack.phrase_conjunction.trim() || subj.pronoun || obj.pronoun {
         return None;
     }
     // Pairwise extraction would attribute a three-person subject to just its last two members.
@@ -724,7 +906,7 @@ fn match_kin_prefix(
         return None;
     }
     if pronoun_possessor
-        && !super::coreference::role_gender_agrees(scope.register, &obj.normalized, role)
+        && !super::entities::coreference::role_gender_agrees(scope.register, &obj.normalized, role)
     {
         return None;
     }
@@ -854,7 +1036,7 @@ fn match_rules(
 
     if opens_possessive(text, subj.end, pack)
         || opens_possessive(text, obj.end, pack)
-        || super::coreference::genitive_head(text, obj.start, pack).is_some()
+        || super::entities::coreference::genitive_head(text, obj.start, pack).is_some()
         || !pronoun_fits_phrase(text, subj, pack, true)
         || !pronoun_fits_phrase(text, obj, pack, false)
     {
@@ -897,5 +1079,88 @@ pub fn normalize_relation(rel: &str, ontology: &BTreeMap<String, String>) -> Str
         canonical.clone()
     } else {
         rel.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heuristic::pack::ENGLISH;
+
+    #[test]
+    fn sentence_index_matches_the_prefix_scans_at_every_position() {
+        let texts = [
+            "",
+            "If Ana left, Bo stayed; unless Cy may go: Di would not.",
+            "Ana said \"if Bo comes\" and Cy\u{201C}might go\u{201D}then Di--may leave.",
+            "May Ana come? Ana may. Whether Bo --- should---could leave\u{2014}if so.",
+            "to go to Ana, who wants to know whether Bo is here! Does Cy?",
+            "ifx xif IF If iF mayor MAY May\u{2018}may\u{2019}should",
+            "Zoë would \u{0130}f if Ünless to Ana: if. Bo? Cy! Di.",
+            "a--b---c----d; e:f\"g\u{201C}h\u{201D}i\u{2018}j if k",
+            "Ana, Bo, Cy, Di, Ed, Flo",
+            "no terminators and would not end",
+        ];
+        for text in texts {
+            let index = SentenceIndex::new(text, &ENGLISH);
+            assert!(index.searchable);
+            for from in (0..=text.len()).filter(|&i| text.is_char_boundary(i)) {
+                assert_eq!(
+                    index.conditioned_before(from),
+                    conditioned_before(text, from, &ENGLISH),
+                    "conditioned {text:?} from {from}"
+                );
+                assert_eq!(
+                    index.suspended_before(from),
+                    suspended_before(text, from, &ENGLISH),
+                    "suspended {text:?} from {from}"
+                );
+                assert_eq!(
+                    index.ends_in_question(from),
+                    ends_in_question(text, from),
+                    "question {text:?} from {from}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use super::*;
+    use crate::heuristic::pack::ENGLISH;
+
+    /// Wall-clock only; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn extract_relations_on_an_unpunctuated_name_list() {
+        for names in [10_000usize, 20_000, 40_000] {
+            let list: Vec<String> = (0..names)
+                .map(|mut n| {
+                    let mut name = String::from("Q");
+                    for _ in 0..4 {
+                        name.push((b'a' + (n % 26) as u8) as char);
+                        n /= 26;
+                    }
+                    name
+                })
+                .collect();
+            let text = format!("The roster reads {}", list.join(", "));
+            let entities = crate::heuristic::extract_entities(&text, &BTreeMap::new());
+            let register = Register::default();
+            let quotes = QuoteMap::default();
+            let scope = Scope {
+                register: &register,
+                quotes: &quotes,
+            };
+            let started = std::time::Instant::now();
+            let found = extract_relations(&text, &entities, &BTreeMap::new(), &ENGLISH, &scope);
+            eprintln!(
+                "extract_relations: {} mentions, {} relations, {:?}",
+                entities.len(),
+                found.len(),
+                started.elapsed()
+            );
+        }
     }
 }

@@ -1,7 +1,7 @@
 pub(super) mod legacy;
 
+use super::dialogue::quotes::{is_quote_mark, QuoteMap};
 use super::entities::EntityCandidate;
-use super::quotes::{is_quote_mark, QuoteMap};
 use crate::heuristic::pack::lists;
 use crate::{
     Dialogue, Factuality, Modality, Polarity, Proposition, PropositionArgument, PropositionKind,
@@ -978,6 +978,7 @@ fn nominal_controller(tokens: &[Token<'_>]) -> bool {
 
 pub(super) fn attribute(
     text: &str,
+    speech_verbs: &[&str],
     propositions: &mut Vec<Proposition>,
     links: &mut Vec<PropositionLink>,
     dialogue: &Dialogue,
@@ -1007,7 +1008,7 @@ pub(super) fn attribute(
             .find(|c: char| !c.is_alphabetic())
             .unwrap_or(source.len());
         // For verb-first tags, the reporting clause supplies the subject.
-        if !lists(super::pack::ENGLISH.speech_verbs, &source[..end]) {
+        if !lists(speech_verbs, &source[..end]) {
             continue;
         }
         let name = source[end..].trim();

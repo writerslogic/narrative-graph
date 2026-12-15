@@ -1,7 +1,7 @@
 //! Whether the text puts a relation forward as fact, as someone's statement, or only as a thought.
 
-use super::coreference::Sentence;
 use super::dialogue::OpenQuotations;
+use super::entities::coreference::Sentence;
 use super::entities::EntityCandidate;
 use super::pack::lists;
 use super::relations::RelationCandidate;

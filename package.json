@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "Apache-2.0",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
   "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",
@@ -45,8 +45,9 @@
     ]
   },
   "scripts": {
-    "build": "napi build --platform --release --no-js --dts native.d.ts --features node-api",
-    "build:debug": "napi build --platform --no-js --dts native.d.ts --features node-api",
+    "build": "napi build --platform --release --no-js --dts native.d.ts --features node-api,model",
+    "build:lean": "napi build --platform --release --no-js --dts native.lean.d.ts --features node-api",
+    "build:debug": "napi build --platform --no-js --dts native.d.ts --features node-api,model",
     "test": "node --test tests/node/*.test.cjs",
     "test:types": "tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.cts tests/node/types.test.mts"
   },
@@ -82,6 +83,9 @@
     "bindings/PropositionRule.ts",
     "bindings/Selection.ts",
     "bindings/SemanticRole.ts",
+    "bindings/SpeakerAnalysis.ts",
+    "bindings/SpeakerCharacter.ts",
+    "bindings/SpeakerQuote.ts",
     "bindings/SyntaxKind.ts",
     "*.node",
     "README.md",

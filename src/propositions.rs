@@ -134,10 +134,21 @@ fn surface(text: &str, [start, end]: [usize; 2]) -> Option<String> {
     if text.len() > MAX_COMPONENT {
         return None;
     }
-    let words = text
-        .trim_matches(|c: char| !c.is_alphanumeric())
-        .split_whitespace();
-    let cleaned = words.collect::<Vec<_>>().join(" ").to_lowercase();
+    let trimmed = text.trim_matches(|c: char| !c.is_alphanumeric());
+    let mut joined = String::with_capacity(trimmed.len());
+    for word in trimmed.split_whitespace() {
+        if !joined.is_empty() {
+            joined.push(' ');
+        }
+        joined.push_str(word);
+    }
+    // str::to_lowercase handles context-dependent mappings such as final sigma.
+    let cleaned = if joined.is_ascii() {
+        joined.make_ascii_lowercase();
+        joined
+    } else {
+        joined.to_lowercase()
+    };
     (!cleaned.is_empty() && !cleaned.chars().any(char::is_control)).then_some(cleaned)
 }
 
@@ -149,8 +160,8 @@ fn participants(
     let mut values = Vec::new();
     for argument in arguments.iter().filter(|a| roles.contains(&a.role)) {
         let value = if let Some(id) = &argument.entity {
-            if id.trim().is_empty() || id.len() > MAX_COMPONENT || id.chars().any(char::is_control)
-            {
+            let id = id.trim();
+            if id.is_empty() || id.len() > MAX_COMPONENT || id.chars().any(char::is_control) {
                 return None;
             }
             format!("@{id}")
@@ -201,6 +212,8 @@ fn fields(out: &mut String, label: &str, values: Vec<String>) {
     }
 }
 
+/// Inflection-insensitive verb key: base, past, third-person and -ing forms share one value.
+/// The key is the predicted base form (final e restored), not a dictionary lemma.
 fn verb_key(word: &str) -> String {
     match word {
         "closed" | "close" | "closes" | "closing" | "shut" | "shuts" | "shutting" => {
@@ -214,31 +227,25 @@ fn verb_key(word: &str) -> String {
         "said" => return "say".into(),
         "told" => return "tell".into(),
         "wrote" | "written" => return "write".into(),
-        "went" | "gone" => return "go".into(),
+        "went" | "gone" | "goes" | "going" => return "go".into(),
+        "dying" => return "die".into(),
+        "lying" => return "lie".into(),
+        "tying" => return "tie".into(),
+        "vying" => return "vie".into(),
         _ => {}
     }
     for ending in ["ied", "ies"] {
-        if let Some(base) = word.strip_suffix(ending).filter(|s| s.len() >= 2) {
-            return format!("{base}y");
+        if let Some(base) = word.strip_suffix(ending) {
+            return match base.len() {
+                0 => word.into(),
+                1 => format!("{base}ie"),
+                _ => format!("{base}y"),
+            };
         }
     }
     for ending in ["ing", "ed"] {
         if let Some(base) = word.strip_suffix(ending).filter(|s| s.len() >= 3) {
-            let bytes = base.as_bytes();
-            let last = bytes[bytes.len() - 1];
-            if last == bytes[bytes.len() - 2] && b"bdgmnprt".contains(&last) {
-                return base[..base.len() - 1].into();
-            }
-            let vowel = |b| b"aeiou".contains(&b);
-            let tail = &bytes[bytes.len() - 3..];
-            if !vowel(tail[0])
-                && vowel(tail[1])
-                && b"bdfgklmnprstvz".contains(&last)
-                && bytes.iter().filter(|&&b| vowel(b)).count() == 1
-            {
-                return format!("{base}e");
-            }
-            return base.into();
+            return restore_base(base, ending == "ed");
         }
     }
     if let Some(base) = word.strip_suffix("es").filter(|s| {
@@ -252,4 +259,91 @@ fn verb_key(word: &str) -> String {
         .filter(|s| s.len() >= 3 && !word.ends_with("ss"))
         .unwrap_or(word)
         .into()
+}
+
+/// Rebuild the base from a form with "-ing"/"-ed" removed: undo consonant doubling and
+/// restore the final e that the suffix absorbed.
+fn restore_base(base: &str, past: bool) -> String {
+    let bytes = base.as_bytes();
+    let last = bytes[bytes.len() - 1];
+    // "agreed" strips to "agre"; "-ing" keeps the base's own "ee".
+    if past && last == b'e' {
+        return format!("{base}e");
+    }
+    if bytes.len() >= 4 && last == bytes[bytes.len() - 2] && b"bdgmnprt".contains(&last) {
+        return base[..base.len() - 1].into();
+    }
+    let vowel = |b: u8| b"aeiou".contains(&b);
+    let tail = &bytes[bytes.len() - 3..];
+    let single_vowel_cvc = !vowel(tail[0])
+        && vowel(tail[1])
+        && b"bdfgklmnprstvz".contains(&last)
+        && bytes.iter().filter(|&&b| vowel(b)).count() == 1;
+    // Bases whose final letters occur before a silent e (arriv, danc, judg) or
+    // after a consonant in -ide/-ude verbs (decid, includ).
+    let e_ending = last == b'v'
+        || last == b'c'
+        || (last == b'z' && !b"tz".contains(&tail[1]))
+        || base.ends_with("dg")
+        || (!vowel(tail[0]) && (base.ends_with("id") || base.ends_with("ud")));
+    if single_vowel_cvc || e_ending {
+        return format!("{base}e");
+    }
+    base.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{surface, verb_key};
+
+    #[test]
+    fn surface_matches_whole_string_lowercasing() {
+        for text in [
+            "  The Old  MILL, ",
+            "ΟΔΟΣ ΚΑΙ ΘΑΛΑΣΣΑ",
+            "Straße\tİstanbul",
+            "--",
+            "a\u{0007}b",
+        ] {
+            let words = text
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .split_whitespace();
+            let expected = words.collect::<Vec<_>>().join(" ").to_lowercase();
+            let expected = (!expected.is_empty() && !expected.chars().any(char::is_control))
+                .then_some(expected);
+            assert_eq!(surface(text, [0, text.len()]), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn tense_forms_share_one_key() {
+        let rows: &[&[&str]] = &[
+            &["walk", "walked", "walks", "walking"],
+            &["add", "added", "adds", "adding"],
+            &["decide", "decided", "decides", "deciding"],
+            &["agree", "agreed", "agrees", "agreeing"],
+            &["arrive", "arrived", "arrives", "arriving"],
+            &["tap", "tapped", "taps", "tapping"],
+            &["tape", "taped", "tapes", "taping"],
+            &["stop", "stopped", "stops", "stopping"],
+            &["try", "tried", "tries", "trying"],
+            &["carry", "carried", "carries", "carrying"],
+            &["go", "goes", "going", "went", "gone"],
+            &["die", "died", "dies", "dying"],
+            &["tie", "tied", "ties", "tying"],
+            &["take", "took", "taken", "takes", "taking"],
+            &["be", "was", "were", "been", "is", "being"],
+            &["pass", "passes", "passed", "passing"],
+            &["seal", "sealed", "seals", "sealing"],
+            &["dance", "danced", "dances", "dancing"],
+            &["analyze", "analyzed", "analyzes", "analyzing"],
+            &["waltz", "waltzed", "waltzing"],
+        ];
+        for row in rows {
+            let key = verb_key(row[0]);
+            for form in *row {
+                assert_eq!(verb_key(form), key, "{form} vs {}", row[0]);
+            }
+        }
+    }
 }

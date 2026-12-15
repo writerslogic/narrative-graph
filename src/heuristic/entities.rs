@@ -1,5 +1,12 @@
-use super::pack::{lists, LanguagePack};
-use super::quotes::QuoteMap;
+pub(super) mod coreference;
+pub(super) mod identities;
+pub(super) mod ids;
+pub(super) mod kinds;
+pub(super) mod names;
+pub(super) mod register;
+pub(super) mod variants;
+use super::dialogue::quotes::QuoteMap;
+use super::pack::{eq_ci, lists, LanguagePack};
 use super::segment;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -496,7 +503,7 @@ pub(super) fn extract_pronouns(text: &str, pack: &LanguagePack) -> Vec<Pronoun> 
         }
         if let Some(start) = word_start.take() {
             let word = &text[start..byte_pos];
-            if let Some(pronoun) = pack.pronouns.iter().find(|p| word.eq_ignore_ascii_case(p)) {
+            if let Some(pronoun) = pack.pronouns.iter().find(|p| eq_ci(word, p)) {
                 found.push(Pronoun {
                     text: pronoun,
                     start,

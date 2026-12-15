@@ -1,6 +1,7 @@
 use std::fmt;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum NarrativeGraphError {
     InvalidConfidenceThreshold(f32),
     /// A source span, governor index, or tree constraint failed at this token.
@@ -12,6 +13,24 @@ pub enum NarrativeGraphError {
     InvalidEvidenceConfidence(f32),
     /// The flag given to [`Context::with_cancellation`](crate::Context::with_cancellation) was set.
     Cancelled,
+    /// The text is longer than [`TEXT_LIMIT`] bytes.
+    TextTooLong {
+        length: usize,
+        limit: usize,
+    },
+}
+
+/// Longest text, in bytes, that one analysis call accepts.
+pub const TEXT_LIMIT: usize = 1024 * 1024;
+
+pub(crate) fn check_text_len(text: &str) -> Result<()> {
+    if text.len() > TEXT_LIMIT {
+        return Err(NarrativeGraphError::TextTooLong {
+            length: text.len(),
+            limit: TEXT_LIMIT,
+        });
+    }
+    Ok(())
 }
 
 impl fmt::Display for NarrativeGraphError {
@@ -38,6 +57,10 @@ impl fmt::Display for NarrativeGraphError {
                 "Evidence confidence must be between 0.0 and 1.0, got {value}"
             ),
             NarrativeGraphError::Cancelled => write!(f, "Extraction was cancelled"),
+            NarrativeGraphError::TextTooLong { length, limit } => write!(
+                f,
+                "Text is {length} bytes, over the {limit}-byte limit; split it into chapters or sections"
+            ),
         }
     }
 }
@@ -45,3 +68,22 @@ impl fmt::Display for NarrativeGraphError {
 impl std::error::Error for NarrativeGraphError {}
 
 pub type Result<T> = std::result::Result<T, NarrativeGraphError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_length_check_accepts_the_limit_and_rejects_one_over() {
+        for length in [TEXT_LIMIT - 1, TEXT_LIMIT] {
+            assert!(check_text_len(&" ".repeat(length)).is_ok(), "{length}");
+        }
+        let error = check_text_len(&" ".repeat(TEXT_LIMIT + 1)).unwrap_err();
+        assert!(matches!(
+            error,
+            NarrativeGraphError::TextTooLong { length, limit }
+                if length == TEXT_LIMIT + 1 && limit == TEXT_LIMIT
+        ));
+        assert!(error.to_string().contains(&(TEXT_LIMIT + 1).to_string()));
+    }
+}

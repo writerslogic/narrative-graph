@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct TripleCandidate {
@@ -38,6 +38,8 @@ pub enum Language {
     English,
     /// Traditional or simplified Chinese.
     Chinese,
+    /// Spanish prose: honorifics, speech verbs, kinship nouns and « » or quoted dialogue.
+    Spanish,
 }
 
 /// Which statements become facts. The choice follows how the text states a relation, not a score;
@@ -58,7 +60,7 @@ pub enum Selection {
     Discovery,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Options {
@@ -122,7 +124,7 @@ pub enum Polarity {
 
 /// Retains all supporting spans for a triple and polarity. Assertions and denials form separate aggregates.
 /// Symmetric relations such as `friend_of` list the two IDs alphabetically.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct AggregateTriple {
@@ -145,13 +147,14 @@ pub struct AggregateTriple {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub enum ConflictKind {
     Denial,
     /// Multiple subjects for a relation that admits one subject per object.
     Cardinality,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Conflict {
@@ -161,16 +164,7 @@ pub struct Conflict {
     pub right: AggregateTriple,
 }
 
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-pub struct SpannedTriple {
-    pub candidate: TripleCandidate,
-    /// Exact slice of the input covered by the candidate.
-    pub text: String,
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Analysis {
@@ -211,6 +205,7 @@ pub struct CharacterProfile {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub enum MentionKind {
     Name,
     Pronoun,
@@ -227,7 +222,7 @@ pub struct CharacterMention {
 }
 
 /// Document evidence in source order. Timeline entries include repeated observations.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct DocumentAnalysis {
@@ -327,6 +322,7 @@ pub struct DialogueResponse {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub enum RelationshipState {
     Engaged,
     Married,
@@ -353,7 +349,7 @@ impl RelationshipState {
 }
 
 /// How the text refers to a participant.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct MentionEvidence {
@@ -391,7 +387,7 @@ pub struct ResolvedSpeaker {
 }
 
 /// The source text behind one relation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct FactEvidence {
@@ -412,7 +408,7 @@ fn actual() -> Modality {
     Modality::Actual
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct FactOccurrence {
@@ -475,6 +471,7 @@ impl DocumentAnalysis {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub enum EventKind {
     Duel,
     Proposal,
@@ -671,6 +668,7 @@ pub struct PropositionLink {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[non_exhaustive]
 pub enum KnowledgeKind {
     Learned,
     Known,
@@ -740,4 +738,146 @@ pub struct AttributeEvidence {
     pub value: String,
     pub value_span: [usize; 2],
     pub span: [usize; 2],
+}
+
+macro_rules! wire_names {
+    ($($ty:ident { $($variant:ident => $name:literal),+ $(,)? })+) => {
+        $(
+            impl $ty {
+                /// The variant's name in JSON, TypeScript and Node outputs.
+                pub const fn as_str(self) -> &'static str {
+                    match self {
+                        $(Self::$variant => $name,)+
+                    }
+                }
+            }
+        )+
+
+        #[cfg(all(test, feature = "json"))]
+        #[test]
+        fn wire_names_match_serde() {
+            $($(
+                assert_eq!(serde_json::to_value($ty::$variant).unwrap(), $name);
+            )+)+
+        }
+    };
+}
+
+wire_names! {
+    Polarity {
+        Asserted => "asserted",
+        Denied => "denied",
+    }
+    ConflictKind {
+        Denial => "denial",
+        Cardinality => "cardinality",
+    }
+    Gender {
+        Feminine => "feminine",
+        Masculine => "masculine",
+    }
+    MentionKind {
+        Name => "name",
+        Pronoun => "pronoun",
+        Description => "description",
+    }
+    EventKind {
+        Duel => "duel",
+        Proposal => "proposal",
+        Journey => "journey",
+        Death => "death",
+    }
+    KnowledgeKind {
+        Learned => "learned",
+        Known => "known",
+        Told => "told",
+    }
+    DialogueResponseKind {
+        Answer => "answer",
+        Rejection => "rejection",
+        Correction => "correction",
+    }
+    LockState {
+        Locked => "locked",
+        Unlocked => "unlocked",
+    }
+    PropositionLinkKind {
+        Cause => "cause",
+        Condition => "condition",
+        Prerequisite => "prerequisite",
+        Before => "before",
+        Overlap => "overlap",
+        Content => "content",
+        Purpose => "purpose",
+    }
+    SemanticRole {
+        Agent => "agent",
+        Patient => "patient",
+        Theme => "theme",
+        Experiencer => "experiencer",
+        Speaker => "speaker",
+        Recipient => "recipient",
+        Instrument => "instrument",
+        Source => "source",
+        Destination => "destination",
+        Location => "location",
+        Time => "time",
+        Content => "content",
+        State => "state",
+        Subject => "subject",
+    }
+    PropositionKind {
+        Action => "action",
+        State => "state",
+        StateChange => "state_change",
+        Communication => "communication",
+        Knowledge => "knowledge",
+        Belief => "belief",
+        Intention => "intention",
+        Goal => "goal",
+        Commitment => "commitment",
+        Resolution => "resolution",
+    }
+    PropositionRule {
+        Finite => "finite",
+        Auxiliary => "auxiliary",
+        Copular => "copular",
+        Coordinated => "coordinated",
+        Complement => "complement",
+        Inverted => "inverted",
+        Imperative => "imperative",
+        SpeechTag => "speech_tag",
+    }
+    PropositionQualifierKind {
+        Habitual => "habitual",
+        PastPerfect => "past_perfect",
+        Retrospective => "retrospective",
+        Prospective => "prospective",
+        UnresolvedPerspective => "unresolved_perspective",
+    }
+    Factuality {
+        Asserted => "asserted",
+        Reported => "reported",
+        Embedded => "embedded",
+        Hypothetical => "hypothetical",
+        Question => "question",
+        Directive => "directive",
+    }
+    Modality {
+        Actual => "actual",
+        Possible => "possible",
+        Necessary => "necessary",
+        Future => "future",
+        Conditional => "conditional",
+        Intended => "intended",
+    }
+    RelationshipState {
+        Engaged => "engaged",
+        Married => "married",
+        Widowed => "widowed",
+        Divorced => "divorced",
+        Friends => "friends",
+        Enemies => "enemies",
+        Allies => "allies",
+    }
 }

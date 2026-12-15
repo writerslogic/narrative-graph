@@ -72,3 +72,27 @@ fn a_double_hyphen_ends_a_name_and_a_stray_lead_word_is_not_part_of_it() {
         "{ids:?}"
     );
 }
+
+#[test]
+fn an_untagged_two_party_exchange_alternates_between_its_speakers() {
+    let text = "Marco walked with Nora to the hill. \u{201C}What is over there?\u{201D} he asked, pointing north.\n\n\
+                \u{201C}The big house,\u{201D} said Nora.\n\n\
+                \u{201C}And to the west?\u{201D} he asked.\n\n\
+                \u{201C}The school.\u{201D}";
+    let found = lines(text);
+    let speakers: Vec<_> = found.iter().map(|l| l.1.as_deref()).collect();
+    assert_eq!(
+        speakers,
+        [Some("marco"), Some("nora"), Some("marco"), Some("nora")]
+    );
+}
+
+#[test]
+fn a_quote_continues_over_a_line_break_that_does_not_open_a_new_mark() {
+    let text = "\"You do not live anywhere.\nYou are extinct, as a family.\"\n\"That is bad.\"\n\"Yes, it is.\"\n";
+    let found = lines(text);
+    let quoted: Vec<_> = found.iter().map(|l| l.0.as_str()).collect();
+    assert_eq!(quoted.len(), 4, "{quoted:?}");
+    assert_eq!(quoted[1], "You are extinct, as a family.\"");
+    assert_eq!(quoted[2], "\"That is bad.\"");
+}

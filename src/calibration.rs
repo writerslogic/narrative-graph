@@ -51,9 +51,9 @@ pub fn rule_calibration(rule: &str) -> Option<RuleCalibration> {
     let (correct, observations) = match CalibrationGroup::for_rule(rule)? {
         CalibrationGroup::DialogueTurn => (5, 8),
         CalibrationGroup::DialogueVocative => (10, 10),
-        CalibrationGroup::Nominal => (7, 8),
+        CalibrationGroup::Nominal => (6, 7),
         CalibrationGroup::Phrase => (15, 19),
-        _ => return None,
+        CalibrationGroup::Verb => return None,
     };
     Some(RuleCalibration {
         correct,

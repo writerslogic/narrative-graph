@@ -3,6 +3,10 @@ import binding, {
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
   NarrativeSeries,
+  SpeakerModel,
+  type SpeakerAnalysis,
+  type SpeakerCharacter,
+  type SpeakerQuote,
   type NapiOptions,
   type NapiDialogueResponse,
   type NapiPropositionQualifier,
@@ -96,3 +100,9 @@ void [claim, mentionKind, reported]
 // @ts-expect-error an unknown selection is rejected
 const unknownSelection: NapiOptions = { selection: 'everything' }
 void unknownSelection
+
+const analysis: SpeakerAnalysis = SpeakerModel.load('unused').analyzeSpeakers('x')
+const firstQuote: SpeakerQuote | undefined = analysis.quotes[0]
+const firstCharacter: SpeakerCharacter | undefined = analysis.characters[0]
+const chosen: number | null | undefined = firstQuote?.speaker
+void [firstCharacter, chosen]

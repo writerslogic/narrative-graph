@@ -1,7 +1,7 @@
 # Architecture
 
 The default extractor runs its rules in-process, sentence by sentence,
-inside `extract_candidate_triples` (`src/heuristic/mod.rs`). The opt-in
+inside `extract_candidate_triples` (`src/heuristic.rs`). The opt-in
 `StudentModel` runs a local encoder alongside the rules. It builds pairs
 from the names in each window and scores them with an ONNX checkpoint.
 
@@ -24,7 +24,7 @@ Each dependency belongs to an opt-in feature.
 | `bindings` | `serde`, `ts-rs` | TypeScript declarations generated from the Rust types |
 | `node-api` | `napi`, `napi-derive`, `napi-build` (+ `bindings`, `json`) | The Node addon |
 | `cli` | `clap`, `anyhow` (+ `json`) | The `narrative-graph` binary |
-| `model` | Tract and SentencePiece (+ `json`) | Local DeBERTa inference |
+| `model` | Tract, SentencePiece, tokenizers, sha2 (+ `json`) | Local DeBERTa inference, the narrative coreference model (`src/narrative_model/`) and the speaker model (`src/speaker_model/`) |
 
 A Rust caller consuming `Vec<TripleCandidate>` directly never compiles any
 of them.
@@ -38,7 +38,7 @@ text
 split_sentences            (src/heuristic/segment.rs)
   |  honorifics, initials, ellipses, quoted dialogue
   v
-character profiles          (src/heuristic/coreference.rs)
+character profiles          (src/heuristic/entities/coreference.rs)
   |  named mentions, narrator vote, alias and family evidence
   v
 for each sentence:
@@ -48,13 +48,13 @@ for each sentence:
   extract relations and events
     |  pattern match using the resolved mentions
     v
-  score_confidence          (src/heuristic/cooccurrence.rs)
+  score_confidence          (src/heuristic/relations/cooccurrence.rs)
     |  rule strength scaled by subject-object character distance
     v
   TripleCandidate { subject, relation, object, confidence, span, rule }
   |
   v
-one of two collapses      (src/heuristic/mod.rs, src/heuristic/aggregate.rs)
+one of two collapses      (src/heuristic.rs, src/heuristic/relations/aggregate.rs)
   |  dedup_candidates: highest confidence per (subject, relation, object)
   |  aggregate:        every span per (subject, relation, object, polarity)
   v
@@ -117,7 +117,7 @@ therefore enough only for a language sharing all three; deciding otherwise is
 what the second pack is for. Selecting a pack is not yet caller-facing, since
 there is nothing to select.
 
-## The mention register (`src/heuristic/register.rs`)
+## The mention register (`src/heuristic/entities/register.rs`)
 
 Cross-sentence resolution needs facts a single sentence cannot supply: whether
 a capitalized word is a name at all, whether the name is a person, and whether
@@ -375,7 +375,7 @@ resolve to a referent. `extract_aggregates_in`, `extract_candidate_triples_in`
 and `find_conflicts_in` take it; the original entry points are unchanged and
 use an empty context.
 
-## Confidence scoring (`src/heuristic/cooccurrence.rs`)
+## Confidence scoring (`src/heuristic/relations/cooccurrence.rs`)
 
 `score_confidence(rule, gap)` starts from a base score keyed on which pattern
 matched (possessive patterns score highest, then direct verb patterns, then
@@ -453,7 +453,8 @@ participants of every fact before aggregation.
 
 `Context` can carry mentions and speakers resolved elsewhere. They are fallbacks:
 a supplied mention is used only where no mention of the reader's overlaps it, and
-a supplied speaker only on a line the reader left unattributed. The name must
+a supplied speaker only on a line the reader left unattributed, before turn order
+fills the lines of a two-person exchange that remain. The name must
 match one person the reader or the options already know. The supplied confidence
 is reported beside the fact and never enters its score, and such a fact has no
 calibrated estimate.
@@ -485,6 +486,37 @@ fact asserted and denied, or a relation whose object takes one subject
 a story is not a conflict — `enemy_of` early and `ally_of` late is a character
 arc, and reporting it would bury real continuity errors under every arc in the
 book.
+
+## Speaker model (`src/speaker_model/`, `src/joint/`)
+
+Behind the `model` feature. `speaker_model` is the public module; `joint` is private to the crate.
+
+**`joint`** prepares the inputs the multi-head model was trained on from the reader's own output:
+
+- Reader layout (`layout.rs`, `scene.rs`): the reader's dialogue lines, mentions and cast are
+  arranged into passage lines, with quotations the reader left out recovered, quoted spans
+  hulled into one quotation, and ids cleaned of leading function words (`names.rs`).
+- Windows: the passage is cut into 2,000-token windows, each with a roster of at most 24
+  characters. Window bodies follow each other without overlap, so each quotation is scored in
+  one window.
+- Canonical roster (`canonical.rs`, `prior.rs`, `merge.rs`): mentions are merged into one
+  identity per character and given one canonical name, the same in every window.
+- Runtime (`runtime.rs`): Tract loads the ONNX graph, checks input and output ranks and
+  element types, and keeps only the `speaker` output, so the other heads are pruned and never
+  computed. It returns logits over the roster slots; a pick keeps the highest-probability
+  decision when more than one window carries a quotation.
+
+**`speaker_model`** is the public surface: `SpeakerManifest` (digest and profile checks),
+`SpeakerModel` (`load`, `from_bytes`, `analyze`, `plan`, `run_window`), `SpeakerPlan`
+(`decode`), `SpeakerWindow` (the cache key) and the result types. Nothing it returns refers to
+the reader's internal analysis, whose ids and spans window preparation rewrites; results carry
+byte offsets into the input text.
+
+`SpeakerModel::plan` feeds the speaker path from `analyze_document` with default options:
+`characters` become roster candidates and the `SpeakerCharacter` list, `dialogue` supplies the
+quotations, and `mentions` supply both the roster evidence and the byte ranges returned in
+`SpeakerCharacter.mentions`. The Node binding wraps `analyze` only and converts byte offsets to
+UTF-16 code units.
 
 ## NAPI bindings (`src/napi_bindings.rs`)
 

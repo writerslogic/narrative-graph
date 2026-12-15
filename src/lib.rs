@@ -2,9 +2,21 @@ mod calibration;
 pub mod error;
 mod evidence;
 pub mod heuristic;
+#[cfg(feature = "model")]
+// The speaker model runs the raw-text path; the preparation that rebuilds the training data
+// (layout recovery, the nominal lexicon, `MultiHead::speakers`) is reached only by the
+// parity tests.
+#[cfg_attr(not(test), allow(dead_code))]
+mod joint;
+pub mod narrative_model;
+#[cfg(all(test, feature = "model"))]
+mod onnx_test;
 mod propositions;
 mod series;
+#[cfg(feature = "model")]
+pub mod speaker_model;
 pub mod syntax;
+mod text;
 pub mod types;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
@@ -20,8 +32,15 @@ pub use heuristic::{
     extract_aggregates, extract_aggregates_in, extract_candidate_triples,
     extract_candidate_triples_in, find_conflicts, find_conflicts_in, Context,
 };
+#[cfg(feature = "model")]
+pub use narrative_model::NarrativeModel;
 pub use series::{
     ChapterInput, ChapterPosition, ChapterSpan, Series, SeriesAggregate, SeriesDelta,
+};
+#[cfg(feature = "model")]
+pub use speaker_model::{
+    SpeakerAnalysis, SpeakerCharacter, SpeakerManifest, SpeakerModel, SpeakerPlan,
+    SpeakerQuantization, SpeakerQuote, SpeakerWindow, WindowResult,
 };
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
@@ -37,3 +56,7 @@ pub use types::{
 
 #[cfg(feature = "node-api")]
 pub mod napi_bindings;
+
+// `wasm` is independent of `model` (decision D15): the model stack is not built for wasm32.
+#[cfg(feature = "wasm")]
+pub mod wasm_bindings;
