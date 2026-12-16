@@ -554,11 +554,7 @@ pub(super) fn relate_turns(
         let answers = |other: Option<&DialogueLine>| {
             other.is_some_and(|other| other.speaker.as_deref() == Some(listener))
         };
-        // Lines read without weighing who speaks carry no chance, and count as before.
-        let sure = [line.confidence, line.listener_confidence]
-            .iter()
-            .all(|chance| chance.map_or(true, |chance| chance >= super::WORTH_QUOTING));
-        if sure
+        if line.is_surely_attributed()
             && speaker != listener
             && (answers(lines.get(i + 1)) || answers(i.checked_sub(1).map(|i| &lines[i])))
         {

@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-16
+
+### Added
+
+- `WORTH_QUOTING` publishes the attribution bar for dialogue evidence, and
+  `DialogueLine::is_surely_attributed()` applies it to both measured chances.
+  An unmeasured speaker or listener chance counts as sure.
+
 ## [0.7.0] - 2026-12-16
 
 ### Breaking

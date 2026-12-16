@@ -274,6 +274,16 @@ pub struct DialogueLine {
     pub listener_confidence: Option<f32>,
 }
 
+impl DialogueLine {
+    /// Whether both measured attribution chances meet the bar for dialogue evidence.
+    /// An unmeasured chance counts as sure.
+    pub fn is_surely_attributed(&self) -> bool {
+        [self.confidence, self.listener_confidence]
+            .into_iter()
+            .all(|chance| chance.map_or(true, |chance| chance >= crate::WORTH_QUOTING))
+    }
+}
+
 /// Dialogue lines in source order, including lines with incomplete attribution.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
