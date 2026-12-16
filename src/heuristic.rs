@@ -935,8 +935,8 @@ const WORTH_LINKING: f32 = 0.5;
 /// Facts rest on “he” or “she” only when its referent is at least this likely.
 const WORTH_STATING: f32 = 0.8;
 /// Facts rest on who speaks to whom, and on “I” and “you”, only when the speaker and the listener
-/// are at least this likely.
-const WORTH_QUOTING: f32 = 0.85;
+/// are at least this likely. A line whose chance was not measured counts as sure.
+pub const WORTH_QUOTING: f32 = 0.85;
 /// How often “you” is the listener and not a group or people in general, where the listener is
 /// right.
 const MEANS_LISTENER: f32 = 0.95;
