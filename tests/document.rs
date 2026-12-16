@@ -1,7 +1,35 @@
 use narrative_graph::{
     analyze_document, extract_candidate_triples, ChapterPosition, DialogueLine, EventKind, Gender,
-    Options, Polarity, RelationshipState, Series,
+    Options, Polarity, RelationshipState, Series, WORTH_QUOTING,
 };
+
+#[test]
+fn dialogue_attribution_bar_checks_both_chances() {
+    assert_eq!(WORTH_QUOTING, 0.85);
+    let mut line = DialogueLine {
+        speaker: None,
+        listener: None,
+        span: [0, 0],
+        spoken_spans: Vec::new(),
+        tag_span: None,
+        supplied: false,
+        confidence: None,
+        listener_confidence: None,
+    };
+    assert!(line.is_surely_attributed());
+    for (chance, sure) in [(0.84, false), (0.85, true), (0.86, true)] {
+        line.confidence = Some(chance);
+        assert_eq!(line.is_surely_attributed(), sure, "speaker {chance}");
+    }
+    line.confidence = None;
+    for (chance, sure) in [(0.84, false), (0.85, true), (0.86, true)] {
+        line.listener_confidence = Some(chance);
+        assert_eq!(line.is_surely_attributed(), sure, "listener {chance}");
+    }
+    line.confidence = Some(0.84);
+    line.listener_confidence = Some(0.86);
+    assert!(!line.is_surely_attributed());
+}
 
 #[test]
 fn character_profiles_reject_sentence_initial_common_nouns_but_keep_established_names() {

@@ -7,8 +7,8 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-/// Lines at least this certain are not asked about.
-const CERTAIN: f32 = 0.85;
+/// Lines at least this certain are not asked about: the bar a line must clear to be quoted.
+const CERTAIN: f32 = narrative_graph::WORTH_QUOTING;
 const LONGEST_REPLY: usize = 4 * 1024 * 1024;
 
 pub struct Server<'a> {
