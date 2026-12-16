@@ -12,7 +12,7 @@ Extract source-grounded propositions, identities and relationship evidence from 
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/narrative-graph)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/narrative-graph)
 [![crates.io](https://img.shields.io/crates/v/narrative-graph.svg)](https://crates.io/crates/narrative-graph)
 [![npm](https://img.shields.io/npm/v/narrative-graph.svg)](https://www.npmjs.com/package/narrative-graph)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/writerslogic/narrative-graph/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](https://github.com/writerslogic/narrative-graph/blob/main/LICENSE)
 
 [Install](#install) • [What It Extracts](#what-it-extracts) • [API](#api) • [Guides](#guides) • [Contributing](#contributing)
 
@@ -289,7 +289,7 @@ Found a vulnerability? Please report it privately — see [SECURITY.md](./SECURI
 
 ## License
 
-Apache-2.0 &copy; [WritersLogic, Inc.](https://github.com/writerslogic)
+[AGPL-3.0-only](LICENSE) &copy; [WritersLogic, Inc.](https://github.com/writerslogic)
 
 <p align="center">
   <a href="https://github.com/writerslogic/narrative-graph">GitHub</a> &middot;
