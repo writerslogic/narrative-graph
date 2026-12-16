@@ -8,7 +8,6 @@ license = "AGPL-3.0-only"
 authors = ["WritersLogic, Inc. <david@writerslogic.com>"]
 description = "Extract source-grounded propositions, identities and relationship evidence from prose locally."
 repository = "https://github.com/writerslogic/narrative-graph"
-homepage = "https://github.com/writerslogic/narrative-graph"
 documentation = "https://docs.rs/narrative-graph"
 keywords = ["nlp", "relation-extraction", "entity-extraction", "heuristics", "semantic"]
 categories = ["text-processing", "science"]
