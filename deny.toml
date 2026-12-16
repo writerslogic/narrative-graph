@@ -20,6 +20,12 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
 ]
 
+# This project's own crate is AGPL-3.0-only (or commercially licensed); dependencies
+# stay permissive so both licenses remain possible.
+[[licenses.exceptions]]
+crate = "narrative-graph"
+allow = ["AGPL-3.0-only"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"

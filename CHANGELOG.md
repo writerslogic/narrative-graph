@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Licensed under the GNU Affero General Public License 3.0 only (`AGPL-3.0-only`), or under a commercial license from WritersLogic, Inc. for software not released under the AGPL (see `COMMERCIAL-LICENSE.md`). Versions 0.7.0 and earlier stay under Apache-2.0. Contributions are accepted under Apache-2.0 to WritersLogic, Inc. so both licenses can be offered.
+
 ## [0.7.4] - 2026-12-17
 
 ### Added

@@ -35,6 +35,10 @@ Rust 1.77 or newer and Node.js 18 or newer. TypeScript definitions in `bindings/
 
 A cargo-fuzz target lives in `fuzz/`. Install `cargo-fuzz` and run `cargo fuzz run extract_triples` before changing the segmenter or any pattern that walks token spans.
 
+## Licensing of contributions
+
+This project is released under the AGPL-3.0 and also under commercial licenses; see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md). By submitting a contribution you license it to WritersLogic, Inc. under the Apache License 2.0, so it can be released under both, and you confirm you have the right to do so.
+
 ## Code of Conduct
 
 This project follows the [Contributor Covenant](./CODE_OF_CONDUCT.md).

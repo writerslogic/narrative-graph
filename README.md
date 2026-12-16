@@ -293,7 +293,9 @@ Found a vulnerability? Please report it privately — see [SECURITY.md](./SECURI
 
 ## License
 
-[AGPL-3.0-only](LICENSE) &copy; [WritersLogic, Inc.](https://github.com/writerslogic)
+AGPL-3.0-only, or a commercial license for software not released under the AGPL: see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or write to licensing@writerslogic.com. Versions up to 0.7.0 were released under Apache-2.0.
+
+&copy; [WritersLogic, Inc.](https://github.com/writerslogic)
 
 <p align="center">
   <a href="https://github.com/writerslogic/narrative-graph">GitHub</a> &middot;

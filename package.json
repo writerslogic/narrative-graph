@@ -91,6 +91,7 @@
     "*.node",
     "README.md",
     "LICENSE",
+    "COMMERCIAL-LICENSE.md",
     "docs/ARCHITECTURE.md",
     "docs/INTEGRATION.md",
     "docs/EVALUATION.md"
