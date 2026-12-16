@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `WORTH_QUOTING`, the chance a speaker and a listener must reach before a dialogue line counts as evidence, is public, so callers that filter `DialogueLine`s can use the same bar.
+- `WORTH_QUOTING` publishes the attribution bar for dialogue evidence, and
+  `DialogueLine::is_surely_attributed()` applies it to both measured chances.
+  An unmeasured speaker or listener chance counts as sure.
 
 ## [0.7.0] - 2026-12-16
 
