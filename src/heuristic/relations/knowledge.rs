@@ -1,12 +1,11 @@
 use crate::heuristic::claims::Claim;
 use crate::heuristic::dialogue::quotes::is_quote_mark;
-use crate::heuristic::entities::kinds::classify;
 use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::pack::{among, lists, LanguagePack, Slot};
 use crate::heuristic::relations::cooccurrence::base;
 use crate::heuristic::relations::{
-    conditioned_before, normalize_relation, opens_possessive, pronoun_fits_phrase, trimmed,
-    RelationCandidate, Scope, Source, Stance,
+    conditioned_before, kind_of, normalize_relation, opens_possessive, pronoun_fits_phrase,
+    trimmed, RelationCandidate, Scope, Source, Stance,
 };
 use crate::types::{KnowledgeFact, KnowledgeKind};
 use std::collections::BTreeMap;
@@ -36,8 +35,9 @@ pub(crate) fn extract(
         if phrase.len() == text[actor.end..].len()
             || !pronoun_fits_phrase(text, actor, pack, true)
             || opens_possessive(text, actor.end, pack)
-            || !Slot::Person.admits(classify(text, actor, scope.register, pack))
+            || !Slot::Person.admits(kind_of(text, actor, pack, scope))
             || conditioned_before(text, actor.start, pack)
+            || asked(text, actor.start)
             || [
                 "everyone",
                 "everybody",
@@ -63,7 +63,7 @@ pub(crate) fn extract(
                 m.start == at
                     && m.normalized != actor.normalized
                     && !opens_possessive(text, m.end, pack)
-                    && Slot::Person.admits(classify(text, m, scope.register, pack))
+                    && Slot::Person.admits(kind_of(text, m, pack, scope))
             }) else {
                 continue;
             };
@@ -104,6 +104,8 @@ pub(crate) fn extract(
         let topic = others.iter().find(|m| {
             m.start >= start
                 && m.end <= end
+                && !(m.pronoun && lists(pack.neuter_pronouns, &m.text))
+                && !lists(pack.temporal_names, &m.text)
                 && (m.start == start || text[start..m.start].trim().eq_ignore_ascii_case("the"))
         });
         let span = [actor.start, end];
@@ -157,21 +159,72 @@ pub(crate) fn extract(
     relations
 }
 
+/// Whether an auxiliary before the actor makes a question: “how can I tell you that …”.
+fn asked(text: &str, from: usize) -> bool {
+    text[..from]
+        .split_whitespace()
+        .next_back()
+        .is_some_and(|word| {
+            among(
+                &[
+                    "can", "could", "did", "do", "does", "had", "may", "might", "must", "shall",
+                    "should", "will", "would",
+                ],
+                word,
+            )
+        })
+}
+
+/// Whether a clause goes on after its subject: “is lying”, “and Harry are inseparable”.
 pub(crate) fn opens_complement(after_topic: &str) -> bool {
-    after_topic.split_whitespace().next().is_some_and(|word| {
-        let word = word
-            .trim_matches(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
-            .to_lowercase();
-        let positive = word
-            .strip_suffix("n't")
-            .or_else(|| word.strip_suffix("n’t"))
-            .unwrap_or(&word);
-        [
-            "is", "are", "was", "were", "had", "has", "have", "will", "wo", "would", "could",
-            "shall", "should", "does", "do", "did", "might", "must", "ca", "can",
-        ]
-        .contains(&positive)
-    })
+    if let Some(clitic) = after_topic.strip_prefix(['\'', '’']) {
+        let clitic = clitic.split(|c: char| !c.is_alphabetic()).next();
+        return clitic.is_some_and(|c| matches!(c, "ll" | "d" | "re" | "ve" | "m"));
+    }
+    let clause = after_topic.split([',', '.', ';', ':', '!', '?']).next();
+    let mut words = clause.unwrap_or("").split_whitespace();
+    let Some(mut word) = words.next() else {
+        return false;
+    };
+    if among(&["and", "or"], word) {
+        let Some(other) = words.next().filter(|w| !is_finite(w)) else {
+            return false;
+        };
+        if among(&["i", "he", "she", "it", "we", "you", "they"], other) {
+            return false;
+        }
+        let Some(verb) = words.take(2).find(|w| is_finite(w)) else {
+            return false;
+        };
+        word = verb;
+    }
+    is_finite(word) || is_past(word)
+}
+
+/// Whether a word after a known person can only be what they did: “I know Matthew gave me it”.
+fn is_past(word: &str) -> bool {
+    const IRREGULAR: &[&str] = &[
+        "became", "began", "bought", "brought", "came", "chose", "felt", "found", "gave", "got",
+        "heard", "held", "kept", "knew", "left", "lost", "made", "meant", "met", "paid", "ran",
+        "said", "sat", "saw", "sent", "spent", "spoke", "stood", "thought", "told", "took", "went",
+        "wrote",
+    ];
+    word.len() > 4 && word.ends_with("ed") || IRREGULAR.contains(&word)
+}
+
+fn is_finite(word: &str) -> bool {
+    let word = word
+        .trim_matches(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
+        .to_lowercase();
+    let positive = word
+        .strip_suffix("n't")
+        .or_else(|| word.strip_suffix("n’t"))
+        .unwrap_or(&word);
+    [
+        "is", "are", "was", "were", "had", "has", "have", "will", "wo", "would", "could", "shall",
+        "should", "does", "do", "did", "might", "must", "ca", "can",
+    ]
+    .contains(&positive)
 }
 
 fn knowledge_verb(word: &str) -> Option<KnowledgeKind> {

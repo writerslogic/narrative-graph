@@ -507,6 +507,7 @@ fn add_reporting_candidates(passage: &mut Passage<'_>, subjects: BTreeSet<(Span,
             id,
             kind: MentionKind::Description,
             span,
+            confidence: None,
         });
     }
     passage

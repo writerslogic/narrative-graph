@@ -16,4 +16,15 @@ tag_span: [number, number] | null,
 /**
  * The speaker came from the caller's [`ResolvedSpeaker`] evidence, not from the text.
  */
-supplied: boolean, };
+supplied: boolean, 
+/**
+ * The chance, from 0 to 1, that `speaker` is right. Lines at 0.85 or more are right about nine
+ * times in ten. A speaker the caller supplied carries the caller's confidence, weighed against
+ * what the text shows. Absent without a speaker, and where the chance has not been measured:
+ * scripts, quotations inside speech, and languages other than English.
+ */
+confidence: number | null, 
+/**
+ * How likely `listener` is right, from 0 to 1, where the reader weighed it.
+ */
+listener_confidence: number | null, };

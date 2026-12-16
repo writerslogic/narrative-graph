@@ -6,7 +6,6 @@ use crate::Result;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The order of a chapter in a series. Keep this key when editing the chapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -326,45 +325,17 @@ impl Series {
     }
 }
 
-/// Read chapters in order of position, sharing them among the workers as each becomes free.
+/// Read chapters in order of position, sharing them among the workers as each becomes free. Workers
+/// beyond one per chapter help to read the chapters themselves.
 fn read_all(
     pending: &[(&ChapterInput<'_>, u64)],
     options: &Options,
     workers: usize,
 ) -> Result<Vec<DocumentAnalysis>> {
-    let read =
-        |chapter: &ChapterInput<'_>| analyze_document_in(chapter.text, options, chapter.context);
-    let workers = workers.min(pending.len());
-    if workers <= 1 {
-        return pending.iter().map(|(chapter, _)| read(chapter)).collect();
-    }
-    let next = AtomicUsize::new(0);
-    let failed = AtomicBool::new(false);
-    let work = || {
-        let mut done = Vec::new();
-        while !failed.load(Ordering::Relaxed) {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some((chapter, _)) = pending.get(index) else {
-                break;
-            };
-            let analysis = read(chapter);
-            if analysis.is_err() {
-                failed.store(true, Ordering::Relaxed);
-            }
-            done.push((index, analysis));
-        }
-        done
-    };
-    let mut done: Vec<_> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
-        threads
-            .into_iter()
-            .flat_map(|thread| match thread.join() {
-                Ok(done) => done,
-                Err(panic) => std::panic::resume_unwind(panic),
-            })
-            .collect()
-    });
-    done.sort_by_key(|(index, _)| *index);
-    done.into_iter().map(|(_, analysis)| analysis).collect()
+    let threads = workers / pending.len().clamp(1, workers.max(1));
+    crate::parallel::map(pending.len(), workers, |i| {
+        let chapter = pending[i].0;
+        let context = chapter.context.clone().with_threads(threads);
+        analyze_document_in(chapter.text, options, &context)
+    })
 }

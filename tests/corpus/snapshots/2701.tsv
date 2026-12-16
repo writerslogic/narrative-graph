@@ -1,4 +1,4 @@
-mr_queequeg	comforts	ishmael	Asserted	1	147140	phrase-comfort
+mr_queequeg	embraces	ishmael	Asserted	1	147140	phrase-embrace
 mr_queequeg	speaks_to	ishmael	Asserted	6	147790	dialogue-turn,phrase-told-recipient
 ishmael	speaks_to	mr_queequeg	Asserted	26	149445	dialogue-turn,dialogue-vocative
 king	father_of	mr_queequeg	Asserted	1	150388	possessive-father-pattern
@@ -6,6 +6,7 @@ hosea_hussey	cousin_of	mr_queequeg	Asserted	1	161784	kin-prefix-cousin-pattern
 ishmael	speaks_to	mrs_hussey	Asserted	2	164678	dialogue-vocative
 peleg	speaks_to	ishmael	Asserted	4	179741	dialogue-turn
 ishmael	speaks_to	peleg	Asserted	2	179827	dialogue-turn
+ishmael	follows	captain_peleg	Asserted	1	186105	phrase-follow
 captain_peleg	speaks_to	bildad	Asserted	2	186547	dialogue-vocative
 peleg	speaks_to	bildad	Asserted	24	186876	dialogue-turn,dialogue-vocative
 bildad	speaks_to	peleg	Asserted	12	186951	dialogue-turn,dialogue-vocative
@@ -22,10 +23,9 @@ mr_elijah	speaks_to	ishmael	Asserted	3	233113	dialogue-turn
 peleg	speaks_to	mr_starbuck	Asserted	1	239128	dialogue-vocative
 charity	sister_of	bildad	Asserted	1	241956	pronoun-sister-pattern
 ahab	speaks_to	mr_stubb	Asserted	1	289414	dialogue-vocative
-letter	speaks_to	ishmael	Asserted	1	322274	phrase-told-recipient
-letter	told_about	martin_frobisher	Asserted	1	322274	phrase-told-topic
 mr_stubb	speaks_to	mr_flask	Asserted	11	364065	dialogue-vocative,dialogue-turn
 daggoo	speaks_to	captain_ahab	Asserted	1	368388	dialogue-vocative
+cain	attacks	abel	Asserted	1	393463	phrase-attack
 ahab	speaks_to	fedallah	Asserted	1	484768	dialogue-vocative
 ahab	speaks_to	mr_flask	Asserted	1	485842	dialogue-vocative
 ishmael	speaks_to	mr_stubb	Asserted	2	507910	dialogue-vocative

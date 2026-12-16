@@ -474,6 +474,7 @@ pub(crate) fn attribute_within_cast(document: &mut DocumentAnalysis, cast: &[Cas
         if line.speaker.as_deref().is_some_and(|s| !ids.contains(s)) {
             line.speaker = None;
             line.tag_span = None;
+            line.confidence = None;
         }
         if line.listener.as_deref().is_some_and(|l| !ids.contains(l)) {
             line.listener = None;
@@ -524,6 +525,8 @@ mod tests {
                 spoken_spans: vec![[i * 10, i * 10 + 5]],
                 tag_span: None,
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             })
             .collect();
         let mut doc = crate::analyze_document("", &crate::Options::default()).expect("empty text");

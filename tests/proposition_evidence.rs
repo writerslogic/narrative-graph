@@ -205,8 +205,9 @@ fn grounds_unattributed_quote_from_its_reported_content_attachment() {
     let shared =
         analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Shared)
             .unwrap();
-    assert_eq!(shared.dialogue.lines[0].speaker, None);
-    assert_eq!(shared.propositions[0].speaker, None);
+    // Only the syntax shows that “claimed” reports the quotation; without it Nora is a likely guess.
+    assert!(shared.dialogue.lines[0].tag_span.is_none());
+    assert!(shared.dialogue.lines[0].confidence.unwrap() < 0.85);
     let joint =
         analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Joint)
             .unwrap();
@@ -215,7 +216,7 @@ fn grounds_unattributed_quote_from_its_reported_content_attachment() {
     assert_eq!(quoted.speaker.as_deref(), Some("nora"));
     assert_eq!(quoted.arguments[0].entity.as_deref(), Some("nora"));
     assert_eq!(quoted.predicate, span(text, "left"));
-    assert_eq!(joint.dialogue.lines[0].speaker, None);
+    assert!(joint.dialogue.lines[0].tag_span.is_none());
 }
 
 #[test]

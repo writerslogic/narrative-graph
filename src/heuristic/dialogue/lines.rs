@@ -57,6 +57,8 @@ impl Line {
             spoken_spans: self.spoken.clone(),
             tag_span: speaker.and_then(|name| self.speakers.get(name)).copied(),
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         }
     }
 

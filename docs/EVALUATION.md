@@ -828,25 +828,38 @@ detected journeys. The existing six-book public relation evaluation finds
 2026-12-15 name and turn changes found 13 with 5 extra.
 
 The relation review is stored in `tests/corpus/litbank-calibration.tsv`.
-The fixture retains 64 predictions reviewed against their surrounding
-prose in complete LitBank books. One verdict was unclear. It records the
+The fixture holds 153 predictions reviewed against their surrounding
+prose in complete LitBank books. Four verdicts were unclear. It records the
 book, byte span, candidate, polarity and rule so the test can verify the
 same predictions are being scored. The six existing evaluation novels
 and their alternate editions were excluded.
 
-Source IDs divisible by three were excluded from sampling. Books with
-source IDs congruent to 0 or 1 modulo 5 went into the check split.
-The review took at most one candidate per book and rule family. Candidates
-were ranked by a SHA-256 hash prefixed by the sample seed `20261123`.
-Exact phrases and inferred turns received additional fit examples from
-the same ranking. Predictions removed by subsequent rule fixes were
-discarded from the fixture. On 2026-12-15 that removed 23 judged wrong and
-5 judged right, and 12 rows took the new ID of the same person or the
-canonical order of a symmetric relation. Merging those changes with 0.5.0 the
-same day removed two more judged right and renamed five. Books over the text
-limit are now read in parts. The rows that remain are
-predictions that successive versions agree on, so they may overstate how
-often a new prediction is right.
+In the first review, source IDs divisible by three were excluded from
+sampling. In both reviews, books with source IDs congruent to 0 or 1 modulo
+5 went into the check split. The first review took at most one candidate per
+book and rule family. Candidates were ranked by a SHA-256 hash prefixed by
+the sample seed `20261123`. Exact phrases and inferred turns received
+additional fit examples from the same ranking. Predictions removed by
+subsequent rule fixes were discarded from the fixture. On 2026-12-15 that
+removed 23 judged wrong and 5 judged right, and 12 rows took the new ID of
+the same person or the canonical order of a symmetric relation. Merging
+those changes with 0.5.0 the same day removed two more judged right and
+renamed five. Books over the text limit are now read in parts. The rows that
+remained were predictions that successive versions agreed on, which
+overstated how often a new prediction is right. The next review therefore
+added 89 phrase and nominal facts drawn at random from novels no rule had
+been checked on, several from one book and with no source ID left out, and a
+row now stays in the counts, marked `withdrawn`, when a later rule stops
+predicting it.
+
+That random sample is the third of three, each 100 relations (turns left out)
+from novels that share no text with any other set used here, 52 novels in all.
+They were read strictly against the prose: 257 of 300 were right, 40 wrong and
+3 unclear. Rules were corrected after each sample, so no figure describes the
+current rules exactly. Of the 27 that the text states as a possession or an "of"
+phrase ("X, Y's sister"), 25 were right. The usual mistakes are "my" or "I"
+given to the wrong speaker, a name shared by two characters, and a verb used in
+another sense.
 
 Each estimate is `(correct + 4 × heuristic) / (observations + 4)`.
 Families need at least five fit verdicts.
@@ -855,11 +868,11 @@ Families need at least five fit verdicts.
 |---|---|---|
 | Inferred dialogue turn | 5 | 8 |
 | Explicit address | 10 | 10 |
-| Nominal relation | 6 | 7 |
-| Exact phrase | 15 | 19 |
+| Nominal relation | 28 | 32 |
+| Exact phrase | 60 | 70 |
 
-On the 15 supported predictions in the check split, Brier loss fell from
-0.1526 with heuristic scores to 0.1111 with the estimates. Before the merge
+On the 24 supported predictions in the check split, Brier loss fell from
+0.1643 with heuristic scores to 0.1318 with the estimates. Before the merge
 with 0.5.0, on the four supported predictions from the original public odd
 split, it moved from 0.2100 to 0.1737. These checks provide limited evidence for choosing a
 probability threshold.

@@ -266,7 +266,7 @@ const CASES: &[Case] = &[
         "Nora kissed Dev and Marco hugged Elena.",
         &[
             ("nora", "kissed", "dev", A),
-            ("marco", "comforts", "elena", A),
+            ("marco", "embraces", "elena", A),
         ],
     ),
     case("Marco told Nora about Elena.", &[]),
@@ -307,7 +307,7 @@ const HELD_OUT: &[Case] = &[
     case("Mr. Marlow's daughter never visits, Mrs. Ashby tells Cass.", &[]),
     case("Ines Ward divorced Bram in 2019 and moved back to Tulsa.", &[("ines_ward", "divorced", "bram", A), ("ines_ward", "lives_in", "tulsa", A)]),
     case("Elena, who works for Marco, has never met Dev.", &[("elena", "works_for", "marco", A), ("elena", "meets", "dev", D)]),
-    case("Nora hugged Cass at the door and kissed Wren on the forehead.", &[("nora", "comforts", "cass", A)]),
+    case("Nora hugged Cass at the door and kissed Wren on the forehead.", &[("nora", "embraces", "cass", A)]),
     case("Dev and Bram are old friends who share a boat in Seattle.", &[("dev", "friend_of", "bram", A)]),
 ];
 

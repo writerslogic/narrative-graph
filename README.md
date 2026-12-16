@@ -119,7 +119,7 @@ Every candidate reports the rule that produced it, not just a score — `possess
 
 Every candidate carries a confidence score from the extraction rule's pattern strength and how close the subject and object are in the source text, plus the byte offset of its extracted span — a range covering the subject, the object, and the token that licensed the relation. Gate on a threshold, route low-confidence candidates to human review, or fetch source context for display.
 
-`analyze_document` adds a calibrated estimate to observations from rule families represented in the reviewed public sample. Use `facts_at_least` to filter those observations, or `calibratedConfidence` in Node. The evaluation reports the evidence behind the estimates. [Evaluation](./docs/EVALUATION.md)
+`analyze_document` adds a calibrated estimate to observations from rule families represented in the reviewed public sample. Use `facts_at_least` to filter those observations, or `calibratedConfidence` in Node. In 300 relations drawn from 52 novels that no rule had been checked on, 257 were right, so treat a relation as good evidence rather than as certain. [Evaluation](./docs/EVALUATION.md)
 
 Each fact in the `timeline` also says how the text puts it forward: `factuality`, `modality`, the `speaker` who claims it, and an `evidence` breakdown with the sentence, the cue words and each participant's words. "Nora dreamed that Elena married Marcus" stays in the timeline as embedded and stays out of the aggregates. Set `selection` to report only what the narration states outright, or everything.
 
@@ -136,6 +136,12 @@ The `mentions` output shows the source spans linked to each character ID. The `k
 `analyze_document` and `analyzeDocumentNapi` return `dialogue.lines` in source order. Each recognized quoted utterance has its own record, even when the same pair speaks repeatedly. `speaker` and `listener` are character IDs when the text supports an attribution. `dialogue.unattributed` counts lines missing either one. For a share-of-dialogue calculation, use `spoken_spans` in Rust or `spokenSpans` in Node to slice the quoted text around any interleaved narration. The ranges include quotation marks and use the same offsets as other evidence.
 
 A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpan` in Node), such as `said Elena to Marco`. A line whose speaker comes from turn-taking has none.
+
+`confidence` says how likely the speaker is right, and `listener_confidence` (`listenerConfidence` in Node) does the same for the listener. Treat 0.85 or more as an answer to rely on, and show the rest as a guess. Linked pronouns in `mentions` carry a `confidence` too. These chances come from small decision-tree models built into the library, so they need no download and are the same on every machine. They are measured for English prose only.
+
+#### Ask a language model about the rest
+
+Lines below that bar can go to anyone who can weigh a whole scene: a language model on your machine, a service, or a person. `speaker_questions` writes one question per passage with the possible speakers, `answers` reads the reply, and a second reading weighs the replies against the text. [Uncertain speakers](./docs/INTEGRATION.md#uncertain-speakers)
 
 Pass `cast` when the characters are known: each member's id and the names the text uses for them. Every alias resolves to the member, names that match a member by title or diminutive join it ("Mr. Voss" joins an alias "Voss", "Ned" joins "Edward"), and speakers and listeners outside the cast are left unknown. Pass `separate` with pairs of names, taken from the ids and aliases the output shows, to keep two people apart that the reader joined. `aliases` and `cast` merge names; `separate` splits them.
 
@@ -163,7 +169,8 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | `analyze_document(text, &Options)` | Propositions and links, relationships, linked mentions, character profiles, dialogue, events, and knowledge |
 | `Series::update_chapter(position, revision, text)` | Add or replace a chapter and keep its current evidence in `Series::aggregates()` |
 | `Series::refresh_all(chapters, workers)` | Read only the chapters whose text or context changed and return the facts added, changed and removed |
-| `Context` | Narrator, shared name evidence, identities resolved elsewhere, and a cancellation flag for the `_in` functions |
+| `Context` | Narrator, shared name evidence, identities resolved elsewhere, the most threads to use, and a cancellation flag for the `_in` functions |
+| `DocumentAnalysis::speaker_questions(text, certain)` | Questions about the lines whose speaker is less certain than `certain`; `SpeakerQuestion::answers` reads the reply |
 
 </details>
 
@@ -175,7 +182,10 @@ narrative-graph extract chapter.txt --min-confidence 0.6 --format json
 narrative-graph extract 紅樓夢.txt --language chinese
 narrative-graph extract chapter.txt --format dot | dot -Tsvg > graph.svg
 narrative-graph extract chapter.txt --format graphml > graph.graphml
+narrative-graph document chapter.txt --ask http://127.0.0.1:8080
 ```
+
+`document --ask` writes the first result at once, puts the uncertain speakers to the model server at that address, and writes the refined result as a second line of JSON. Any server with an OpenAI-style chat endpoint works, such as `llama-server`. Without one, you get the first result twice and a warning.
 
 `--format dot` and `--format graphml` render the aggregated facts as a directed graph: nodes are entity names, each edge is labelled with its relation and weighted by the number of supporting spans, and denied facts are dashed in DOT or carry `denied=true` in GraphML. They cannot be combined with `--model`.
 
@@ -211,6 +221,7 @@ The speaker model is a second, separate export. It reads the raw text itself and
 | `analyzeNapi(text, opts?)` | All three results from one pass |
 | `analyzeAsyncNapi(text, opts?)` | `analyzeNapi` on the libuv worker pool; returns a `Promise` and leaves the calling thread free |
 | `analyzeDocumentNapi(text, opts?, evidence?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
+| `speakerQuestions(text, opts?, certain?, evidence?)` / `speakerAnswers(question, reply, confidence)` | Ask about uncertain speakers, and turn a reply into `evidence` for `analyzeDocumentNapi` |
 | `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)`, or `refreshChapters(chapters, workers?)` to read what changed and get the difference |
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.
@@ -257,6 +268,10 @@ TypeScript definitions in `bindings/` are generated from the Rust types via `ts-
 | Output shape ready for a relational store | you build it | you build it | you parse it | **yes -- matches `memorizeTriplet`/`relate_phase`** |
 
 narrative-graph isn't trying to out-perform an LLM at open-domain relation extraction — it's trying to be the thing you reach for when a manuscript's characters and relationships need to become structured facts, offline, cheaply, and repeatably, with enough provenance on each candidate that a human or a downstream store can decide what to trust.
+
+## Credits
+
+The built-in speaker, listener and pronoun models were fitted in part on the [Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus) and [LitBank](https://github.com/dbamman/litbank), both published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Contributing
 

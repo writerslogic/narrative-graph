@@ -157,11 +157,14 @@ pub(crate) fn apply(text: &str, document: &mut DocumentAnalysis) {
             spoken_spans: vec![t.spoken],
             tag_span: Some(t.tag),
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         });
         document.mentions.push(CharacterMention {
             id: t.id.clone(),
             kind: MentionKind::Name,
             span: t.tag,
+            confidence: None,
         });
         if known.insert(t.id.clone()) {
             document.characters.push(CharacterProfile {
@@ -245,11 +248,14 @@ mod tests {
                 spoken_spans: vec![t.spoken],
                 tag_span: Some(t.tag),
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             });
             document.mentions.push(CharacterMention {
                 id: t.id.clone(),
                 kind: MentionKind::Name,
                 span: t.tag,
+                confidence: None,
             });
             if !document.characters.iter().any(|c| c.id == t.id) {
                 document.characters.push(CharacterProfile {
@@ -294,11 +300,14 @@ mod tests {
                     spoken_spans: vec![[a, b]],
                     tag_span: None,
                     supplied: false,
+                    confidence: None,
+                    listener_confidence: None,
                 });
                 document.mentions.push(CharacterMention {
                     id: id("Bo"),
                     kind: MentionKind::Name,
                     span: [a, b],
+                    confidence: None,
                 });
             }
         }
@@ -349,11 +358,14 @@ mod timing {
                     spoken_spans: vec![span],
                     tag_span: None,
                     supplied: false,
+                    confidence: None,
+                    listener_confidence: None,
                 });
                 document.mentions.push(CharacterMention {
                     id: "alpha".to_string(),
                     kind: MentionKind::Name,
                     span: [at, at + 5],
+                    confidence: None,
                 });
                 at += line.len();
             }

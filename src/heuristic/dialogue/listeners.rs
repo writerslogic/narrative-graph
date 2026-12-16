@@ -1,12 +1,40 @@
 //! Fill a missing listener from turn-taking: the previous speaker in the same exchange.
 
 use crate::types::{Dialogue, DialogueLine, DocumentAnalysis, MentionKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Longest stretch of narration between two lines that still counts as one exchange.
 const MAX_GAP: usize = 400;
 /// More narration sentences than this between two lines is a change of scene.
 const MAX_NARRATION_SENTENCES: usize = 1;
+
+/// How likely each line's listener is right, from how sure the speakers around it are. The shares
+/// are how often such listeners were right on public fiction.
+pub(crate) fn chances(lines: &[DialogueLine]) -> Vec<Option<f32>> {
+    let sure = |line: &DialogueLine| line.speaker.as_ref().and(line.confidence).unwrap_or(0.0);
+    let start = |i: usize| lines[i].span[0];
+    (0..lines.len())
+        .map(|i| {
+            let listener = lines[i].listener.as_ref()?;
+            let answered = (i.saturating_sub(2)..(i + 3).min(lines.len()))
+                .filter(|&j| start(j).abs_diff(start(i)) < 1_500)
+                .filter(|&j| lines[j].speaker.as_ref() == Some(listener))
+                .map(|j| sure(&lines[j]))
+                .fold(0.0, f32::max);
+            let parties: BTreeSet<_> = (i.saturating_sub(3)..(i + 4).min(lines.len()))
+                .filter(|&j| start(j).abs_diff(start(i)) < 2_500)
+                .filter_map(|j| lines[j].speaker.as_ref())
+                .collect();
+            Some(match answered.min(sure(&lines[i])) {
+                both if both >= 0.85 && parties.len() == 2 => 0.97,
+                both if both >= 0.85 => 0.9,
+                both if both >= 0.7 => 0.84,
+                both if both >= 0.5 => 0.76,
+                _ => 0.6,
+            })
+        })
+        .collect()
+}
 
 fn same_exchange(text: &str, before: &DialogueLine, after: &DialogueLine) -> bool {
     let (from, to) = (before.span[1], after.span[0]);

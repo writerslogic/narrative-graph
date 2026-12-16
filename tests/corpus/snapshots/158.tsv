@@ -1,7 +1,7 @@
 emma	speaks_to	mr_woodhouse	Asserted	17	11721	dialogue-turn
 mr_woodhouse	speaks_to	emma	Asserted	9	11936	dialogue-turn
-mr_knightley	speaks_to	emma	Asserted	130	12724	dialogue-turn,dialogue-vocative
-emma	speaks_to	mr_knightley	Asserted	91	12955	dialogue-turn,dialogue-vocative
+mr_knightley	speaks_to	emma	Asserted	191	12724	dialogue-turn,dialogue-vocative
+emma	speaks_to	mr_knightley	Asserted	112	12955	dialogue-turn,dialogue-vocative
 emma	speaks_to	mr_weston	Asserted	27	14669	dialogue-turn
 mr_knightley	speaks_to	mr_woodhouse	Asserted	15	15909	dialogue-turn
 mr_woodhouse	speaks_to	mr_knightley	Asserted	14	16629	dialogue-turn,dialogue-vocative
@@ -14,10 +14,10 @@ mr_elton	speaks_to	mr_woodhouse	Asserted	8	82906	dialogue-turn
 emma	speaks_to	harriet_smith	Asserted	73	87495	dialogue-turn,dialogue-vocative
 harriet_smith	speaks_to	emma	Asserted	43	88312	dialogue-turn
 harriet_smith	speaks_to	miss_woodhouse	Asserted	14	91839	dialogue-turn,dialogue-vocative
-emma	knows	mr_elton	Asserted	1	102616	phrase-know
+emma	knows_about	mr_elton	Asserted	1	102616	phrase-knows-about
 mr_elton	meets	mr_perry	Asserted	1	121058	phrase-meet
 harriet_smith	speaks_to	mr_elton	Asserted	1	132887	dialogue-vocative
-emma	greets	cole	Asserted	1	146862	phrase-greet
+emma	thanks	cole	Asserted	1	146862	phrase-thank
 emma	speaks_to	miss_woodhouse	Asserted	2	150621	dialogue-vocative
 cole	friend_of	mr_elton	Asserted	1	160267	kin-prefix-friend-pattern
 john_knightley	speaks_to	mr_woodhouse	Asserted	4	170488	dialogue-turn
@@ -31,6 +31,7 @@ emma	speaks_to	mrs_weston	Asserted	52	221861	dialogue-turn,dialogue-vocative
 mrs_weston	speaks_to	emma	Asserted	71	222310	dialogue-turn,dialogue-vocative
 harriet_smith	lover_of	mr_elton	Asserted	1	235077	of-genitive-lover-pattern
 mr_elton	speaks_to	miss_smith	Asserted	1	237735	dialogue-vocative
+jane_bates	member_of	highbury	Asserted	1	290787	phrase-member
 mr_knightley	speaks_to	miss_bates	Asserted	4	310170	dialogue-turn
 miss_bates	speaks_to	jane	Asserted	13	310336	dialogue-turn,dialogue-vocative
 miss_bates	speaks_to	mr_knightley	Asserted	11	310336	dialogue-turn,dialogue-vocative

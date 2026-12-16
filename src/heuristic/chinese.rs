@@ -276,6 +276,7 @@ pub(super) fn read(
                     id: m.name.clone(),
                     kind: MentionKind::Name,
                     span: [start, end],
+                    confidence: None,
                 });
             }
         }
@@ -705,6 +706,8 @@ impl Quotation<'_> {
             spoken_spans: vec![span],
             tag_span: self.tag.map(|[a, b]| para.span(a, b)),
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         }
     }
 
@@ -773,6 +776,7 @@ impl Quotation<'_> {
                                 id: m.name,
                                 kind: MentionKind::Pronoun,
                                 span: para.span(m.start, m.end),
+                                confidence: None,
                             }),
                     );
             }

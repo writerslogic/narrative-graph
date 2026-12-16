@@ -32,6 +32,10 @@ pub fn classify(
     if !rest.is_empty() && lists(pack.honorifics, first) {
         return Kind::Person;
     }
+    // “No. 7” is a house.
+    if whole == "No" && text[entity.end..].starts_with(['.', ' ']) {
+        return Kind::Thing;
+    }
     let counted = rest.bytes().all(|b| b"IVXLCDM0123456789".contains(&b));
     let numbered = !rest.is_empty() && counted;
     if numbered && among(&["fig", "no", "vol"], first)

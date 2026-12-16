@@ -5,7 +5,72 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-16
+
+### Breaking
+
+- Public structs gained fields, so Rust code that builds them in full must add
+  the field: `confidence` on `CharacterMention`, and `confidence` and
+  `listener_confidence` on `DialogueLine`. Those types, and the types that hold
+  them, no longer implement `Eq`.
+- Character IDs, speakers and facts can differ from 0.6.0, as listed under
+  Changed. Match stored IDs again before mixing them with new output.
+
+### Added
+
+- Each English dialogue line says how likely its `speaker` and its `listener`
+  are right, and each "he" and "she" how likely it means the person it is linked
+  to: `confidence` and `listener_confidence` in Rust, `confidence` and
+  `listenerConfidence` in Node. Use 0.85 as the bar for an answer to rely on.
+- Speakers, listeners and pronouns are now weighed by small decision-tree models
+  built into the library. They need no download, dependency or graphics card,
+  and give the same result on every machine.
+- `DocumentAnalysis::speaker_questions` asks about the lines whose speaker is
+  uncertain, so that a language model, a service or a person can answer, and
+  `SpeakerQuestion::answers` reads the reply. In Node: `speakerQuestions` and
+  `speakerAnswers`.
+- `narrative-graph document --ask URL` puts those questions to a model server on
+  your machine that has an OpenAI-style chat endpoint. It writes the first result
+  at once and the refined one after it, one JSON document a line. Without a
+  server, the second line repeats the first and the exit code is still 0.
+- A text of 64 KiB or more is read on several cores where there are several, up
+  to six. The result is the same for any number of threads.
+  `Context::with_threads` and the CLI's `--threads` set the most to use.
+  `Series::refresh_all` never uses more than its `workers`, and gives spare
+  ones to the chapters being read.
+
+### Changed
+
+- Speakers supplied from elsewhere are weighed against the reader's own choice:
+  an agreeing one makes the line surer, and a surer one replaces a guess. Speech
+  tags always stand. They used to fill only empty lines.
+- Facts rest on "he", "she", "I" and "you" only when their referent is likely
+  enough, so some facts that 0.6.0 reported from a guess are gone.
+- "X thanked Y" is the relation `thanks`, and "X embraced Y" is `embraces`. They
+  were `greets` and `comforts`.
+- "Our" is no longer reported as a mention of the narrator alone.
+- Relations are checked more strictly: places and ordinary words are not people,
+  a title must suit the person's gender, and employment that is only sought or
+  a claim that is not believed is not a fact. Neither is one that follows
+  "Suppose that", and a date such as "the 18th of June" is no person.
+- A line tagged "said the old lady" or "said her father" no longer goes to a
+  person known to be of the other sex.
+- The `confidence` of a linked "you" allows for its meaning a group or people in
+  general, so it is a little lower than the line's `listener_confidence`.
+- `calibrated_confidence` for exact phrases and nominal relations rests on 102
+  reviewed facts instead of 26, and counts predictions that were later withdrawn.
+  In 300 relations from 52 novels that no rule had been checked on, 257 were
+  right.
+- A "Miss Vane" beside a "Miss Adela" is no longer taken for Adela Vane because
+  "Adela" is common in the book. Only uses of her full name count.
+- Reading does more work than in 0.6.0. A 390 KB novel still takes 120 ms on six
+  threads, but 233 ms instead of 121 ms on one, and a 3 KB text 3 ms instead of
+  1.6 ms.
+
+### Credits
+
+- The built-in models were fitted in part on the Project Dialogism Novel Corpus
+  and LitBank, both published under CC BY 4.0.
 
 ## [0.6.0] - 2026-12-15
 

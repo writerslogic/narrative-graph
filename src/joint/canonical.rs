@@ -327,6 +327,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
             id: id.clone(),
             kind: *kind,
             span,
+            confidence: None,
         }));
     for m in &mut passage.raw_mentions {
         if let Some(id) = redirects.get(&m.id) {

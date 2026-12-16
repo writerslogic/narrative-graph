@@ -149,11 +149,7 @@ fn response<'a>(
             if question.any(|w| w.eq_ignore_ascii_case("or")) {
                 return None;
             }
-            auxiliary(Token {
-                word: head,
-                span: [start, start + head.len()],
-                entity: None,
-            })?;
+            auxiliary(Token::new(head, [start, start + head.len()], None))?;
         } else {
             if predicates.next().is_some() {
                 return None;
@@ -236,14 +232,11 @@ fn shared_object(text: &str, prior: &Proposition, current: &Proposition) -> bool
         .filter(|arg| matches!(arg.role, Patient | Theme | Location))
         .any(|a| {
             let word = source(text, a.span);
-            !object_pronoun(Token {
-                word,
-                span: a.span,
-                entity: None,
-            }) && current.arguments.iter().any(|b| {
-                (a.role == b.role
-                    || matches!((a.role, b.role), (Patient, Theme) | (Theme, Patient)))
-                    && word.eq_ignore_ascii_case(source(text, b.span))
-            })
+            !object_pronoun(Token::new(word, a.span, None))
+                && current.arguments.iter().any(|b| {
+                    (a.role == b.role
+                        || matches!((a.role, b.role), (Patient, Theme) | (Theme, Patient)))
+                        && word.eq_ignore_ascii_case(source(text, b.span))
+                })
         })
 }

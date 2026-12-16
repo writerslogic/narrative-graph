@@ -4,9 +4,11 @@ mod context;
 mod dialogue;
 mod entities;
 mod events;
+mod forest;
 #[cfg(feature = "model")]
 pub mod model;
 pub mod pack;
+mod referents;
 mod relations;
 mod segment;
 mod words;
@@ -20,6 +22,7 @@ use crate::types::{
 use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
 pub(crate) use events::calendar_relation;
 use pack::LanguagePack;
+use std::borrow::Cow;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -221,6 +224,14 @@ fn analyze_document_inner(
     let words = WordTable::new(text);
     let mut emitted = collect_candidates(&words, opts, context, Some(&mut evidence))?;
     context.proceed()?;
+    for mention in &mut evidence.mentions {
+        if mention.kind == MentionKind::Pronoun {
+            mention.confidence = evidence
+                .chances
+                .get(&mention.span)
+                .map(|chance| (chance * 1_000.0).round() / 1_000.0);
+        }
+    }
     evidence.mentions.sort_by_key(|m| m.span);
     evidence.mentions.dedup();
     let mut document = DocumentAnalysis {
@@ -241,27 +252,26 @@ fn analyze_document_inner(
         transfers: evidence.transfers,
         attributes: evidence.attributes,
     };
-    for character in &mut document.characters {
-        let mut aliases = Vec::new();
-        for alias in character.aliases.iter().map(|a| entities::surface(a)) {
-            if !alias.is_empty() && !aliases.contains(&alias) {
-                aliases.push(alias);
-            }
-        }
-        character.aliases = aliases;
-    }
-    let mut forced = entities::names::prefixed_variants(&words, &document);
-    forced.extend(entities::names::unmentioned_variants(text, &document));
-    if opts.language == Language::English {
-        forced.extend(entities::variants::of_one_person(text, &document));
-    }
-    let renames = entities::identities::join_forcing(&mut document, opts, &forced);
+    let renames = join_names(&words, opts, &mut document);
     if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
         for id in hypotheses
             .quotes
             .iter_mut()
             .flat_map(|row| &mut row.candidates)
             .filter_map(|(id, _)| id.as_mut())
+            .chain(hypotheses.rereading.iter_mut().flat_map(|line| {
+                line.possible
+                    .iter_mut()
+                    .map(|(id, ..)| id)
+                    .chain(line.speaker.as_mut())
+            }))
+            .chain(hypotheses.referents.iter_mut().flat_map(|referent| {
+                referent
+                    .possible
+                    .iter_mut()
+                    .filter(|(_, described, ..)| !described)
+                    .map(|(id, ..)| id)
+            }))
         {
             if let Some(rename) = renames.get(id.as_str()) {
                 id.clone_from(rename);
@@ -279,10 +289,20 @@ fn analyze_document_inner(
         emitted.retain(|Emitted { candidate, .. }| {
             !dropped.contains(&candidate.subject) && !dropped.contains(&candidate.object)
         });
-        dialogue::listeners::fill_speakers_from_alternation(text, &mut document);
+        // Weighing leaves a line unnamed when nobody is likely enough, and guessing from turns then
+        // is wrong more often than right.
+        if !evidence.weighed {
+            dialogue::listeners::fill_speakers_from_alternation(text, &mut document);
+        }
         entities::names::note_articles(text, &mut document);
         entities::names::drop_unused(&mut document, opts, emitted.iter().map(|e| &e.candidate));
-        dialogue::listeners::fill_from_turns(text, &mut document);
+        if !evidence.weighed {
+            dialogue::listeners::fill_from_turns(text, &mut document);
+            let heard = dialogue::listeners::chances(&document.dialogue.lines);
+            for (line, heard) in document.dialogue.lines.iter_mut().zip(heard) {
+                line.listener_confidence = heard;
+            }
+        }
     }
     context.proceed()?;
     let joint_syntax = syntax
@@ -324,12 +344,13 @@ fn analyze_document_inner(
     document.proposition_links.dedup();
     context.proceed()?;
     if opts.language == Language::English {
-        events::qualify_turns_and_propositions(text, &mut document);
+        events::qualify_turns_and_propositions(text, &mut document, context.threads(text));
     }
     // Joining identities above can rename either participant.
     if !renames.is_empty() {
         settle(&mut emitted, opts, &renames);
     }
+    emitted.retain(|Emitted { candidate, .. }| relations::suits_title(candidate, &pack::ENGLISH));
     claims::attribute(text, &mut emitted, &document.dialogue.lines);
     if opts.selection == Selection::HighPrecision {
         emitted.retain(|fact| fact.selected(opts.selection));
@@ -338,6 +359,73 @@ fn analyze_document_inner(
     emitted.retain(|fact| fact.selected(opts.selection));
     document.analysis = analysis_from_candidates(emitted);
     Ok(document)
+}
+
+/// Put every name of one person under one identity, and report each identity that gave way.
+fn join_names(
+    words: &WordTable<'_>,
+    opts: &Options,
+    document: &mut DocumentAnalysis,
+) -> BTreeMap<String, String> {
+    let text = words.text();
+    for character in &mut document.characters {
+        let mut aliases = Vec::new();
+        for alias in character.aliases.iter().map(|a| entities::surface(a)) {
+            if !alias.is_empty() && !aliases.contains(&alias) {
+                aliases.push(alias);
+            }
+        }
+        character.aliases = aliases;
+    }
+    let mut forced = entities::names::prefixed_variants(words, document);
+    forced.extend(entities::names::unmentioned_variants(text, document));
+    if opts.language == Language::English {
+        forced.extend(entities::variants::of_one_person(text, document));
+    }
+    entities::identities::join_forcing(document, opts, &forced)
+}
+
+/// The joins that [`join_names`] would make from what the resolver knows.
+fn names_to_join(
+    words: &WordTable<'_>,
+    opts: &Options,
+    document: &entities::coreference::Document<'_>,
+    mentions: &[Vec<entities::EntityCandidate>],
+    characters: &[CharacterProfile],
+    dialogue: &Dialogue,
+) -> BTreeMap<String, String> {
+    let mentions = document
+        .sentences
+        .iter()
+        .zip(mentions)
+        .flat_map(|(sentence, mentions)| {
+            mentions.iter().map(|mention| CharacterMention {
+                id: mention.normalized.clone(),
+                kind: mention_kind(sentence, mention),
+                span: [sentence.start + mention.start, sentence.start + mention.end],
+                confidence: None,
+            })
+        })
+        .collect();
+    let mut known = DocumentAnalysis {
+        analysis: Analysis {
+            candidates: Vec::new(),
+            aggregates: Vec::new(),
+            conflicts: Vec::new(),
+        },
+        characters: characters.to_vec(),
+        mentions,
+        timeline: Vec::new(),
+        events: Vec::new(),
+        propositions: Vec::new(),
+        proposition_links: Vec::new(),
+        knowledge: Vec::new(),
+        dialogue: dialogue.clone(),
+        locks: Vec::new(),
+        transfers: Vec::new(),
+        attributes: Vec::new(),
+    };
+    join_names(words, opts, &mut known)
 }
 
 /// The distinct triples among the claims that are asserted.
@@ -585,7 +673,19 @@ struct DocumentEvidence {
     trained_speech: bool,
     hypotheses: Option<ResolutionTrace>,
     characters: Vec<CharacterProfile>,
+    /// Identities the resolver found to name a person under another identity.
+    joins: BTreeMap<String, String>,
+    /// Whether speakers, listeners and pronouns were weighed, each with its chance.
+    weighed: bool,
+    /// Lines whose tag or wording states whom they are spoken to.
+    addressed: BTreeSet<[usize; 2]>,
+    /// Lines spoken to several people at once.
+    shared: BTreeSet<[usize; 2]>,
+    /// Quotations inside the characters' speech.
+    nested: Vec<[usize; 2]>,
     mentions: Vec<CharacterMention>,
+    /// How likely each weighed pronoun means who it is linked to.
+    chances: BTreeMap<[usize; 2], f32>,
     events: Vec<EventCandidate>,
     propositions: Vec<Proposition>,
     proposition_links: Vec<PropositionLink>,
@@ -594,6 +694,20 @@ struct DocumentEvidence {
     locks: Vec<LockEvidence>,
     transfers: Vec<TransferEvidence>,
     attributes: Vec<AttributeEvidence>,
+}
+
+impl DocumentEvidence {
+    /// Add what a later run of sentences yields.
+    fn absorb(&mut self, mut next: Self) {
+        self.mentions.append(&mut next.mentions);
+        self.events.append(&mut next.events);
+        self.propositions.append(&mut next.propositions);
+        self.proposition_links.append(&mut next.proposition_links);
+        self.knowledge.append(&mut next.knowledge);
+        self.locks.append(&mut next.locks);
+        self.transfers.append(&mut next.transfers);
+        self.attributes.append(&mut next.attributes);
+    }
 }
 
 fn reader_pack(trained_speech: bool) -> &'static LanguagePack {
@@ -640,18 +754,16 @@ fn collect_document(
     let revised = evidence
         .as_ref()
         .is_some_and(|e| e.resolution != Resolution::Legacy);
-    let proposed = revised.then(|| {
-        document
-            .sentences
-            .iter()
-            .map(|sentence| {
-                context.proceed()?;
-                Ok(read(sentence, &mut turn, &mut recent, &mut spoken))
-            })
-            .collect::<Result<Vec<_>>>()
-    });
-    let mut proposed = proposed.transpose()?;
-    if let (Some(evidence), Some(mentions)) = (evidence.as_deref_mut(), &mut proposed) {
+    // Who a pronoun means depends on the sentences before it, so this pass goes in order.
+    let mut mentions = document
+        .sentences
+        .iter()
+        .map(|sentence| {
+            context.proceed()?;
+            Ok(read(sentence, &mut turn, &mut recent, &mut spoken))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(evidence) = evidence.as_deref_mut().filter(|_| revised) {
         let baseline = close_dialogue(
             words,
             opts,
@@ -667,7 +779,27 @@ fn collect_document(
             pack,
             evidence.merging,
         ));
-        dialogue::resolver::resolve(words, document, opts, context, mentions, evidence)?;
+        dialogue::resolver::resolve(words, document, opts, context, &mut mentions, evidence)?;
+        context
+            .supplied(
+                opts,
+                || evidence.characters.clone(),
+                mentions.iter().flatten(),
+            )
+            .attribute(&mut evidence.dialogue.lines, &evidence.joins);
+        if opts.language == Language::English && evidence.merging.reconstructs() {
+            read_people(
+                text,
+                opts,
+                document,
+                &mut mentions,
+                evidence,
+                pack,
+                context.threads(text),
+            )?;
+            read_speech_pronouns(text, document, &mut mentions, evidence, pack);
+            evidence.weighed = true;
+        }
         let lines = &evidence.dialogue.lines;
         let mut last_end = 0;
         let ends: Vec<_> = lines
@@ -710,38 +842,404 @@ fn collect_document(
             .sentences
             .iter()
             .enumerate()
-            .flat_map(|(i, sentence)| match &proposed {
-                Some(mentions) => mentions[i].as_slice(),
-                None => sentence.named(),
+            .flat_map(|(i, sentence)| {
+                if revised {
+                    mentions[i].as_slice()
+                } else {
+                    sentence.named()
+                }
             }),
     );
-    let mut propositions = events::Reader::new(&recovered);
-    for (i, sentence) in document.sentences.iter().enumerate() {
-        context.proceed()?;
-        let original;
-        let entities = if let Some(mentions) = &proposed {
-            &mentions[i]
-        } else {
-            original = read(sentence, &mut turn, &mut recent, &mut spoken);
-            &original
+    let reading = Reading {
+        document,
+        mentions: &mentions,
+        supplied: &supplied,
+        recovered: &recovered,
+        opts,
+        pack,
+        context,
+        documented: evidence.is_some(),
+        weighed: evidence.as_ref().is_some_and(|evidence| evidence.weighed),
+        ordinary: ordinary_words(words, opts, document, &mentions),
+    };
+    let parts = crate::parallel::ranges(mentions.len(), context.threads(text), |range| {
+        reading.part(range)
+    })?;
+    let mut calendar = events::Calendar::default();
+    for mut part in parts {
+        found.append(&mut part.found);
+        if let Some(evidence) = evidence.as_deref_mut() {
+            calendar.append(part.calendar, &mut part.evidence.proposition_links);
+            evidence.absorb(part.evidence);
+        }
+    }
+    if !revised {
+        let baseline = close_dialogue(words, opts, pack, register, turn, &mut spoken);
+        if let Some(evidence) = evidence.as_deref_mut() {
+            evidence.characters = document.characters();
+            evidence.dialogue = Dialogue::from_lines(dialogue::merge_interrupted(
+                text,
+                baseline.lines,
+                pack,
+                QuoteMerging::Frozen,
+            ));
+        }
+    }
+    if let Some(evidence) = evidence {
+        if !revised {
+            supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
+        }
+    }
+    found.extend(spoken.into_iter().map(Found::from));
+    found.sort_by_key(|f| {
+        [
+            f.offset + f.relation.span[0],
+            f.offset + f.relation.span[1],
+            usize::from(dialogue::is_rule(&f.relation.rule)),
+        ]
+    });
+
+    Ok(found)
+}
+
+fn ordinary_words(
+    words: &WordTable<'_>,
+    opts: &Options,
+    document: &entities::coreference::Document<'_>,
+    mentions: &[Vec<entities::EntityCandidate>],
+) -> BTreeMap<String, bool> {
+    let mut opens: BTreeMap<&str, bool> = BTreeMap::new();
+    for (sentence, mentions) in document.sentences.iter().zip(mentions) {
+        for m in mentions {
+            if !m.pronoun && !opts.aliases.contains_key(&m.text) {
+                *opens.entry(&m.normalized).or_insert(true) &=
+                    entities::opens_at(sentence.text, m.start, true);
+            }
+        }
+    }
+    opens.retain(|id, _| {
+        !entities::given::is_given_name(id) && !opts.cast.iter().any(|member| member.id == *id)
+    });
+    let common = words.common(opens.keys().copied());
+    common
+        .into_iter()
+        .map(|id| {
+            let always = opens[id.as_str()];
+            (id, always)
+        })
+        .collect()
+}
+
+/// A pronoun less likely than this to mean someone is not linked to them.
+const WORTH_LINKING: f32 = 0.5;
+/// Facts rest on “he” or “she” only when its referent is at least this likely.
+const WORTH_STATING: f32 = 0.8;
+/// Facts rest on who speaks to whom, and on “I” and “you”, only when the speaker and the listener
+/// are at least this likely.
+const WORTH_QUOTING: f32 = 0.85;
+/// How often “you” is the listener and not a group or people in general, where the listener is
+/// right.
+const MEANS_LISTENER: f32 = 0.95;
+
+/// A listener less likely than this is not named.
+const WORTH_HEARING: f32 = 0.5;
+
+/// Decide whom each line is spoken to and who each “he” and “she” means. A likely pronoun replaces
+/// what the sentence rules chose, and the rest are only reported with their chance.
+fn read_people(
+    text: &str,
+    opts: &Options,
+    document: &entities::coreference::Document<'_>,
+    mentions: &mut [Vec<entities::EntityCandidate>],
+    evidence: &mut DocumentEvidence,
+    pack: &LanguagePack,
+    threads: usize,
+) -> Result<()> {
+    let people = referents::People::gather(referents::Setting {
+        document,
+        mentions,
+        characters: &evidence.characters,
+        joins: &evidence.joins,
+        given: &opts.aliases,
+        pack,
+    });
+    let lines = &mut evidence.dialogue.lines;
+    let heard = people.listeners(text, lines, &evidence.addressed, threads)?;
+    for (line, possible) in lines.iter_mut().zip(&heard) {
+        let best = possible
+            .iter()
+            .max_by(|a, b| a.chance.total_cmp(&b.chance))
+            .filter(|hearer| hearer.chance >= WORTH_HEARING)
+            .filter(|_| !evidence.shared.contains(&line.span));
+        line.listener = best.map(|hearer| hearer.who.clone());
+        line.listener_confidence = best.map(|hearer| (hearer.chance * 1_000.0).round() / 1_000.0);
+    }
+    if let Some(trace) = &mut evidence.hypotheses {
+        trace.listeners = lines
+            .iter()
+            .zip(heard)
+            .map(|(line, possible)| dialogue::resolver::WeighedListener {
+                span: line.span,
+                possible: possible
+                    .into_iter()
+                    .map(|p| (p.who, p.evidence.to_vec(), p.chance))
+                    .collect(),
+            })
+            .collect();
+    }
+    let referents = people.referents(lines, threads)?;
+    for referent in &referents {
+        let sentence = &document.sentences[referent.sentence];
+        let [start, end] = referent.at.map(|at| at - sentence.start);
+        let entities = &mut mentions[referent.sentence];
+        let best = referent
+            .best()
+            .filter(|&(_, chance)| chance >= WORTH_LINKING);
+        let stated = best.filter(|&(_, chance)| chance >= WORTH_STATING && !referent.quoted);
+        match entities.iter().position(|m| m.start < end && start < m.end) {
+            Some(at) if entities[at].pronoun && entities[at].start == start => match stated {
+                Some((who, _)) => entities[at].normalized = who.to_string(),
+                None => {
+                    entities.remove(at);
+                }
+            },
+            // Words such as “her mother” already stand for someone.
+            Some(_) => continue,
+            None => {
+                if let Some((who, _)) = stated {
+                    let at = entities.partition_point(|m| m.start < start);
+                    entities.insert(
+                        at,
+                        entities::Pronoun {
+                            text: referent.text,
+                            start,
+                            end,
+                        }
+                        .mention(who),
+                    );
+                }
+            }
+        }
+        if let Some((who, chance)) = best {
+            evidence.chances.insert(referent.at, chance);
+            if stated.is_none() {
+                evidence.mentions.push(CharacterMention {
+                    id: who.to_string(),
+                    kind: MentionKind::Pronoun,
+                    span: referent.at,
+                    confidence: None,
+                });
+            }
+        }
+    }
+    if let Some(trace) = &mut evidence.hypotheses {
+        trace.referents = referents
+            .into_iter()
+            .map(|referent| dialogue::resolver::WeighedReferent {
+                span: referent.at,
+                possible: referent
+                    .possible
+                    .into_iter()
+                    .map(|p| (p.who, p.described, p.last, p.evidence.to_vec(), p.chance))
+                    .collect(),
+            })
+            .collect();
+    }
+    Ok(())
+}
+
+/// Link “I” and “you” in speech to the line's speaker and listener, as surely as those are known.
+fn read_speech_pronouns(
+    text: &str,
+    document: &entities::coreference::Document<'_>,
+    mentions: &mut [Vec<entities::EntityCandidate>],
+    evidence: &mut DocumentEvidence,
+    pack: &LanguagePack,
+) {
+    for line in &evidence.dialogue.lines {
+        let speaker = line.speaker.as_deref().zip(line.confidence);
+        let you = line
+            .listener_confidence
+            .map(|chance| (chance * MEANS_LISTENER * 1_000.0).round() / 1_000.0);
+        let listener = line.listener.as_deref().zip(you);
+        for &[from, to] in &line.spoken_spans {
+            // “She says, I hate you” repeats what somebody else said.
+            let own = retelling(&text[from..to]).map_or(to, |at| from + at);
+            for word in text[from..own].split(|c: char| !c.is_alphabetic()) {
+                let found = if pack::lists(pack.first_person_pronouns, word)
+                    && !word.eq_ignore_ascii_case("our")
+                {
+                    speaker
+                } else if pack::lists(dialogue::resolver::SECOND_PERSON, word) {
+                    listener
+                } else {
+                    continue;
+                };
+                let start = word.as_ptr() as usize - text.as_ptr() as usize;
+                let at = [start, start + word.len()];
+                // Someone else's “I” stands in a quotation within the quotation.
+                let first = evidence.nested.partition_point(|span| span[1] <= at[0]);
+                let quoted = evidence.nested.get(first).filter(|span| span[0] <= at[0]);
+                if quoted.is_some_and(|inner| from < inner[0]) {
+                    continue;
+                }
+                let Some(i) = document
+                    .sentences
+                    .partition_point(|s| s.start <= at[0])
+                    .checked_sub(1)
+                else {
+                    continue;
+                };
+                let [start, end] = at.map(|offset| offset - document.sentences[i].start);
+                if end > document.sentences[i].text.len() {
+                    continue;
+                }
+                let entities = &mut mentions[i];
+                let place = entities.partition_point(|m| m.start < start);
+                if entities
+                    .get(place)
+                    .is_some_and(|m| m.pronoun && m.start == start && m.end == end)
+                {
+                    entities.remove(place);
+                }
+                let taken = place
+                    .checked_sub(1)
+                    .is_some_and(|before| entities[before].end > start)
+                    || entities.get(place).is_some_and(|m| m.start < end);
+                let Some((who, chance)) = found.filter(|&(_, c)| c >= WORTH_LINKING && !taken)
+                else {
+                    continue;
+                };
+                evidence.chances.insert(at, chance);
+                if chance >= WORTH_QUOTING {
+                    entities.insert(
+                        place,
+                        entities::EntityCandidate {
+                            text: word.to_string(),
+                            normalized: who.to_string(),
+                            start,
+                            end,
+                            pronoun: true,
+                            quoted: true,
+                            supplied: None,
+                        },
+                    );
+                } else {
+                    evidence.mentions.push(CharacterMention {
+                        id: who.to_string(),
+                        kind: MentionKind::Pronoun,
+                        span: at,
+                        confidence: None,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Where a speaker starts to repeat another's words without quotation marks, as in “and then she
+/// says, I hate you”.
+fn retelling(speech: &str) -> Option<usize> {
+    let words: Vec<_> = speech.split_whitespace().collect();
+    words.windows(3).find_map(|three| {
+        let [before, who, verb] = three else {
+            return None;
         };
-        let entities = &*supplied.complete(sentence, entities, pack);
+        let end = verb.as_ptr() as usize - speech.as_ptr() as usize + verb.len();
+        (["says,", "said,", "says:", "said:"].contains(verb)
+            && ["he", "she", "they"].contains(who)
+            && !["as", "what", "like"].contains(&before.to_lowercase().as_str()))
+        .then_some(end)
+    })
+}
+
+/// Everything the last pass over the sentences reads, settled before it starts.
+struct Reading<'a> {
+    document: &'a entities::coreference::Document<'a>,
+    mentions: &'a [Vec<entities::EntityCandidate>],
+    supplied: &'a context::Supplied<'a>,
+    recovered: &'a [[usize; 2]],
+    opts: &'a Options,
+    pack: &'a LanguagePack,
+    context: &'a Context,
+    /// Whether to collect more than relations.
+    documented: bool,
+    /// Whether every pronoun was weighed, and kept only where it is likely enough.
+    weighed: bool,
+    /// See [`relations::Scope::ordinary`].
+    ordinary: BTreeMap<String, bool>,
+}
+
+/// What a run of sentences yields.
+#[derive(Default)]
+struct Part {
+    found: Vec<Found>,
+    evidence: DocumentEvidence,
+    calendar: events::Calendar,
+}
+
+impl Reading<'_> {
+    fn part(&self, range: std::ops::Range<usize>) -> Result<Part> {
+        let mut part = Part::default();
+        let mut propositions = events::Reader::new(self.recovered);
+        // A connective can point back to the sentence before, so read that one again.
+        let mut reread = 0;
+        if let Some(before) = range.start.checked_sub(1).filter(|_| self.documented) {
+            let entities = self.entities(before);
+            self.propose(before, &entities, &mut propositions, &mut part.evidence);
+            reread = part.evidence.propositions.len();
+            part.evidence.proposition_links.clear();
+            propositions.begin_calendar();
+        }
+        for i in range {
+            self.context.proceed()?;
+            self.sentence(i, &mut propositions, &mut part);
+        }
+        part.evidence.propositions.drain(..reread);
+        part.calendar = propositions.into_calendar();
+        Ok(part)
+    }
+
+    fn entities(&self, i: usize) -> Cow<'_, [entities::EntityCandidate]> {
+        self.supplied
+            .complete(&self.document.sentences[i], &self.mentions[i], self.pack)
+    }
+
+    fn propose<'t>(
+        &'t self,
+        i: usize,
+        entities: &[entities::EntityCandidate],
+        propositions: &mut events::Reader<'t>,
+        evidence: &mut DocumentEvidence,
+    ) {
+        let sentence = &self.document.sentences[i];
         if sentence.paragraph_start {
             propositions.break_paragraph();
         }
+        propositions.extract(
+            sentence.text,
+            sentence.start,
+            entities,
+            &sentence.quotes,
+            &mut evidence.propositions,
+            &mut evidence.proposition_links,
+        );
+    }
+
+    fn sentence<'t>(&'t self, i: usize, propositions: &mut events::Reader<'t>, part: &mut Part) {
+        let (opts, pack, register) = (self.opts, self.pack, &self.document.register);
+        let sentence = &self.document.sentences[i];
         let scope = relations::Scope {
             register,
             quotes: &sentence.quotes,
+            weighed: self.weighed,
+            ordinary: &self.ordinary,
         };
-        if let Some(evidence) = evidence.as_deref_mut() {
-            propositions.extract(
-                sentence.text,
-                sentence.start,
-                entities,
-                &sentence.quotes,
-                &mut evidence.propositions,
-                &mut evidence.proposition_links,
-            );
+        let entities = &*self.entities(i);
+        let evidence = &mut part.evidence;
+        let clauses = evidence.propositions.len();
+        if self.documented {
+            self.propose(i, entities, propositions, evidence);
             let objects =
                 relations::objects::extract(sentence.text, sentence.start, entities, pack, &scope);
             evidence.locks.extend(objects.locks);
@@ -755,36 +1253,34 @@ fn collect_document(
             ));
         }
         if entities.is_empty() {
-            continue;
+            return;
         }
 
-        if let Some(evidence) = evidence.as_deref_mut() {
-            evidence
-                .mentions
-                .extend(
-                    entities
-                        .iter()
-                        .chain(sentence.descriptions())
-                        .filter_map(|mention| {
-                            let kind =
-                                entities::kinds::classify(sentence.text, mention, register, pack);
-                            if !matches!(
-                                kind,
-                                entities::kinds::Kind::Person | entities::kinds::Kind::Unknown
-                            ) {
-                                return None;
-                            }
-                            let kind = mention_kind(sentence, mention);
-                            Some(CharacterMention {
-                                id: mention.normalized.clone(),
-                                kind,
-                                span: [
-                                    sentence.start + mention.start,
-                                    sentence.start + mention.end,
-                                ],
-                            })
-                        }),
-                );
+        if self.documented {
+            evidence.mentions.extend(
+                entities
+                    .iter()
+                    .chain(sentence.descriptions())
+                    // “Our father” is the narrator's father, but “our” is not the narrator.
+                    .filter(|mention| !(mention.pronoun && pack::is_shared_pronoun(&mention.text)))
+                    .filter_map(|mention| {
+                        let kind =
+                            entities::kinds::classify(sentence.text, mention, register, pack);
+                        if !matches!(
+                            kind,
+                            entities::kinds::Kind::Person | entities::kinds::Kind::Unknown
+                        ) {
+                            return None;
+                        }
+                        let kind = mention_kind(sentence, mention);
+                        Some(CharacterMention {
+                            id: mention.normalized.clone(),
+                            kind,
+                            span: [sentence.start + mention.start, sentence.start + mention.end],
+                            confidence: None,
+                        })
+                    }),
+            );
             evidence.events.extend(events::legacy::extract(
                 sentence.text,
                 sentence.start,
@@ -802,10 +1298,20 @@ fn collect_document(
             pack,
             &scope,
             &opts.ontology,
-            evidence.as_deref_mut().map(|e| &mut e.knowledge),
+            self.documented.then_some(&mut evidence.knowledge),
         ));
+        relations::clauses::extract(
+            sentence.text,
+            sentence.start,
+            entities,
+            &evidence.propositions[clauses..],
+            pack,
+            &scope,
+            &opts.ontology,
+            &mut stated,
+        );
         claims::read(sentence, entities, &mut stated);
-        found.extend(stated.into_iter().map(|relation| {
+        part.found.extend(stated.into_iter().map(|relation| {
             Found {
                 offset: sentence.start,
                 evidence: relation
@@ -815,31 +1321,6 @@ fn collect_document(
             }
         }));
     }
-    if !revised {
-        let baseline = close_dialogue(words, opts, pack, register, turn, &mut spoken);
-        if let Some(evidence) = evidence.as_deref_mut() {
-            evidence.characters = document.characters();
-            evidence.dialogue = Dialogue::from_lines(dialogue::merge_interrupted(
-                text,
-                baseline.lines,
-                pack,
-                QuoteMerging::Frozen,
-            ));
-        }
-    }
-    if let Some(evidence) = evidence {
-        supplied.attribute(&mut evidence.dialogue.lines);
-    }
-    found.extend(spoken.into_iter().map(Found::from));
-    found.sort_by_key(|f| {
-        [
-            f.offset + f.relation.span[0],
-            f.offset + f.relation.span[1],
-            usize::from(dialogue::is_rule(&f.relation.rule)),
-        ]
-    });
-
-    Ok(found)
 }
 
 fn close_dialogue(

@@ -261,7 +261,6 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
         "Marco took the lamp from the table and handed it to Nora. ",
         "Dev drew two keys from his pocket, and quickly passed them to Elena. ",
         "Elena knew she was hungry, so Nora handed her a plate of sandwiches. ",
-        "Dev knew he was late, and Elena gave him a torch. ",
         "Elena was given the brass key by Marco. ",
         "Nora brought Dev the letter. Dev got a parcel from Marco. ",
         "Elena closed the drawer and carefully locked it. ",
@@ -292,7 +291,6 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
                 "plate of sandwiches",
                 "a plate of sandwiches"
             ),
-            ("elena", "dev", "torch", "a torch"),
             ("marco", "elena", "brass key", "the brass key"),
             ("nora", "dev", "letter", "the letter"),
             ("marco", "dev", "parcel", "a parcel"),
@@ -311,6 +309,17 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
             (LockState::Locked, None, "study door"),
             (LockState::Locked, None, "cellar"),
         ]
+    );
+    // Dev is the only man here, so “him” is sure enough to rest a fact on.
+    let alone = "Dev knew he was late, and Elena gave him a torch.";
+    let doc = analyze_document(alone, &Options::default()).unwrap();
+    assert_eq!(doc.transfers.len(), 1);
+    assert_eq!(
+        [
+            doc.transfers[0].giver.as_str(),
+            doc.transfers[0].receiver.as_str()
+        ],
+        ["elena", "dev"]
     );
 }
 

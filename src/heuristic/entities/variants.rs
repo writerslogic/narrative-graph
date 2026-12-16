@@ -122,6 +122,8 @@ impl Form {
 struct Person<'a> {
     id: &'a str,
     uses: usize,
+    /// Uses that spell out more than one word of the name, as “Adela Orrin” does.
+    spelled: usize,
     gender: Option<Gender>,
     /// Whether the profile has titles of both genders, as “Mr. and Mrs. John Corwin” leaves it.
     mixed: bool,
@@ -144,9 +146,16 @@ impl Person<'_> {
 
 /// Pairs `[less used, more used]` of character IDs that name one person.
 pub(crate) fn of_one_person(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
-    let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut uses: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for mention in &document.mentions {
-        *uses.entry(&mention.id).or_default() += 1;
+        let (all, spelled) = uses.entry(&mention.id).or_default();
+        *all += 1;
+        let name = &text[mention.span[0]..mention.span[1]];
+        *spelled += usize::from(
+            mention.kind == MentionKind::Name
+                && name.contains(char::is_whitespace)
+                && Form::read(name).words.len() > 1,
+        );
     }
     let people: Vec<Person<'_>> = document
         .characters
@@ -155,9 +164,11 @@ pub(crate) fn of_one_person(text: &str, document: &DocumentAnalysis) -> Vec<[Str
             let forms: Vec<Form> = profile.aliases.iter().map(|a| Form::read(a)).collect();
             let has = |title| forms.iter().any(|form| form.title == title);
             let lady = forms.iter().any(|form| is_lady(&form.words));
+            let (uses, spelled) = uses.get(profile.id.as_str()).copied().unwrap_or_default();
             Person {
                 id: &profile.id,
-                uses: uses.get(profile.id.as_str()).copied().unwrap_or(0),
+                uses,
+                spelled,
                 gender: profile.gender.filter(|_| !lady).or_else(|| {
                     if lady {
                         return Some(Gender::Feminine);
@@ -374,7 +385,7 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
             // Adela Orrin is spelled out once, but “Adela” is everywhere. A “Miss Clara” is a
             // younger sister, so Miss Varley is not the Clara Varley named a few times.
             let claim = if younger.contains(given(full)) {
-                people[full].uses
+                people[full].spelled
             } else {
                 known(&(full, given(full)))
             };

@@ -1,44 +1,61 @@
 use super::speech::{Candidate, Turn};
 use super::{Identity, QuoteMerging, Resolution};
+use crate::Result;
 
 pub(super) fn speakers(
     turns: &[Turn],
     mode: Resolution,
     merging: QuoteMerging,
     earlier: bool,
-) -> Vec<Option<Identity>> {
-    let mut chosen = Vec::with_capacity(turns.len());
+    threads: usize,
+) -> Result<Vec<Option<Identity>>> {
+    let mut exchanges = Vec::new();
     let mut left = 0;
     for right in (1..turns.len())
         .filter(|&i| turns[i].starts_exchange)
         .chain(std::iter::once(turns.len()))
     {
-        let span = &turns[left..right];
-        if span.iter().all(|turn| turn.choices.len() == 1) {
-            chosen.extend(span.iter().map(|turn| turn.choices[0].id));
-            left = right;
-            continue;
-        }
-        match mode {
-            Resolution::Contextual => decode(span, &mut chosen, earlier),
-            Resolution::Tracker => track(
-                span,
-                &mut chosen,
-                earlier,
-                merging == QuoteMerging::Reconstructed,
-            ),
-            Resolution::Local | Resolution::Legacy => {
-                chosen.extend(span.iter().map(|turn| {
-                    turn.choices
-                        .iter()
-                        .max_by(|a, b| a.score.total_cmp(&b.score))
-                        .and_then(|choice| choice.id)
-                }));
-            }
-        }
+        exchanges.push(&turns[left..right]);
         left = right;
     }
-    chosen
+    let chosen = crate::parallel::ranges(exchanges.len(), threads, |range| {
+        let mut chosen = Vec::new();
+        for span in &exchanges[range] {
+            exchange(span, mode, merging, earlier, &mut chosen);
+        }
+        Ok(chosen)
+    })?;
+    Ok(chosen.concat())
+}
+
+fn exchange(
+    span: &[Turn],
+    mode: Resolution,
+    merging: QuoteMerging,
+    earlier: bool,
+    chosen: &mut Vec<Option<Identity>>,
+) {
+    if span.iter().all(|turn| turn.choices.len() == 1) {
+        chosen.extend(span.iter().map(|turn| turn.choices[0].id));
+        return;
+    }
+    match mode {
+        Resolution::Contextual => decode(span, chosen, earlier),
+        Resolution::Tracker => track(
+            span,
+            chosen,
+            earlier,
+            merging == QuoteMerging::Reconstructed,
+        ),
+        Resolution::Local | Resolution::Legacy => {
+            chosen.extend(span.iter().map(|turn| {
+                turn.choices
+                    .iter()
+                    .max_by(|a, b| a.score.total_cmp(&b.score))
+                    .and_then(|choice| choice.id)
+            }));
+        }
+    }
 }
 
 fn transition(
@@ -275,8 +292,17 @@ fn track(turns: &[Turn], chosen: &mut Vec<Option<Identity>>, earlier: bool, reco
 
 #[cfg(test)]
 mod tests {
-    use super::{speakers, Candidate, QuoteMerging, Resolution, Turn};
+    use super::{Candidate, Identity, QuoteMerging, Resolution, Turn};
     use crate::heuristic::dialogue::resolver::speech::FEATURE_COUNT;
+
+    fn speakers(
+        turns: &[Turn],
+        mode: Resolution,
+        merging: QuoteMerging,
+        earlier: bool,
+    ) -> Vec<Option<Identity>> {
+        super::speakers(turns, mode, merging, earlier, 1).unwrap()
+    }
 
     fn turn(choices: &[(usize, f32)]) -> Turn {
         Turn {

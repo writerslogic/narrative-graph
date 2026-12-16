@@ -191,6 +191,7 @@ mod tests {
                 id: id.into(),
                 kind: MentionKind::Name,
                 span: [start, start + name.len()],
+                confidence: None,
             };
             let id = if name.starts_with("May") {
                 "may_dunmore"

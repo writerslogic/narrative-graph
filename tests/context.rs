@@ -1,6 +1,7 @@
 use narrative_graph::{
     analyze_document_in, extract_aggregates_in, ChapterInput, ChapterPosition, Context,
-    DocumentAnalysis, NarrativeGraphError, Options, ResolvedMention, ResolvedSpeaker, Series,
+    DialogueLine, DocumentAnalysis, NarrativeGraphError, Options, ResolvedMention, ResolvedSpeaker,
+    Series,
 };
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -119,7 +120,9 @@ fn a_supplied_speaker_fills_only_an_unattributed_line() {
     // The text never says who speaks first, so the caller's answer stands before any turn-order guess.
     assert!(!plain.dialogue.lines[0].supplied);
     assert_eq!(lines[0].speaker.as_deref(), Some("victor"));
-    assert!(lines[0].supplied);
+    let chance = |line: &DialogueLine| line.confidence.unwrap();
+    assert!(chance(&lines[0]) > chance(&plain.dialogue.lines[0]));
+    assert!(chance(&lines[0]) >= 0.85);
 }
 
 #[test]

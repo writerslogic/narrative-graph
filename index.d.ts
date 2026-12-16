@@ -17,6 +17,8 @@ export {
   extractAggregatesNapi,
   extractCandidateTriplesNapi,
   findConflictsNapi,
+  speakerAnswers,
+  speakerQuestions,
 } from './native.js'
 
 export type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
@@ -26,6 +28,8 @@ export type { SpeakerQuote } from './bindings/SpeakerQuote'
 export type {
   NapiAggregateTriple,
   NapiAnalysis,
+  NapiAskedLine,
+  NapiAskedPerson,
   NapiAttributeEvidence,
   NapiCastMember,
   NapiChapterFactOccurrence,
@@ -57,6 +61,7 @@ export type {
   NapiResolvedSpeaker,
   NapiSeriesAggregate,
   NapiSeriesDelta,
+  NapiSpeakerQuestion,
   NapiSyntaxToken,
   NapiTransferEvidence,
   NapiTripleCandidate,

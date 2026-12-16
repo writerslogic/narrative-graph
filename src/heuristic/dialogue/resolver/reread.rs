@@ -1,0 +1,844 @@
+//! A second reading of untagged speech, with the whole exchange in view.
+//!
+//! Every possible speaker of a line is scored twice: first from the evidence around the line, then
+//! again beside the first scores of the lines before and after it.
+
+use super::speech::{Turn, FEATURE_COUNT};
+use super::{Identity, Occurrence, People};
+use crate::heuristic::entities::{coreference::role_gender, given};
+use crate::heuristic::forest;
+use crate::heuristic::pack::{among, lists};
+use crate::text::{ceil_char_boundary, paragraph_break};
+use crate::{DialogueLine, Gender, Result};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Evidence for one possible speaker before the neighbouring lines are scored.
+pub(in crate::heuristic) const LOCAL: usize = 2 * FEATURE_COUNT + 38;
+/// Evidence the neighbouring scores add.
+pub(in crate::heuristic) const NEARBY: usize = 33;
+
+/// How often a speech tag's speaker is right on public fiction.
+pub(super) const TAGGED: f32 = 0.97;
+/// A speaker less likely than this is not named at all.
+pub(super) const WORTH_NAMING: f32 = 0.35;
+
+/// Narration longer than this many bytes ends an exchange.
+const EXCHANGE_GAP: usize = 700;
+/// Lines read on each side.
+const REACH: usize = 6;
+const LONGEST_GAP: usize = 4_000;
+
+#[derive(Clone)]
+pub(super) struct Possible {
+    pub id: Identity,
+    pub local: [f32; LOCAL],
+}
+
+/// The people of the text, with every name of one person under one identity.
+pub(super) struct Cast<'a> {
+    people: &'a People<'a>,
+    /// The identity that stands for each identity.
+    stands: Vec<Identity>,
+    names: Vec<Occurrence>,
+}
+
+impl<'a> Cast<'a> {
+    pub(super) fn new(people: &'a People<'a>, joins: &BTreeMap<String, String>) -> Self {
+        let stands: Vec<Identity> = (0..people.profiles.len())
+            .map(|id| {
+                joins
+                    .get(people.id(id))
+                    .and_then(|kept| people.ids.get(kept.as_str()).copied())
+                    .unwrap_or(id)
+            })
+            .collect();
+        let names = people
+            .names
+            .iter()
+            .map(|&m| Occurrence {
+                id: stands[m.id],
+                ..m
+            })
+            .collect();
+        Self {
+            people,
+            stands,
+            names,
+        }
+    }
+
+    fn identity(&self, id: Option<&str>) -> Option<Identity> {
+        self.people.ids.get(id?).map(|&id| self.stands[id])
+    }
+
+    fn gender(&self, id: Identity) -> Option<Gender> {
+        self.people
+            .gender(id)
+            .or_else(|| {
+                let joined = self.stands.iter().enumerate();
+                joined
+                    .filter(|&(_, &stands)| stands == id)
+                    .find_map(|(other, _)| self.people.gender(other))
+            })
+            .or_else(|| given::gender(self.people.id(id)))
+    }
+}
+
+/// What a line shows whoever says it.
+struct Scene {
+    speaker: Option<Identity>,
+    listener: Option<Identity>,
+    tagged: bool,
+    before: [usize; 2],
+    paragraph: [usize; 2],
+    narration: usize,
+    new_paragraph: bool,
+    addressed: Vec<Identity>,
+    address: f32,
+    question: bool,
+    exchange: usize,
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
+        .filter(|w| !w.is_empty())
+}
+
+/// One when only `male` words occur, minus one when only `female` words do.
+fn leaning<const M: usize, const F: usize>(
+    text: &str,
+    male: &[&str; M],
+    female: &[&str; F],
+) -> f32 {
+    let (mut he, mut she) = (false, false);
+    for word in words(text) {
+        he |= among(male, word);
+        she |= among(female, word);
+    }
+    flag(he) - flag(she)
+}
+
+/// The sex of an unnamed speaker, as in “said the little old lady” and “her father replied”.
+fn tag_gender<'a>(
+    text: &'a str,
+    spoken_spans: &[[usize; 2]],
+    speech_verbs: &[&str],
+) -> Option<Gender> {
+    const LONGEST_TAG: usize = 80;
+    let from = spoken_spans.first()?[1];
+    let to = match spoken_spans.get(1) {
+        Some(resumed) => resumed[0],
+        None => ceil_char_boundary(text, (from + LONGEST_TAG).min(text.len())),
+    };
+    let tag = text.get(from..to)?;
+    let tag = tag.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '"' | '”' | '’' | '\'' | ',' | '—' | '-')
+    });
+    let bare = |word: &'a str| word.trim_end_matches(|c: char| !c.is_alphabetic());
+    let mut words = tag.split_whitespace().take(7);
+    let mut word = words.next()?;
+    let spoken = lists(speech_verbs, word);
+    if spoken {
+        word = words.next()?;
+    }
+    if !among(
+        &["the", "a", "an", "his", "her", "my", "their", "our"],
+        word,
+    ) {
+        return None;
+    }
+    for word in words.by_ref() {
+        let noun = bare(word);
+        if let Some(gender) = role_gender(noun) {
+            return (spoken
+                || noun == word && words.next().is_some_and(|w| lists(speech_verbs, bare(w))))
+            .then_some(gender);
+        }
+        if noun != word && !word.ends_with(',')
+            || among(
+                &["of", "to", "in", "and", "with", "from", "the", "at", "by"],
+                word,
+            )
+        {
+            return None;
+        }
+    }
+    None
+}
+
+fn pronouns(text: &str) -> f32 {
+    leaning(
+        text,
+        &["he", "his", "him", "himself"],
+        &["she", "her", "hers", "herself"],
+    )
+}
+
+fn forms_of_address(text: &str) -> f32 {
+    leaning(
+        text,
+        &[
+            "sir", "mister", "lord", "fellow", "chap", "father", "papa", "brother", "uncle", "son",
+            "boy", "lad",
+        ],
+        &[
+            "madam", "ma'am", "ma’am", "miss", "lady", "mother", "mamma", "mama", "sister", "aunt",
+            "daughter", "girl",
+        ],
+    )
+}
+
+fn flag(value: bool) -> f32 {
+    f32::from(u8::from(value))
+}
+
+fn count(value: usize) -> f32 {
+    value as f32
+}
+
+fn within(names: &[Occurrence], [start, end]: [usize; 2]) -> &[Occurrence] {
+    let from = names.partition_point(|m| m.span[0] < start);
+    let to = names.partition_point(|m| m.span[0] < end);
+    &names[from..to.max(from)]
+}
+
+/// Whether the quoted name `m` is called out to rather than talked about.
+fn called_out(text: &str, [start, end]: [usize; 2], m: &Occurrence) -> bool {
+    let ahead = text[start..m.span[0]].trim_end();
+    let follows = text[m.span[1]..end].chars().next();
+    let closes = follows.map_or(true, |c| ",.!?;\"'”’—".contains(c));
+    let opens = m.span[0] - start < 4
+        || words(&ahead[ceil_char_boundary(ahead, ahead.len().saturating_sub(12))..])
+            .last()
+            .is_some_and(|w| ahead.ends_with(w) && among(&["dear", "oh", "ah", "my"], w));
+    closes && (ahead.ends_with(',') || opens)
+}
+
+fn scenes(
+    text: &str,
+    lines: &[DialogueLine],
+    cast: &Cast<'_>,
+    threads: usize,
+) -> Result<Vec<Scene>> {
+    let identity = |id: &Option<String>| cast.identity(id.as_deref());
+    let read = |i: usize| {
+        let line = &lines[i];
+        let [start, end] = line.span;
+        let before = i.checked_sub(1).map_or(0, |j| lines[j].span[1]).min(start);
+        let after = lines.get(i + 1).map_or(text.len(), |l| l.span[0]).max(end);
+        let gap = &text[before..start];
+        let opening = last_break(gap).map_or(before, |at| before + at);
+        let closing = first_break(&text[end..after]).map_or(after, |at| end + at);
+        let mut addressed = Vec::new();
+        let mut spoken = String::new();
+        for &span in &line.spoken_spans {
+            spoken.push_str(&text[span[0]..span[1]]);
+            spoken.push(' ');
+            for m in within(&cast.names, span) {
+                if m.direct
+                    && m.span[1] <= span[1]
+                    && !addressed.contains(&m.id)
+                    && called_out(text, span, m)
+                {
+                    addressed.push(m.id);
+                }
+            }
+        }
+        Scene {
+            speaker: identity(&line.speaker),
+            listener: identity(&line.listener),
+            tagged: line.tag_span.is_some() && line.speaker.is_some(),
+            before: [before, start],
+            paragraph: [opening, closing],
+            narration: gap.trim().len(),
+            new_paragraph: paragraph_break(gap),
+            addressed,
+            address: forms_of_address(&spoken),
+            question: spoken
+                .trim_end_matches(|c: char| c.is_whitespace() || "\"'”’".contains(c))
+                .ends_with('?'),
+            exchange: 0,
+        }
+    };
+    let parts = crate::parallel::ranges(lines.len(), threads, |range| {
+        Ok(range.map(read).collect::<Vec<_>>())
+    })?;
+    let mut scenes: Vec<_> = parts.into_iter().flatten().collect();
+    let mut exchange = 0;
+    for scene in &mut scenes {
+        exchange += usize::from(scene.narration > EXCHANGE_GAP);
+        scene.exchange = exchange;
+    }
+    Ok(scenes)
+}
+
+/// Where the text after the last blank line of `gap` begins.
+fn last_break(gap: &str) -> Option<usize> {
+    let mut at = None;
+    let (mut start, mut blank) = (0, false);
+    for (n, line) in gap.split_inclusive('\n').enumerate() {
+        if n > 0 && line.trim().is_empty() && line.ends_with('\n') {
+            blank = true;
+        } else if blank {
+            at = Some(start);
+            blank = false;
+        }
+        start += line.len();
+    }
+    if blank {
+        Some(gap.len())
+    } else {
+        at
+    }
+}
+
+/// Where the first blank line of `gap` begins.
+fn first_break(gap: &str) -> Option<usize> {
+    let mut start = 0;
+    for (n, line) in gap.split_inclusive('\n').enumerate() {
+        if n > 0 && line.trim().is_empty() && line.ends_with('\n') {
+            return Some(start);
+        }
+        start += line.len();
+    }
+    None
+}
+
+/// The evidence for each possible speaker of each line.
+pub(super) fn evidence(
+    text: &str,
+    lines: &[DialogueLine],
+    turns: &[Turn],
+    cast: &Cast<'_>,
+    threads: usize,
+) -> Result<(Vec<Vec<Possible>>, Vec<Standing>)> {
+    let scenes = scenes(text, lines, cast, threads)?;
+    let mut tags = vec![0usize; cast.stands.len()];
+    for scene in scenes.iter().filter(|s| s.tagged) {
+        if let Some(id) = scene.speaker {
+            tags[id] += 1;
+        }
+    }
+    let all_tags = tags.iter().sum::<usize>().max(1);
+    let possible = crate::parallel::ranges(lines.len(), threads, |range| {
+        Ok(range
+            .map(|i| line_evidence(text, lines, turns, cast, &scenes, i, &tags, all_tags))
+            .collect::<Vec<_>>())
+    })?
+    .into_iter()
+    .flatten()
+    .collect();
+    let standing = scenes
+        .iter()
+        .map(|s| Standing {
+            speaker: s.speaker,
+            tagged: s.tagged,
+            exchange: s.exchange,
+            break_before: match s.narration {
+                0..=2 => 0,
+                3..=59 => 1,
+                60..=249 => 2,
+                250..=EXCHANGE_GAP => 3,
+                _ => 4,
+            } + if s.new_paragraph { 5 } else { 0 },
+        })
+        .collect();
+    Ok((possible, standing))
+}
+
+/// What the second scoring needs to know about a line.
+pub(super) struct Standing {
+    pub speaker: Option<Identity>,
+    pub tagged: bool,
+    pub exchange: usize,
+    /// How the line is set off from the one before, as an index into [`TURNS`].
+    break_before: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn line_evidence(
+    text: &str,
+    lines: &[DialogueLine],
+    turns: &[Turn],
+    cast: &Cast<'_>,
+    scenes: &[Scene],
+    i: usize,
+    tags: &[usize],
+    all_tags: usize,
+) -> Vec<Possible> {
+    let scene = &scenes[i];
+    let previous = i.checked_sub(1).map(|j| &scenes[j]);
+    let next = scenes.get(i + 1);
+    let [start, end] = lines[i].span;
+    let mut found: Vec<(Identity, Option<[f32; FEATURE_COUNT]>)> = Vec::new();
+    for choice in &turns[i].choices {
+        let Some(id) = choice.id.map(|id| cast.stands[id]) else {
+            continue;
+        };
+        if let Some((_, Some(known))) = found.iter_mut().find(|(other, _)| *other == id) {
+            for (known, &value) in known.iter_mut().zip(&choice.features) {
+                *known = known.max(value);
+            }
+        } else {
+            found.push((id, Some(choice.features)));
+        }
+    }
+    let nearby = [i.checked_sub(1), i.checked_sub(2), Some(i + 1), Some(i + 2)];
+    for id in std::iter::once(scene.speaker).chain(
+        nearby
+            .into_iter()
+            .flatten()
+            .map(|j| scenes.get(j).and_then(|s| s.speaker)),
+    ) {
+        if let Some(id) = id.filter(|id| found.iter().all(|(other, _)| other != id)) {
+            found.push((id, None));
+        }
+    }
+    if let Some(gender) = tag_gender(text, &lines[i].spoken_spans, cast.people.speech_verbs) {
+        found.retain(|&(id, _)| cast.gender(id).map_or(true, |own| own == gender));
+    }
+    let mut best = [0.0f32; FEATURE_COUNT];
+    for features in found.iter().filter_map(|(_, f)| f.as_ref()) {
+        for (top, &value) in best.iter_mut().zip(features) {
+            *top = top.max(value);
+        }
+    }
+
+    let names = &cast.names;
+    let lead = within(names, [scene.paragraph[0], start]);
+    let tail = within(names, [end, scene.paragraph[1]]);
+    let gap = within(
+        names,
+        [
+            scene.before[0].max(start.saturating_sub(LONGEST_GAP)),
+            start,
+        ],
+    );
+    let mut beat = String::new();
+    beat.push_str(&text[scene.paragraph[0]..start]);
+    let mut middle: Vec<&Occurrence> = Vec::new();
+    for pair in lines[i].spoken_spans.windows(2) {
+        let between = [pair[0][1], pair[1][0].max(pair[0][1])];
+        beat.push(' ');
+        beat.push_str(&text[between[0]..between[1]]);
+        middle.extend(within(names, between));
+    }
+    beat.push(' ');
+    beat.push_str(&text[end..scene.paragraph[1]]);
+    let beat = pronouns(&beat);
+    let gap_start =
+        ceil_char_boundary(text, scene.before[0].max(start.saturating_sub(LONGEST_GAP)));
+    let before = pronouns(&text[gap_start..start]);
+    let own: Vec<&Occurrence> = lead
+        .iter()
+        .chain(middle.iter().copied())
+        .chain(tail)
+        .collect();
+    let others = |all: &mut dyn Iterator<Item = Identity>, id: Identity| {
+        count(
+            all.filter(|&other| other != id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+        )
+    };
+    let mut close = BTreeMap::<Identity, usize>::new();
+    for m in within(names, [start.saturating_sub(3_000), end + 1_500]) {
+        *close.entry(m.id).or_default() += 1;
+    }
+    let all_close = close.values().sum::<usize>().max(1);
+
+    found
+        .iter()
+        .map(|&(id, ref features)| {
+            let sex = match cast.gender(id) {
+                Some(Gender::Masculine) => 1.0,
+                Some(Gender::Feminine) => -1.0,
+                None => 0.0,
+            };
+            let is = |other: Option<Identity>| flag(other == Some(id));
+            let calls =
+                |scene: Option<&Scene>| flag(scene.is_some_and(|s| s.addressed.contains(&id)));
+            let here = close.get(&id).copied().unwrap_or(0);
+            let mut local = [0.0f32; LOCAL];
+            if let Some(features) = features {
+                local[..FEATURE_COUNT].copy_from_slice(features);
+            }
+            for at in 0..FEATURE_COUNT {
+                local[FEATURE_COUNT + at] = local[at] - best[at];
+            }
+            local[2 * FEATURE_COUNT..].copy_from_slice(&[
+                flag(features.is_some()),
+                count(found.len()),
+                is(scene.speaker),
+                flag(scene.speaker.is_none()),
+                sex,
+                is(lead.first().map(|m| m.id)),
+                is(tail.first().map(|m| m.id)),
+                is(middle.first().map(|m| m.id)),
+                flag(own.iter().any(|m| m.id == id)),
+                flag(own.iter().any(|m| m.id == id && m.direct)),
+                others(&mut own.iter().map(|m| m.id), id),
+                is(gap.last().map(|m| m.id)),
+                is(gap.first().map(|m| m.id)),
+                flag(gap.iter().any(|m| m.id == id && m.direct)),
+                others(&mut gap.iter().map(|m| m.id), id),
+                beat * sex,
+                before * sex,
+                beat,
+                calls(Some(scene)),
+                flag(scene.addressed.iter().any(|&other| other != id)),
+                scene.address * sex,
+                calls(previous),
+                calls(next),
+                previous.map_or(0.0, |s| s.address * sex),
+                next.map_or(0.0, |s| s.address * sex),
+                flag(previous.is_some_and(|s| s.question)),
+                flag(scene.question),
+                count(here),
+                count(here) / count(all_close),
+                count(tags[id]) / count(all_tags),
+                flag(scene.new_paragraph),
+                count(scene.narration.min(1_500)),
+                next.map_or(1.0, |s| flag(s.new_paragraph)),
+                next.map_or(1_500.0, |s| count(s.narration.min(1_500))),
+                count((end - start).min(1_500)),
+                is(previous.and_then(|s| s.listener)),
+                is(next.and_then(|s| s.listener)),
+                is(scene.listener),
+            ]);
+            Possible { id, local }
+        })
+        .collect()
+}
+
+/// A tagged line is certain.
+fn settle(possible: &[Vec<Possible>], standing: &[Standing], scores: &mut [Vec<f32>]) {
+    for ((row, line), scores) in possible.iter().zip(standing).zip(scores) {
+        if line.tagged {
+            for (score, p) in scores.iter_mut().zip(row) {
+                *score = flag(Some(p.id) == line.speaker);
+            }
+        }
+    }
+}
+
+/// How often a line keeps the last speaker, returns to the speaker before that, or brings in anyone
+/// else. The first five rows continue a paragraph and the rest open one, each by how much narration
+/// stands before the line.
+const TURNS: [[f32; 3]; 10] = [
+    [0.211, 0.526, 0.263],
+    [0.861, 0.056, 0.083],
+    [0.786, 0.085, 0.128],
+    [0.703, 0.135, 0.162],
+    [0.385, 0.231, 0.385],
+    [0.004, 0.787, 0.209],
+    [0.111, 0.603, 0.286],
+    [0.286, 0.420, 0.294],
+    [0.373, 0.283, 0.344],
+    [0.286, 0.192, 0.522],
+];
+/// Speakers followed at each line.
+const FOLLOWED: usize = 7;
+/// How far the first scores are trusted against the habits of turn-taking.
+const TRUST: f32 = 0.8;
+
+/// The chance of each possible speaker when whole conversations are followed turn by turn: every
+/// sequence of speakers is weighed at once, so a tagged line settles turns far before and after it.
+fn follow(possible: &[Vec<Possible>], standing: &[Standing], scores: &[Vec<f32>]) -> Vec<Vec<f32>> {
+    struct Line {
+        /// Positions in the line's own list, and one more place for anyone not on it.
+        at: Vec<usize>,
+        who: Vec<Option<Identity>>,
+        weight: Vec<f32>,
+        habits: [f32; 3],
+    }
+    let lines: Vec<Line> = possible
+        .iter()
+        .zip(scores)
+        .zip(standing)
+        .map(|((row, scores), standing)| {
+            let mut at: Vec<usize> = (0..row.len()).collect();
+            at.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
+            at.truncate(FOLLOWED);
+            let unlisted = if standing.tagged {
+                0.001
+            } else {
+                (1.0 - scores.iter().sum::<f32>()).max(0.02)
+            };
+            let [same, back, other] = TURNS[standing.break_before];
+            Line {
+                who: at.iter().map(|&k| Some(row[k].id)).chain([None]).collect(),
+                weight: at
+                    .iter()
+                    .map(|&k| scores[k])
+                    .chain([unlisted])
+                    .map(|p| p.max(0.0001).powf(TRUST))
+                    .collect(),
+                habits: [same, back, other / at.len().saturating_sub(1).max(1) as f32],
+                at,
+            }
+        })
+        .collect();
+    let same = |a: Option<Identity>, b: Option<Identity>| a.is_some() && a == b;
+    let nobody = [None];
+    let before = |i: usize| i.checked_sub(2).map_or(&nobody[..], |j| &lines[j].who[..]);
+    let habit = |i: usize, older: Option<Identity>, last: Option<Identity>, next: usize| {
+        let who = lines[i].who[next];
+        lines[i].habits[if same(last, who) {
+            0
+        } else if same(older, who) {
+            1
+        } else {
+            2
+        }]
+    };
+    let rescale = |values: &mut [f32]| {
+        let sum = values.iter().sum::<f32>();
+        if sum > 0.0 {
+            values.iter_mut().for_each(|v| *v /= sum);
+        }
+    };
+    // Each table holds a chance for every pair of last and present speaker, row by row.
+    let mut ahead: Vec<Vec<f32>> = Vec::with_capacity(lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        let mut table = if i == 0 {
+            line.weight.clone()
+        } else {
+            let last = &lines[i - 1].who;
+            let older = before(i);
+            let mut table = Vec::with_capacity(last.len() * line.who.len());
+            for (l, &spoke) in last.iter().enumerate() {
+                for (t, weight) in line.weight.iter().enumerate() {
+                    let reached: f32 = older
+                        .iter()
+                        .enumerate()
+                        .map(|(h, &older)| {
+                            ahead[i - 1][h * last.len() + l] * habit(i, older, spoke, t)
+                        })
+                        .sum();
+                    table.push(reached * weight);
+                }
+            }
+            table
+        };
+        rescale(&mut table);
+        ahead.push(table);
+    }
+    let mut chances: Vec<Vec<f32>> = scores.iter().map(|s| vec![0.0; s.len()]).collect();
+    let mut behind = ahead.last().map_or_else(Vec::new, |t| vec![1.0; t.len()]);
+    for (i, line) in lines.iter().enumerate().rev() {
+        let width = line.who.len();
+        let mut sums = vec![0.0f32; width];
+        for (at, (a, b)) in ahead[i].iter().zip(&behind).enumerate() {
+            sums[at % width] += a * b;
+        }
+        rescale(&mut sums);
+        for (&at, &chance) in line.at.iter().zip(&sums) {
+            chances[i][at] = chance;
+        }
+        if i == 0 {
+            break;
+        }
+        let last = &lines[i - 1].who;
+        let mut table = Vec::with_capacity(before(i).len() * last.len());
+        for &older in before(i) {
+            for (l, &spoke) in last.iter().enumerate() {
+                table.push(
+                    (0..width)
+                        .map(|t| habit(i, older, spoke, t) * behind[l * width + t] * line.weight[t])
+                        .sum(),
+                );
+            }
+        }
+        rescale(&mut table);
+        behind = table;
+    }
+    chances
+}
+
+/// What the scores of the neighbouring lines say about each possible speaker of line `i`.
+fn nearby(
+    possible: &[Vec<Possible>],
+    standing: &[Standing],
+    scores: &[Vec<f32>],
+    followed: &[f32],
+    i: usize,
+) -> Vec<[f32; NEARBY]> {
+    const SPAN: usize = 2 * REACH;
+    let distance = |slot: usize| {
+        if slot < REACH {
+            REACH - slot
+        } else {
+            slot + 1 - REACH
+        }
+    };
+    let lines: [Option<usize>; SPAN] = std::array::from_fn(|slot| {
+        let at = if slot < REACH {
+            i.checked_sub(distance(slot))
+        } else {
+            Some(i + distance(slot))
+        };
+        at.filter(|&j| j < possible.len())
+    });
+    let mut followed_order = followed.to_vec();
+    followed_order.sort_unstable_by(|a, b| b.total_cmp(a));
+    let leader = followed_order.first().copied().unwrap_or(0.0);
+    let runner = followed_order.get(1).copied().unwrap_or(0.0);
+    let top: [f32; SPAN] =
+        lines.map(|j| j.map_or(0.0, |j| scores[j].iter().copied().fold(0.0, f32::max)));
+    let same: [bool; SPAN] =
+        lines.map(|j| j.is_some_and(|j| standing[j].exchange == standing[i].exchange));
+    let tagged = |slot: usize| flag(lines[slot].is_some_and(|j| standing[j].tagged));
+    let own = &scores[i];
+    let mut ordered = own.clone();
+    ordered.sort_unstable_by(|a, b| b.total_cmp(a));
+    let first = ordered.first().copied().unwrap_or(0.0);
+    let second = ordered.get(1).copied().unwrap_or(0.0);
+    possible[i]
+        .iter()
+        .zip(own.iter().zip(followed))
+        .map(|(p, (&score, &follow))| {
+            let there: [f32; SPAN] = lines.map(|j| match j {
+                Some(j) if !possible[j].is_empty() => possible[j]
+                    .iter()
+                    .position(|other| other.id == p.id)
+                    .map_or(0.0, |at| scores[j][at]),
+                _ => -1.0,
+            });
+            let sum = |slots: std::ops::Range<usize>, weigh: &dyn Fn(usize) -> f32| {
+                slots
+                    .filter(|&slot| same[slot])
+                    .map(|slot| there[slot].max(0.0) * weigh(slot))
+                    .sum::<f32>()
+            };
+            let turn = |odd: usize| {
+                sum(0..SPAN, &|slot| {
+                    if distance(slot) % 2 == odd {
+                        1.0 / count(distance(slot))
+                    } else {
+                        0.0
+                    }
+                })
+            };
+            let rival = |slot: usize| top[slot] - there[slot].max(0.0);
+            let mut out = [0.0; NEARBY];
+            out[..SPAN].copy_from_slice(&there);
+            out[SPAN..].copy_from_slice(&[
+                score,
+                score - if score == first { second } else { first },
+                first,
+                second,
+                turn(0),
+                turn(1),
+                sum(0..REACH, &|_| 1.0),
+                sum(REACH..SPAN, &|_| 1.0),
+                rival(REACH - 1),
+                rival(REACH),
+                rival(REACH - 2),
+                rival(REACH + 1),
+                tagged(REACH - 1),
+                tagged(REACH),
+                tagged(REACH - 2),
+                tagged(REACH + 1),
+                flag(same[REACH - 1]),
+                flag(same[REACH]),
+                follow,
+                follow - if follow == leader { runner } else { leader },
+                leader,
+            ]);
+            out
+        })
+        .collect()
+}
+
+/// The chance that each possible speaker says each line.
+pub(super) fn chances(
+    possible: &[Vec<Possible>],
+    standing: &[Standing],
+    threads: usize,
+) -> Result<Vec<Vec<f32>>> {
+    let mut scores = scored(possible, threads, &forest::SPEAKERS_FIRST, |i, out| {
+        out.extend(possible[i].iter().map(|p| p.local));
+    })?;
+    settle(possible, standing, &mut scores);
+    let followed = follow(possible, standing, &scores);
+    let mut second = scored(possible, threads, &forest::SPEAKERS_SECOND, |i, out| {
+        if standing[i].tagged {
+            return;
+        }
+        let near = nearby(possible, standing, &scores, &followed[i], i);
+        out.extend(possible[i].iter().zip(near).map(|(p, near)| {
+            let mut all = [0.0; LOCAL + NEARBY];
+            all[..LOCAL].copy_from_slice(&p.local);
+            all[LOCAL..].copy_from_slice(&near);
+            all
+        }));
+    })?;
+    for ((second, first), line) in second.iter_mut().zip(scores).zip(standing) {
+        if line.tagged {
+            *second = first;
+        }
+    }
+    Ok(second)
+}
+
+/// Score the rows that `evidence` gives for each line.
+fn scored<const N: usize>(
+    possible: &[Vec<Possible>],
+    threads: usize,
+    forest: &forest::Forest,
+    evidence: impl Fn(usize, &mut Vec<[f32; N]>) + Sync,
+) -> Result<Vec<Vec<f32>>> {
+    let parts = crate::parallel::ranges(possible.len(), threads, |range| {
+        let mut rows = Vec::new();
+        let mut ends = Vec::with_capacity(range.len());
+        for i in range {
+            evidence(i, &mut rows);
+            ends.push(rows.len());
+        }
+        let mut scores = forest.scores(&rows);
+        let mut start = 0;
+        Ok(ends
+            .into_iter()
+            .map(|end| {
+                let row = &mut scores[std::mem::replace(&mut start, end)..end];
+                forest::choose(row);
+                row.to_vec()
+            })
+            .collect::<Vec<_>>())
+    })?;
+    Ok(parts.into_iter().flatten().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unnamed_speaker_shows_a_sex_only_when_the_tag_is_about_them() {
+        let sex = |tag: &str| {
+            let text = format!("“Come in,”{tag}");
+            let end = text.len() - tag.len();
+            tag_gender(
+                &text,
+                &[[0, end]],
+                crate::heuristic::pack::ENGLISH.speech_verbs,
+            )
+        };
+        assert_eq!(
+            sex(" said the little old lady, smiling."),
+            Some(Gender::Feminine)
+        );
+        assert_eq!(sex(" the old man replied."), Some(Gender::Masculine));
+        assert_eq!(sex(" returned her father."), Some(Gender::Masculine));
+        for tag in [
+            " said the voice of the lady.",
+            " said the lady's maid.",
+            " said Nora to the old man.",
+            " The old man looked up.",
+            "",
+        ] {
+            assert_eq!(sex(tag), None, "{tag}");
+        }
+    }
+}

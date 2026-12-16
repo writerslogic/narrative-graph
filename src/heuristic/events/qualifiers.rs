@@ -9,12 +9,18 @@ use PropositionQualifierKind::{
 
 const CONTEXT_BYTES: usize = 384;
 
-pub(super) fn qualify(text: &str, document: &mut DocumentAnalysis) {
+pub(super) fn qualify(text: &str, document: &mut DocumentAnalysis, threads: usize) {
     let mut anchors: Vec<_> = document.propositions.iter().map(|p| p.predicate).collect();
     anchors.sort_unstable();
     anchors.dedup();
+    crate::parallel::pieces(&mut document.propositions, threads, |propositions| {
+        qualify_each(text, &anchors, propositions);
+    });
+}
+
+fn qualify_each(text: &str, anchors: &[[usize; 2]], propositions: &mut [Proposition]) {
     let mut tokens = Vec::new();
-    for p in &mut document.propositions {
+    for p in propositions {
         let [start, end] = p.predicate;
         let mut lo = start
             .saturating_sub(CONTEXT_BYTES)

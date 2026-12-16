@@ -78,3 +78,5 @@ module.exports.analyzeNapi = binding.analyzeNapi
 module.exports.extractAggregatesNapi = binding.extractAggregatesNapi
 module.exports.extractCandidateTriplesNapi = binding.extractCandidateTriplesNapi
 module.exports.findConflictsNapi = binding.findConflictsNapi
+module.exports.speakerAnswers = binding.speakerAnswers
+module.exports.speakerQuestions = binding.speakerQuestions

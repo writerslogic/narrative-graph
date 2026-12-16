@@ -15,6 +15,7 @@ fn mention(text: &str, surface: &str, occurrence: usize, id: &str) -> CharacterM
         id: id.to_owned(),
         kind: MentionKind::Name,
         span: bytes(text, surface, occurrence),
+        confidence: None,
     }
 }
 
@@ -191,6 +192,8 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
         spoken_spans: vec![bytes(text, quote, 0)],
         tag_span: None,
         supplied: false,
+        confidence: None,
+        listener_confidence: None,
     };
     let passage = passage(
         &source,
@@ -230,6 +233,8 @@ fn a_reporting_colon_belongs_to_the_quote_it_introduces() {
         spoken_spans: vec![bytes(text, quote, 0)],
         tag_span: None,
         supplied: false,
+        confidence: None,
+        listener_confidence: None,
     };
     let mut passage = passage(
         &source,
@@ -356,6 +361,8 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
                 spoken_spans: vec![span],
                 tag_span: None,
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             });
         }
         let source = Source::new(&text);

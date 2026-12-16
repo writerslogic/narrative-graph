@@ -77,6 +77,17 @@ fn a_full_name_used_once_is_still_the_only_daughter() {
 }
 
 #[test]
+fn a_younger_sister_called_by_her_given_name_is_not_the_miss_of_the_family() {
+    let often = "At noon Adela walked to the gate. She smiled. Then Adela turned back. ".repeat(12);
+    let miss = "Miss Orrin was polite. She bowed. Miss Orrin left early. ".repeat(12);
+    let text = format!(
+        "In March came Adela Orrin. Everyone liked Miss Adela.\n\n{often}\n\n{miss}\n\n\
+        The maid curtsied to Miss Adela."
+    );
+    assert_apart(&text, ["Miss Orrin", "Adela Orrin"]);
+}
+
+#[test]
 fn a_given_name_is_the_only_person_who_bears_it() {
     let text = "Dorin Vale entered the studio. He bowed. Dorin Vale sat for the painter. \
         Dorin Vale kept still.\n\n\

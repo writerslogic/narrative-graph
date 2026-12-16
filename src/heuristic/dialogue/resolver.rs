@@ -2,6 +2,7 @@ mod addressees;
 mod decode;
 mod model;
 mod reconstruct;
+pub(in crate::heuristic) mod reread;
 mod speech;
 
 use crate::heuristic::context::Context;
@@ -35,7 +36,7 @@ type Identity = usize;
 pub(crate) fn single_quote_spans(text: &str) -> impl Iterator<Item = [usize; 2]> + '_ {
     speech::paired_single_quotes(text, true)
 }
-const SECOND_PERSON: &[&str] = &["you", "your", "yours", "yourself"];
+pub(in crate::heuristic) const SECOND_PERSON: &[&str] = &["you", "your", "yours", "yourself"];
 
 /// Candidate scores before sequence decoding, indexed by source span.
 #[doc(hidden)]
@@ -57,6 +58,44 @@ pub struct ResolutionTrace {
     pub quotes: Vec<QuoteHypotheses>,
     pub preparation_ns: u128,
     pub decoding_ns: u128,
+    /// The evidence of the second reading, for fitting it.
+    pub rereading: Vec<Rereading>,
+    /// The evidence for each “he” and “she”, for fitting its reader.
+    pub referents: Vec<WeighedReferent>,
+    /// The evidence for each line's listener, for fitting its reader.
+    pub listeners: Vec<WeighedListener>,
+}
+
+/// One line and everyone it may be spoken to: the person, the evidence, and the chance.
+#[doc(hidden)]
+#[cfg_attr(feature = "json", derive(serde::Serialize))]
+pub struct WeighedListener {
+    pub span: [usize; 2],
+    pub possible: Vec<(String, Vec<f32>, f32)>,
+}
+
+/// Someone a pronoun might mean: the person, whether the text only describes them, their last mention
+/// before it, the evidence, and the chance that it is right.
+pub type PossibleReferent = (String, bool, Option<[usize; 2]>, Vec<f32>, f32);
+
+/// One pronoun and everyone it might mean.
+#[doc(hidden)]
+#[cfg_attr(feature = "json", derive(serde::Serialize))]
+pub struct WeighedReferent {
+    pub span: [usize; 2],
+    pub possible: Vec<PossibleReferent>,
+}
+
+/// One line as the second reading sees it.
+#[doc(hidden)]
+#[cfg_attr(feature = "json", derive(serde::Serialize))]
+pub struct Rereading {
+    pub span: [usize; 2],
+    pub speaker: Option<String>,
+    pub tagged: bool,
+    pub exchange: usize,
+    /// Each possible speaker, its evidence, and the chance that it is right.
+    pub possible: Vec<(String, Vec<f32>, f32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -246,6 +285,11 @@ impl<'a> People<'a> {
         (self.cast.is_empty() || self.cast.contains(id))
             .then(|| self.ids.get(id).copied())
             .flatten()
+    }
+
+    /// Whether this character may be a speaker: anyone, or only the cast that was supplied.
+    fn may_speak(&self, id: Identity) -> bool {
+        self.cast.is_empty() || self.cast.contains(self.id(id))
     }
 
     fn id(&self, id: Identity) -> &str {
@@ -579,6 +623,7 @@ pub(crate) fn resolve(
         nested: &nested_spans,
         vocatives: &vocatives,
     };
+    let threads = context.threads(text);
     context.proceed()?;
     let mut quote_rows = speech::reading(
         text,
@@ -588,24 +633,40 @@ pub(crate) fn resolve(
         mentions,
         &quoted,
         scope,
-    );
-    let earlier_rows = (evidence.merging == QuoteMerging::Guarded).then(|| {
-        speech::reading(
-            text,
-            &people,
-            &dialogue.lines,
-            document,
-            mentions,
-            &quoted,
-            speech::Reading::Earlier,
-        )
-    });
+        threads,
+    )?;
+    let earlier_rows = (evidence.merging == QuoteMerging::Guarded)
+        .then(|| {
+            speech::reading(
+                text,
+                &people,
+                &dialogue.lines,
+                document,
+                mentions,
+                &quoted,
+                speech::Reading::Earlier,
+                threads,
+            )
+        })
+        .transpose()?;
     context.proceed()?;
     let preparation = started.map(|start| start.elapsed().as_nanos());
     let started = trace.as_ref().map(|_| std::time::Instant::now());
-    let mut chosen = decode::speakers(&quote_rows, evidence.resolution, evidence.merging, false);
+    let mut chosen = decode::speakers(
+        &quote_rows,
+        evidence.resolution,
+        evidence.merging,
+        false,
+        threads,
+    )?;
     if let Some(earlier_rows) = earlier_rows {
-        let earlier = decode::speakers(&earlier_rows, evidence.resolution, evidence.merging, true);
+        let earlier = decode::speakers(
+            &earlier_rows,
+            evidence.resolution,
+            evidence.merging,
+            true,
+            threads,
+        )?;
         for (((selected, (prior, at_close)), row), line) in chosen
             .iter_mut()
             .zip(earlier.into_iter().zip(earlier_rows))
@@ -698,6 +759,9 @@ pub(crate) fn resolve(
             });
         }
         let recipient_group = row.multiple_addressees;
+        if recipient_group {
+            evidence.shared.insert(line.span);
+        }
         if line.listener == line.speaker || recipient_group {
             line.listener = None;
         }
@@ -737,6 +801,73 @@ pub(crate) fn resolve(
             }
         }
     }
+
+    if evidence.merging.reconstructs() {
+        let joins = crate::heuristic::names_to_join(
+            words,
+            options,
+            document,
+            mentions,
+            people.profiles,
+            dialogue,
+        );
+        let cast = reread::Cast::new(&people, &joins);
+        let (possible, standing) =
+            reread::evidence(text, &dialogue.lines, &quote_rows, &cast, threads)?;
+        let chances = reread::chances(&possible, &standing, threads)?;
+        if let Some(trace) = evidence.hypotheses.as_mut() {
+            trace.rereading = dialogue
+                .lines
+                .iter()
+                .zip(&standing)
+                .zip(possible.iter().zip(&chances))
+                .map(|((line, standing), (row, chances))| Rereading {
+                    span: line.span,
+                    speaker: line.speaker.clone(),
+                    tagged: standing.tagged,
+                    exchange: standing.exchange,
+                    possible: row
+                        .iter()
+                        .zip(chances)
+                        .map(|(p, &chance)| (people.id(p.id).to_string(), p.local.to_vec(), chance))
+                        .collect(),
+                })
+                .collect();
+        }
+        for (((line, standing), (row, chances)), turn) in dialogue
+            .lines
+            .iter_mut()
+            .zip(&standing)
+            .zip(possible.iter().zip(&chances))
+            .zip(&quote_rows)
+        {
+            if standing.tagged {
+                line.confidence = Some(reread::TAGGED);
+                continue;
+            }
+            let best = row
+                .iter()
+                .zip(chances)
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .filter(|(_, &chance)| chance >= reread::WORTH_NAMING)
+                .filter(|_| !turn.report.is_some_and(|report| report.names_no_one()));
+            line.speaker = best.map(|(p, _)| people.id(p.id).to_string());
+            line.confidence = best.map(|(_, chance)| (chance * 1_000.0).round() / 1_000.0);
+            if line.listener == line.speaker {
+                line.listener = None;
+            }
+        }
+        evidence.joins = joins;
+        evidence.nested = nested_spans.clone();
+    }
+
+    evidence.addressed = dialogue
+        .lines
+        .iter()
+        .zip(&listener_limits)
+        .filter(|(line, limit)| line.listener.is_some() && limit.is_some())
+        .map(|(line, _)| line.span)
+        .collect();
 
     let participants: Vec<_> = dialogue
         .lines
@@ -1075,7 +1206,11 @@ fn revise_names(
             let nearest = anchors[at.saturating_sub(12)..(at + 12).min(anchors.len())]
                 .iter()
                 .filter(|&&(id, _)| {
-                    !document.title_distinguishes(&m.normalized, &profiles[id].id)
+                    let full = &profiles[id].id;
+                    // `separate_wives` has already decided whether “Mrs. Joe” is Mrs. Joe Wexley.
+                    let husbands = titled && names::is_wife(full) && !full.ends_with(word);
+                    !husbands
+                        && !document.title_distinguishes(&m.normalized, full)
                         && identities::can_reassign(&m.text, &m.normalized, &profiles[id], options)
                 });
             let mut candidates: BTreeMap<Identity, f32> = BTreeMap::new();

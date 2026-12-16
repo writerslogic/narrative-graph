@@ -249,6 +249,10 @@ pub struct NapiDialogueLine {
     pub tag_span: Option<Vec<u32>>,
     /// The speaker came from the caller's evidence, not from the text.
     pub supplied: bool,
+    /// The chance, from 0 to 1, that `speaker` is right, where it has been measured.
+    pub confidence: Option<f64>,
+    /// How likely `listener` is right, where the reader weighed it.
+    pub listener_confidence: Option<f64>,
 }
 
 #[napi(object)]
@@ -269,6 +273,8 @@ pub struct NapiCharacterMention {
     pub kind: String,
     /// `[start, end)` in UTF-16 code units.
     pub span: Vec<u32>,
+    /// How likely the words mean this person, where the reader weighed it.
+    pub confidence: Option<f64>,
 }
 
 #[napi(object)]
@@ -378,6 +384,7 @@ pub(super) fn to_napi_document(
                 id: m.id,
                 kind: m.kind.as_str().to_string(),
                 span: offsets.span(m.span),
+                confidence: m.confidence.map(f64::from),
             })
             .collect(),
         timeline: timeline
@@ -434,6 +441,8 @@ pub(super) fn to_napi_document(
                     listener: line.listener,
                     tag_span: line.tag_span.map(|span| offsets.span(span)),
                     supplied: line.supplied,
+                    confidence: line.confidence.map(f64::from),
+                    listener_confidence: line.listener_confidence.map(f64::from),
                 })
                 .collect(),
         },

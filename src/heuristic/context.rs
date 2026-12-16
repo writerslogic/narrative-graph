@@ -32,7 +32,11 @@ pub struct Context {
     mentions: Vec<ResolvedMention>,
     speakers: Vec<ResolvedSpeaker>,
     cancelled: Option<Arc<AtomicBool>>,
+    threads: Option<usize>,
 }
+
+/// Shorter texts are read on one thread: starting more costs about as much as they save.
+const THREADED_BYTES: usize = 64 * 1024;
 
 impl Context {
     /// Resolve first-person narration to the supplied normalized name (lowercase, with underscores).
@@ -54,8 +58,10 @@ impl Context {
         self
     }
 
-    /// Offer speakers for quotations the text leaves unattributed, under the same rules as
-    /// [`Self::with_resolved_mentions`].
+    /// Offer speakers for quotations without a speech tag, under the same rules as
+    /// [`Self::with_resolved_mentions`]. Each is weighed against the reader's own
+    /// [`DialogueLine::confidence`]: one that agrees makes the line surer, and one that disagrees
+    /// replaces a less likely guess.
     pub fn with_resolved_speakers(mut self, speakers: Vec<ResolvedSpeaker>) -> Self {
         self.speakers = speakers;
         self
@@ -64,6 +70,16 @@ impl Context {
     /// Stop extraction with [`NarrativeGraphError::Cancelled`] soon after `flag` becomes true.
     pub fn with_cancellation(mut self, flag: Arc<AtomicBool>) -> Self {
         self.cancelled = Some(flag);
+        self
+    }
+
+    /// Read one text on at most `threads` threads, where zero counts as one. The result is the same
+    /// for any number.
+    ///
+    /// Without this, a text of 64 KiB or more uses the available cores, up to six. Shorter texts
+    /// always use one thread. Set it to one when the caller already reads several texts at once.
+    pub fn with_threads(mut self, threads: usize) -> Self {
+        self.threads = Some(threads.max(1));
         self
     }
 
@@ -78,6 +94,14 @@ impl Context {
 
     pub(super) fn narrator(&self) -> Option<&str> {
         self.narrator.as_deref()
+    }
+
+    pub(super) fn threads(&self, text: &str) -> usize {
+        if text.len() < THREADED_BYTES {
+            1
+        } else {
+            self.threads.unwrap_or_else(crate::parallel::available)
+        }
     }
 
     pub(super) fn proceed(&self) -> Result<()> {
@@ -248,12 +272,18 @@ impl Supplied<'_> {
         completed
     }
 
-    /// Name the speaker of each unattributed line. A line is never spoken by its own listener.
-    pub fn attribute(&self, lines: &mut [DialogueLine]) {
+    /// Weigh the supplied speakers against what the reader inferred. Speech tags always stand, an
+    /// agreeing speaker makes the line surer, and a disagreeing one replaces a less likely guess. A
+    /// line is never spoken by its own listener. `joins` maps each identity to the one that keeps it.
+    pub fn attribute(&self, lines: &mut [DialogueLine], joins: &BTreeMap<String, String>) {
         if self.speakers.is_empty() {
             return;
         }
-        for line in lines.iter_mut().filter(|line| line.speaker.is_none()) {
+        let person = |id: &str| joins.get(id).map_or_else(|| id.to_string(), Clone::clone);
+        for line in lines
+            .iter_mut()
+            .filter(|l| l.tag_span.is_none() && !l.supplied)
+        {
             let spoken = |quote: [usize; 2]| {
                 line.spoken_spans
                     .iter()
@@ -263,10 +293,39 @@ impl Supplied<'_> {
                 .speakers
                 .iter()
                 .find(|(s, id)| spoken(s.quote) && line.listener.as_ref() != Some(id));
-            if let Some((_, id)) = found {
-                line.speaker = Some(id.clone());
-                line.supplied = true;
-            }
+            let Some((supplied, id)) = found else {
+                continue;
+            };
+            let chance = match (&line.speaker, line.confidence) {
+                (None, _) => supplied.confidence,
+                // Nothing says how likely this speaker is, so there is nothing to weigh.
+                (Some(_), None) => continue,
+                (Some(speaker), Some(own)) => {
+                    let (own, other) = (f64::from(own), f64::from(supplied.confidence));
+                    let neither = (1.0 - own) * (1.0 - other);
+                    let share = |right: f64, rest: f64| {
+                        let chance = if right + rest > 0.0 {
+                            right / (right + rest)
+                        } else {
+                            0.0
+                        };
+                        (chance * 1_000.0).round() as f32 / 1_000.0
+                    };
+                    if person(speaker) == person(id) {
+                        line.confidence = Some(share(own * other, neither));
+                        continue;
+                    }
+                    let (kept, replaced) = (own * (1.0 - other), other * (1.0 - own));
+                    if replaced <= kept {
+                        line.confidence = Some(share(kept, replaced + neither));
+                        continue;
+                    }
+                    share(replaced, kept + neither)
+                }
+            };
+            line.speaker = Some(id.clone());
+            line.supplied = true;
+            line.confidence = Some(chance);
         }
     }
 }

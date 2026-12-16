@@ -5,15 +5,16 @@ use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
 use narrative_graph::{
-    analyze_document_in, analyze_document_with_syntax, extract_candidate_triples, Language,
-    Options, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
+    analyze_document_in, analyze_document_with_syntax, extract_candidate_triples, DocumentAnalysis,
+    Language, Options, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
     SyntaxToken,
 };
+mod ask;
 mod export;
 
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(name = "narrative-graph")]
@@ -41,9 +42,32 @@ enum Command {
         selection: Level,
 
         /// JSON identities resolved elsewhere, as {"narrator", "mentions", "speakers"} with
-        /// half-open UTF-8 byte offsets. They fill what the text leaves unresolved
+        /// half-open UTF-8 byte offsets. Mentions fill what the text leaves unresolved; speakers are weighed against the reading
         #[arg(long, value_name = "FILE", conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
         resolved: Option<PathBuf>,
+
+        /// Most threads to read a long text with. The default is the available cores, up to six
+        #[arg(long, conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        threads: Option<usize>,
+
+        /// Address of a model server with an OpenAI-style chat endpoint, such as
+        /// http://127.0.0.1:8080. Two results are written, one per line: the usual one at once, then
+        /// one refined by the model's answers about uncertain speakers. Those passages are sent to
+        /// this address. Without a server there, the second result is the first again
+        #[arg(long, value_name = "URL", conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        ask: Option<String>,
+
+        /// Name of the model, for a server that holds several
+        #[arg(long, value_name = "NAME", requires = "ask")]
+        ask_model: Option<String>,
+
+        /// Most seconds to wait for answers. Lines not reached in time keep their first reading
+        #[arg(long, value_name = "SECONDS", default_value_t = 120, requires = "ask")]
+        ask_seconds: u64,
+
+        /// How often the model names the right speaker, from 0 to 1
+        #[arg(long, value_name = "SHARE", default_value_t = 0.6, requires = "ask")]
+        ask_trust: f32,
 
         /// JSON dependency tokens with half-open UTF-8 byte offsets
         #[arg(long, value_name = "FILE")]
@@ -122,7 +146,7 @@ impl From<Level> for Selection {
     }
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resolved {
     narrator: Option<String>,
@@ -218,6 +242,11 @@ fn main() -> anyhow::Result<()> {
         language,
         selection,
         resolved,
+        threads,
+        ask,
+        ask_model,
+        ask_seconds,
+        ask_trust,
         syntax,
         passages,
         syntax_mode,
@@ -251,26 +280,40 @@ fn main() -> anyhow::Result<()> {
         } else if let Some(mode) = resolution {
             analyze_document_with_resolution(&text, &options, mode.into(), merging)?
         } else {
-            let context = match resolved {
+            let resolved = match resolved {
                 Some(path) => {
                     let file = fs::File::open(&path)
                         .with_context(|| format!("Open {}", path.display()))?;
-                    serde_json::from_reader::<_, Resolved>(BufReader::new(file))
-                        .with_context(|| format!("Read resolved evidence from {}", path.display()))?
-                        .into()
+                    serde_json::from_reader::<_, Resolved>(BufReader::new(file)).with_context(
+                        || format!("Read resolved evidence from {}", path.display()),
+                    )?
                 }
-                None => Default::default(),
+                None => Resolved::default(),
             };
-            analyze_document_in(&text, &options, &context)?
+            let read = |resolved: Resolved| {
+                let mut context = narrative_graph::Context::from(resolved);
+                if let Some(threads) = threads {
+                    context = context.with_threads(threads);
+                }
+                analyze_document_in(&text, &options, &context)
+            };
+            let first = read(resolved.clone())?;
+            match ask {
+                None => first,
+                Some(url) => {
+                    let limit = std::time::Duration::from_secs(ask_seconds);
+                    let server = ask::Server::new(&url, ask_model.as_deref(), ask_trust, limit)?;
+                    write_document(&mut out, &text, &first, passages.as_deref())?;
+                    let mut speakers = server.ask(&text, &first);
+                    speakers.splice(0..0, resolved.speakers.iter().cloned());
+                    read(Resolved {
+                        speakers,
+                        ..resolved
+                    })?
+                }
+            }
         };
-        if let Some(path) = passages {
-            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
-            let passages: Vec<SourcePassage> = serde_json::from_reader(BufReader::new(file))
-                .with_context(|| format!("Read source passages from {}", path.display()))?;
-            let evidence = document.proposition_evidence(&text, &passages)?;
-            return write_json_line(&mut out, &evidence);
-        }
-        return write_json_line(&mut out, &document);
+        return write_document(&mut out, &text, &document, passages.as_deref());
     }
     let Command::Extract {
         input,
@@ -336,7 +379,7 @@ impl From<Lang> for Language {
 }
 
 /// Reads at most `TEXT_LIMIT` bytes into memory and refuses a longer input.
-fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
+fn read_input(input: &Path) -> anyhow::Result<String> {
     let limit = TEXT_LIMIT as u64 + 1;
     let mut bytes = Vec::new();
     if input.as_os_str() == "-" {
@@ -372,6 +415,22 @@ fn read_input(input: &std::path::Path) -> anyhow::Result<String> {
         );
     }
     String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8", input.display()))
+}
+
+/// Write the document, or with `passages` its proposition evidence, as one line of JSON.
+fn write_document(
+    out: impl Write,
+    text: &str,
+    document: &DocumentAnalysis,
+    passages: Option<&Path>,
+) -> anyhow::Result<()> {
+    let Some(path) = passages else {
+        return write_json_line(out, document);
+    };
+    let file = fs::File::open(path).with_context(|| format!("Open {}", path.display()))?;
+    let passages: Vec<SourcePassage> = serde_json::from_reader(BufReader::new(file))
+        .with_context(|| format!("Read source passages from {}", path.display()))?;
+    write_json_line(out, &document.proposition_evidence(text, &passages)?)
 }
 
 fn write_json_line(mut out: impl Write, value: &impl serde::Serialize) -> anyhow::Result<()> {

@@ -451,10 +451,10 @@ participants of every fact before aggregation.
 
 ## Caller evidence and cancellation (`src/heuristic/context.rs`)
 
-`Context` can carry mentions and speakers resolved elsewhere. They are fallbacks:
-a supplied mention is used only where no mention of the reader's overlaps it, and
-a supplied speaker only on a line the reader left unattributed, before turn order
-fills the lines of a two-person exchange that remain. The name must
+`Context` can carry mentions and speakers resolved elsewhere. A supplied mention
+is used only where no mention of the reader's overlaps it. A supplied speaker is
+weighed against the reader's own choice for the line: agreement makes the line
+surer, a surer one replaces a guess, and a speech tag always stands. The name must
 match one person the reader or the options already know. The supplied confidence
 is reported beside the fact and never enters its score, and such a fact has no
 calibrated estimate.
