@@ -3,7 +3,7 @@ use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::entities::EntityCandidate;
 use crate::heuristic::pack::{among, lists, ENGLISH};
 use crate::text::ceil_char_boundary;
-use crate::{DialogueLine, Gender};
+use crate::{DialogueLine, Gender, Result};
 use std::collections::BTreeMap;
 
 const WINDOW: usize = 1_350;
@@ -25,6 +25,13 @@ pub(super) struct Report {
     pub first_person: bool,
     gender: Option<Gender>,
     anonymous: bool,
+}
+
+impl Report {
+    /// Whether the tag gives the line to “someone”, or to a person who cannot be a speaker here.
+    pub fn names_no_one(&self) -> bool {
+        self.anonymous || self.named && self.identity.is_none()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -195,6 +202,8 @@ pub(super) fn recover_quoted_reports(
                     spoken_spans: vec![[start, end]],
                     tag_span: id.map(|_| cue.span),
                     supplied: false,
+                    confidence: None,
+                    listener_confidence: None,
                 };
                 if container.is_some() {
                     recovered.embedded.push((line, cue));
@@ -346,6 +355,7 @@ pub(super) struct QuotedMentions<'a> {
     pub vocatives: &'a [Option<Occurrence>],
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn reading(
     text: &str,
     people: &People<'_>,
@@ -354,7 +364,8 @@ pub(super) fn reading(
     mentions: &[Vec<EntityCandidate>],
     quoted: &QuotedMentions<'_>,
     scope: Reading,
-) -> Vec<Turn> {
+    threads: usize,
+) -> Result<Vec<Turn>> {
     let nested_spans = quoted.nested;
     let vocatives = quoted.vocatives;
     let earlier = scope == Reading::Earlier;
@@ -396,10 +407,9 @@ pub(super) fn reading(
             }
         }
     }
-    let evidence: Vec<_> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, line)| {
+    let evidence = crate::parallel::ranges(lines.len(), threads, |range| {
+        let read = |i: usize| {
+            let line = &lines[i];
             let mut local = evidence(text, people, lines, i, line, nested_spans, earlier);
             if scope != Reading::Baseline {
                 if let Some((old, cue)) = local.tag_subject.zip(local.report) {
@@ -440,8 +450,12 @@ pub(super) fn reading(
                         .and_then(|(m, span)| people.speaker(&m.normalized).map(|id| (id, span)));
             }
             local
-        })
-        .collect();
+        };
+        Ok(range.map(read).collect::<Vec<_>>())
+    })?
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let anchors: Vec<_> = evidence
         .iter()
         .enumerate()
@@ -467,47 +481,35 @@ pub(super) fn reading(
     }
     let mut voices: Vec<_> = voices.into_values().collect();
     voices.sort_unstable_by_key(|voice| (std::cmp::Reverse(voice.count), voice.id));
-    let mut last_break = 0;
-    let mut next_break = 0;
-    let mut scene_speakers = Vec::new();
-    let mut earlier_frequency = earlier.then(|| vec![0u8; people.frequency.len()]);
-    let mut observed = 0;
-    evidence
-        .iter()
-        .enumerate()
-        .map(|(i, local)| {
-            if local.starts_exchange {
-                last_break = i;
+    let scenes = scenes(&evidence, if earlier { &[] } else { &anchors });
+    let turns = crate::parallel::ranges(lines.len(), threads, |range| {
+        let mut earlier_frequency = earlier.then(|| vec![0u8; people.frequency.len()]);
+        let mut observed = 0;
+        // How often each character was named before this line ended.
+        let mut observe = |i: usize, frequency: &mut Vec<u8>| {
+            while let Some(mention) = people
+                .names
+                .get(observed)
+                .filter(|m| m.span[0] < lines[i].span[1])
+            {
+                if mention.span[1] <= lines[i].span[1] && mention.narrated && !mention.quoted {
+                    frequency[mention.id] = (frequency[mention.id] + 1).min(30);
+                }
+                observed += 1;
             }
+        };
+        if let Some(frequency) = &mut earlier_frequency {
+            (0..range.start).for_each(|i| observe(i, frequency));
+        }
+        let mut at = scenes.partition_point(|scene| scene.turns.end <= range.start);
+        let read = |i: usize| {
+            let local = &evidence[i];
             if let Some(frequency) = &mut earlier_frequency {
-                while let Some(mention) = people
-                    .names
-                    .get(observed)
-                    .filter(|m| m.span[0] < lines[i].span[1])
-                {
-                    if mention.span[1] <= lines[i].span[1] && mention.narrated && !mention.quoted {
-                        frequency[mention.id] = (frequency[mention.id] + 1).min(30);
-                    }
-                    observed += 1;
-                }
+                observe(i, frequency);
             }
-            if !earlier && next_break <= i {
-                next_break = evidence[i + 1..]
-                    .iter()
-                    .position(|local| local.starts_exchange)
-                    .map_or(lines.len(), |step| i + 1 + step);
-                let start = anchors.partition_point(|&(turn, _)| turn < last_break);
-                let end = anchors.partition_point(|&(turn, _)| turn < next_break);
-                let mut by_speaker = BTreeMap::<Identity, Vec<usize>>::new();
-                for &(turn, id) in &anchors[start..end] {
-                    by_speaker.entry(id).or_default().push(turn);
-                }
-                scene_speakers = by_speaker.into_iter().collect();
-                scene_speakers
-                    .sort_unstable_by_key(|(id, turns)| (std::cmp::Reverse(turns.len()), *id));
-                scene_speakers.truncate(6);
-            }
-            let scene = last_break..if earlier { i + 1 } else { next_break };
+            at += usize::from(scenes[at].turns.end <= i);
+            let Scene { turns, speakers } = &scenes[at];
+            let scene = turns.start..if earlier { i + 1 } else { turns.end };
             let cut = anchors.partition_point(|&(turn, _)| turn < i);
             let ceiling = if earlier {
                 cut
@@ -522,9 +524,7 @@ pub(super) fn reading(
                     score: 0.0,
                     features: [0.0; FEATURE_COUNT],
                 }]
-            } else if local
-                .report
-                .is_some_and(|report| report.anonymous || report.named && report.identity.is_none())
+            } else if local.report.is_some_and(|report| report.names_no_one())
                 || !people.cast.is_empty()
                     && lines[i]
                         .tag_span
@@ -546,7 +546,7 @@ pub(super) fn reading(
                     i,
                     scene,
                     around,
-                    &scene_speakers,
+                    speakers,
                     vocatives,
                     narrator_source,
                     &voices[..if earlier { 0 } else { voices.len().min(3) }],
@@ -565,8 +565,42 @@ pub(super) fn reading(
                 responds: local.responds,
                 continuity: local.continuity,
             }
-        })
-        .collect()
+        };
+        Ok(range.map(read).collect::<Vec<_>>())
+    })?;
+    Ok(turns.into_iter().flatten().collect())
+}
+
+/// A stretch of dialogue without a section break, and who is known to speak most in it.
+struct Scene {
+    turns: std::ops::Range<usize>,
+    speakers: Vec<(Identity, Vec<usize>)>,
+}
+
+fn scenes(evidence: &[Evidence], anchors: &[(usize, Identity)]) -> Vec<Scene> {
+    let mut scenes = Vec::new();
+    let mut start = 0;
+    while start < evidence.len() {
+        let end = evidence[start + 1..]
+            .iter()
+            .position(|local| local.starts_exchange)
+            .map_or(evidence.len(), |step| start + 1 + step);
+        let first = anchors.partition_point(|&(turn, _)| turn < start);
+        let last = anchors.partition_point(|&(turn, _)| turn < end);
+        let mut by_speaker = BTreeMap::<Identity, Vec<usize>>::new();
+        for &(turn, id) in &anchors[first..last] {
+            by_speaker.entry(id).or_default().push(turn);
+        }
+        let mut speakers: Vec<_> = by_speaker.into_iter().collect();
+        speakers.sort_unstable_by_key(|(id, turns)| (std::cmp::Reverse(turns.len()), *id));
+        speakers.truncate(6);
+        scenes.push(Scene {
+            turns: start..end,
+            speakers,
+        });
+        start = end;
+    }
+    scenes
 }
 
 fn evidence(
@@ -807,7 +841,10 @@ fn source_listener(
         })
 }
 
-pub(super) fn within_nested_quote(spans: &[[usize; 2]], [start, end]: [usize; 2]) -> bool {
+pub(in crate::heuristic) fn within_nested_quote(
+    spans: &[[usize; 2]],
+    [start, end]: [usize; 2],
+) -> bool {
     let first = spans.partition_point(|span| span[1] <= start);
     spans
         .get(first)
@@ -1055,7 +1092,7 @@ fn reporting_subject(
                 occurrence.map(|m| m.id)
             }
         })
-        .filter(|&id| people.speaker(people.id(id)).is_some());
+        .filter(|&id| people.may_speak(id));
     Some(Report {
         identity,
         span: [a, b],
@@ -1112,8 +1149,7 @@ fn shortlist(
     };
     let to = people.names.partition_point(|m| m.span[0] < limit);
     for &m in &people.names[from..to] {
-        if people.speaker(people.id(m.id)).is_none() || scope == Reading::Earlier && m.span[1] > end
-        {
+        if !people.may_speak(m.id) || scope == Reading::Earlier && m.span[1] > end {
             continue;
         }
         let [a, b] = m.span;
@@ -1162,8 +1198,7 @@ fn shortlist(
             if mention.span[0] < floor {
                 break;
             }
-            if mention.direct && !mention.quoted && people.speaker(people.id(mention.id)).is_some()
-            {
+            if mention.direct && !mention.quoted && people.may_speak(mention.id) {
                 let c = candidates.entry(mention.id).or_default();
                 c.source.get_or_insert(mention.span);
                 c.name = c.name.max(proximity(start.saturating_sub(mention.span[1])));
@@ -1259,7 +1294,7 @@ fn shortlist(
     ]
     .into_iter()
     .flatten()
-    .filter(|&id| people.speaker(people.id(id)).is_some())
+    .filter(|&id| people.may_speak(id))
     {
         candidates.entry(id).or_default();
     }
@@ -1539,6 +1574,8 @@ mod tests {
                 listener: Some("dev".into()),
                 tag_span: None,
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             };
             assert_eq!(
                 source_listener(&text, &people, &line, 0, &[]).is_some(),
@@ -1579,6 +1616,8 @@ mod tests {
             listener: Some("dev".into()),
             tag_span: None,
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         };
         let start = text.find('‘').unwrap();
         let end = text.find('’').unwrap() + '’'.len_utf8();

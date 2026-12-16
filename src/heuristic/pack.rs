@@ -105,6 +105,11 @@ pub(super) fn lists(list: &[&str], word: &str) -> bool {
     })
 }
 
+/// Whether a first-person pronoun speaks for more people than the narrator.
+pub(super) fn is_shared_pronoun(word: &str) -> bool {
+    among(&["our", "nuestro", "nuestra", "nuestros", "nuestras"], word)
+}
+
 /// `lists` for a list written out at the call. Its first letters and lengths fold into one constant,
 /// which rules most words out without reading the list. Accented entries need `lists`.
 #[inline(always)]
@@ -344,6 +349,13 @@ const ENGLISH_PACK: LanguagePack = LanguagePack {
         "friday",
         "saturday",
         "sunday",
+        "mondays",
+        "tuesdays",
+        "wednesdays",
+        "thursdays",
+        "fridays",
+        "saturdays",
+        "sundays",
         "christmas",
         "easter",
         "michaelmas",
@@ -423,6 +435,9 @@ pub static ENGLISH: LanguagePack = ENGLISH_PACK;
 /// English as the speaker model's training reader read it.
 pub(crate) static ENGLISH_TRAINED: LanguagePack = LanguagePack {
     speech_verbs: SPEECH_VERBS.split_at(SPEECH_VERBS.len() - 3).0,
+    sentence_openers: SENTENCE_OPENERS
+        .split_at(SENTENCE_OPENERS.len() - OPENERS_SINCE_TRAINING)
+        .0,
     ..ENGLISH_PACK
 };
 
@@ -453,7 +468,18 @@ const SENTENCE_OPENERS: &[&str] = &[
     "according", "already", "can", "could", "luckily", "might", "must", "one", "poor", "rumor", "rumour", "shall", "should", "would",
     "ask", "call", "come", "get", "give", "go", "keep", "leave", "let", "like", "say", "see", "take",
     "tell", "thank", "think",
+    // The speaker model was trained before the words below were added.
+    "meantime", "having", "being", "seeing", "finding", "hearing", "moreover", "furthermore", "nevertheless", "nonetheless", "notwithstanding", "therefore",
+    "thus", "hence", "likewise", "accordingly", "consequently", "lastly", "firstly", "secondly",
+    "thirdly", "otherwise", "anyhow", "anyway", "truly", "verily", "naturally", "happily",
+    "unhappily", "doubtless", "undoubtedly", "usually", "generally", "occasionally", "formerly",
+    "instantly", "upstairs", "downstairs", "overhead", "yonder", "elsewhere", "somewhere",
+    "everywhere", "nowhere", "whichever", "whereupon", "whereas", "whence", "hitherto",
+    "henceforth", "thereupon", "thereafter", "providing", "granted", "capital", "nonsense",
+    "rubbish", "splendid", "bravo", "goodbye", "farewell", "welcome", "curious", "odd", "dead",
+    "darling", "dearest", "sweetheart", "wal", "waal",
 ];
+const OPENERS_SINCE_TRAINING: usize = 70;
 
 const FUNCTION_WORDS: &[&str] = &[
     "footnote",

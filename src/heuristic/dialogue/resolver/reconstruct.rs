@@ -60,6 +60,8 @@ pub(super) fn recover(
                 spoken_spans: vec![span],
                 tag_span: None,
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             },
             keep: false,
             excluded: false,

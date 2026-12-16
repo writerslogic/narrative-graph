@@ -1,3 +1,4 @@
+use super::classes::{self, Classes};
 use super::{cue, Span};
 use crate::heuristic::pack::among;
 use crate::{Modality, PropositionKind};
@@ -17,9 +18,24 @@ pub(super) struct Token<'a> {
     pub(super) word: &'a str,
     pub(super) span: Span,
     pub(super) entity: Option<usize>,
+    classes: Classes,
 }
 
-impl Token<'_> {
+impl<'a> Token<'a> {
+    pub(super) fn new(word: &'a str, span: Span, entity: Option<usize>) -> Self {
+        Self {
+            word,
+            span,
+            entity,
+            classes: classes::of(word),
+        }
+    }
+
+    /// Whether this is a plain word of one of these classes.
+    fn has(self, classes: Classes) -> bool {
+        self.entity.is_none() && self.classes & classes != 0
+    }
+
     pub(super) fn is(self, word: &str) -> bool {
         self.entity.is_none() && self.word.eq_ignore_ascii_case(word)
     }
@@ -75,27 +91,27 @@ pub(super) fn tokenize<'a>(
         if let Some(m) = entity {
             let remainder = text[end..m.end].trim_start();
             if epistemic(&text[start..end]) && !remainder.is_empty() && out.len() + 1 < MAX_TOKENS {
-                out.push(Token {
-                    word: &text[start..end],
-                    span: [offset + start, offset + end],
-                    entity: None,
-                });
-                out.push(Token {
-                    word: remainder,
-                    span: [offset + m.end - remainder.len(), offset + m.end],
-                    entity: Some(mention),
-                });
+                out.push(Token::new(
+                    &text[start..end],
+                    [offset + start, offset + end],
+                    None,
+                ));
+                out.push(Token::new(
+                    remainder,
+                    [offset + m.end - remainder.len(), offset + m.end],
+                    Some(mention),
+                ));
                 while tokens.next_if(|(at, _)| *at < m.end).is_some() {}
                 continue;
             }
             while tokens.next_if(|(at, _)| *at < m.end).is_some() {}
             end = m.end;
         }
-        out.push(Token {
-            word: &text[start..end],
-            span: [offset + start, offset + end],
-            entity: entity.map(|_| mention),
-        });
+        out.push(Token::new(
+            &text[start..end],
+            [offset + start, offset + end],
+            entity.map(|_| mention),
+        ));
     }
 }
 
@@ -115,29 +131,20 @@ pub(super) fn auxiliary(token: Token<'_>) -> Option<(Aux, bool)> {
         .word
         .strip_suffix("n't")
         .or_else(|| token.word.strip_suffix("n’t"));
-    let negated = base.is_some();
-    let stem = Token {
-        word: base.unwrap_or(token.word),
-        ..token
-    };
-    let aux = if stem.in_set(&["am", "is", "are", "was", "were", "be", "been", "being"]) {
-        Aux::Be
-    } else if stem.in_set(&["has", "have", "had"]) {
-        Aux::Have
-    } else if stem.in_set(&["do", "does", "did"]) {
-        Aux::Do
-    } else if stem.in_set(&["may", "might", "can", "could", "ca", "cannot"]) {
-        Aux::Modal(Possible)
-    } else if stem.in_set(&["must", "should", "shall"]) {
-        Aux::Modal(Necessary)
-    } else if stem.in_set(&["will", "wo"]) {
-        Aux::Modal(Future)
-    } else if stem.is("would") {
-        Aux::Modal(Conditional)
-    } else {
-        return None;
-    };
-    Some((aux, negated || stem.is("cannot")))
+    let stem = base.map_or(token.classes, classes::of);
+    let aux = [
+        (classes::BE, Aux::Be),
+        (classes::HAVE, Aux::Have),
+        (classes::DO, Aux::Do),
+        (classes::POSSIBLE, Aux::Modal(Possible)),
+        (classes::NECESSARY, Aux::Modal(Necessary)),
+        (classes::FUTURE, Aux::Modal(Future)),
+        (classes::CONDITIONAL, Aux::Modal(Conditional)),
+    ]
+    .into_iter()
+    .find_map(|(class, aux)| (stem & class != 0).then_some(aux))?;
+    let negated = base.is_some() || token.word.eq_ignore_ascii_case("cannot");
+    Some((aux, negated))
 }
 
 pub(super) fn polarity_marker(token: Token<'_>) -> bool {
@@ -160,84 +167,27 @@ pub(super) fn epistemic(word: &str) -> bool {
 }
 
 pub(super) fn determiner(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "a", "an", "the", "this", "that", "these", "those", "each", "every", "some", "any", "no",
-        "my", "your", "her", "his", "its", "their", "our",
-    ])
+    token.has(classes::DETERMINER)
 }
 
 pub(super) fn adverb(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "still", "also", "just", "quite", "often", "always", "already", "perhaps", "even", "later",
-    ]) || token.entity.is_none() && (token.suffix("ly") || epistemic(token.word))
+    token.entity.is_none() && (token.classes & classes::ADVERB != 0 || token.suffix("ly"))
 }
 
 pub(super) fn temporal(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "yesterday",
-        "today",
-        "tomorrow",
-        "tonight",
-        "later",
-        "now",
-        "soon",
-        "midnight",
-        "noon",
-        "dawn",
-        "dusk",
-        "afterward",
-        "afterwards",
-        "earlier",
-        "previously",
-        "meanwhile",
-    ]) || token.in_set(&[
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ])
+    token.has(classes::TEMPORAL)
 }
 
 fn time_unit(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "second",
-        "seconds",
-        "minute",
-        "minutes",
-        "hour",
-        "hours",
-        "day",
-        "days",
-        "week",
-        "weeks",
-        "month",
-        "months",
-        "year",
-        "years",
-        "morning",
-        "afternoon",
-        "evening",
-        "night",
-    ])
+    token.has(classes::TIME_UNIT)
 }
 
 pub(super) fn time_length(tokens: &[Token<'_>]) -> usize {
     let Some(&first) = tokens.first() else {
         return 0;
     };
-    let number = Token {
-        entity: None,
-        ..first
-    };
     let counted = || {
-        first.word.bytes().all(|b| b.is_ascii_digit())
-            || number.in_set(&[
-                "a", "an", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-                "ten", "several", "few",
-            ])
+        first.word.bytes().all(|b| b.is_ascii_digit()) || first.classes & classes::TIME_COUNT != 0
     };
     match tokens {
         [direction, that, unit, ..]
@@ -276,65 +226,26 @@ pub(super) fn time_expression(tokens: &[Token<'_>]) -> bool {
 }
 
 pub(super) fn object_pronoun(token: Token<'_>) -> bool {
-    among(
-        &[
-            "me",
-            "us",
-            "him",
-            "her",
-            "them",
-            "you",
-            "it",
-            "myself",
-            "yourself",
-            "himself",
-            "herself",
-            "itself",
-            "ourselves",
-            "themselves",
-        ],
-        token.word,
-    )
+    token.classes & classes::OBJECT_PRONOUN != 0
 }
 
 fn subject_pronoun(token: Token<'_>) -> bool {
-    among(
-        &[
-            "i", "we", "you", "he", "she", "it", "they", "someone", "everyone", "nobody",
-            "nothing", "who",
-        ],
-        token.word,
-    )
+    token.classes & classes::SUBJECT_PRONOUN != 0
 }
 
 pub(super) fn open_word(token: Token<'_>) -> bool {
-    token.entity.is_none()
-        && token.lexical()
-        && !determiner(token)
-        && !adverb(token)
-        && !object_pronoun(token)
-        && !subject_pronoun(token)
-        && !token.in_set(&[
-            "and", "but", "or", "if", "then", "than", "because", "by", "of", "to", "with", "for",
-            "from", "in", "at", "on", "after", "before", "until", "as", "when", "where", "which",
-            "what", "about", "above", "against", "near", "outside", "inside", "under", "over",
-            "behind", "beside", "along", "across", "up", "down",
-        ])
+    const CLOSED: Classes = classes::DETERMINER
+        | classes::ADVERB
+        | classes::OBJECT_PRONOUN
+        | classes::SUBJECT_PRONOUN
+        | classes::FUNCTION;
+    token.entity.is_none() && token.classes & CLOSED == 0 && token.lexical() && !token.suffix("ly")
 }
 
 pub(super) fn participle(token: Token<'_>) -> bool {
     token.entity.is_none()
-        && (token.suffix("ed")
-            && !token.in_set(&[
-                "hundred", "kindred", "sacred", "wicked", "naked", "rugged", "crooked", "aged",
-                "beloved", "ragged", "jagged", "wretched", "indeed", "hundred", "thousand", "need",
-                "seed", "weed", "speed", "greed", "heed", "reed", "creed",
-            ])
-            || token.in_set(&[
-                "broken", "driven", "eaten", "fallen", "frozen", "given", "taken", "written",
-                "built", "bought", "caught", "held", "left", "made", "put", "read", "sent", "set",
-                "shut", "taught", "told", "won",
-            ]))
+        && (token.suffix("ed") && token.classes & classes::NOT_PARTICIPLE == 0
+            || token.classes & classes::IRREGULAR_PARTICIPLE != 0)
 }
 
 pub(super) fn inflected(token: Token<'_>) -> bool {
@@ -347,182 +258,36 @@ pub(super) fn inflected(token: Token<'_>) -> bool {
 }
 
 pub(super) fn verb_morphology(token: Token<'_>) -> bool {
-    participle(token)
-        || token.in_set(&[
-            "became", "began", "blew", "broke", "came", "cut", "drew", "drove", "fell", "felt",
-            "found", "gave", "got", "grew", "heard", "hit", "kept", "knew", "laid", "lay", "led",
-            "lost", "met", "paid", "ran", "rang", "rose", "awoke", "said", "sang", "sat", "saw",
-            "shook", "slept", "spoke", "stood", "struck", "took", "thought", "threw", "woke",
-            "went", "wrote",
-        ])
-        || auxiliary(token).is_some()
+    participle(token) || token.has(classes::IRREGULAR_PAST) || auxiliary(token).is_some()
 }
 
 pub(super) fn interrogative(token: Token<'_>) -> bool {
-    token.in_set(&["ask", "asks", "asked", "wonder", "wonders", "wondered"])
+    token.has(classes::INTERROGATIVE)
 }
 
 pub(super) fn attempt(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "try",
-        "tries",
-        "tried",
-        "attempt",
-        "attempts",
-        "attempted",
-        "fail",
-        "fails",
-        "failed",
-        "refuse",
-        "refuses",
-        "refused",
-    ])
+    token.has(classes::ATTEMPT)
 }
 
 pub(super) fn object_control(token: Token<'_>) -> bool {
-    token.in_set(&[
-        "tell",
-        "tells",
-        "told",
-        "ask",
-        "asks",
-        "asked",
-        "order",
-        "orders",
-        "ordered",
-        "persuade",
-        "persuades",
-        "persuaded",
-        "allow",
-        "allows",
-        "allowed",
-        "invite",
-        "invites",
-        "invited",
-        "urge",
-        "urges",
-        "urged",
-        "force",
-        "forces",
-        "forced",
-        "remind",
-        "reminds",
-        "reminded",
-        "instruct",
-        "instructs",
-        "instructed",
-        "encourage",
-        "encourages",
-        "encouraged",
-        "want",
-        "wants",
-        "wanted",
-        "expect",
-        "expects",
-        "expected",
-        "require",
-        "requires",
-        "required",
-    ])
+    token.has(classes::OBJECT_CONTROL)
 }
 
 pub(super) fn category(token: Token<'_>) -> PropositionKind {
-    if token.in_set(&[
-        "say",
-        "says",
-        "said",
-        "tell",
-        "tells",
-        "told",
-        "ask",
-        "asks",
-        "asked",
-        "reply",
-        "replied",
-        "answer",
-        "answered",
-        "announce",
-        "announced",
-        "warn",
-        "warned",
-        "report",
-        "reported",
-        "whisper",
-        "whispered",
-        "explain",
-        "explained",
-        "shout",
-        "shouted",
-        "claim",
-        "claims",
-        "claimed",
-        "deny",
-        "denies",
-        "denied",
-        "order",
-        "orders",
-        "ordered",
-    ]) {
-        Communication
-    } else if token.in_set(&[
-        "know",
-        "knows",
-        "knew",
-        "known",
-        "learn",
-        "learns",
-        "learned",
-        "learnt",
-        "discover",
-        "discovered",
-        "realize",
-        "realized",
-        "realise",
-        "realised",
-        "remember",
-        "remembered",
-    ]) {
-        Knowledge
-    } else if token.in_set(&[
-        "believe",
-        "believes",
-        "believed",
-        "think",
-        "thinks",
-        "thought",
-        "suspect",
-        "suspects",
-        "suspected",
-        "assume",
-        "assumed",
-        "doubt",
-        "doubted",
-    ]) {
-        Belief
-    } else if token.in_set(&[
-        "intend", "intends", "intended", "plan", "plans", "planned", "aim", "aims", "aimed",
-    ]) {
-        Intention
-    } else if token.in_set(&[
-        "want", "wants", "wanted", "hope", "hopes", "hoped", "wish", "wishes", "wished", "seek",
-        "seeks", "sought",
-    ]) {
-        Goal
-    } else if token.in_set(&[
-        "promise", "promises", "promised", "pledge", "pledges", "pledged", "vow", "vows", "vowed",
-        "swear", "swore", "agree", "agrees", "agreed",
-    ]) {
-        Commitment
-    } else if token.in_set(&[
-        "resolve", "resolves", "resolved", "decide", "decides", "decided", "settle", "settles",
-        "settled",
-    ]) {
-        Resolution
-    } else if token.in_set(&["become", "becomes", "became"]) {
-        StateChange
-    } else {
-        Action
-    }
+    const KINDS: [(Classes, PropositionKind); 8] = [
+        (classes::COMMUNICATION, Communication),
+        (classes::KNOWLEDGE, Knowledge),
+        (classes::BELIEF, Belief),
+        (classes::INTENTION, Intention),
+        (classes::GOAL, Goal),
+        (classes::COMMITMENT, Commitment),
+        (classes::RESOLUTION, Resolution),
+        (classes::CHANGE, StateChange),
+    ];
+    KINDS
+        .iter()
+        .find(|(class, _)| token.has(*class))
+        .map_or(Action, |(_, kind)| *kind)
 }
 
 pub(super) struct Form {

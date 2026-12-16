@@ -11,7 +11,9 @@ mod joint;
 pub mod narrative_model;
 #[cfg(all(test, feature = "model"))]
 mod onnx_test;
+mod parallel;
 mod propositions;
+mod questions;
 mod series;
 #[cfg(feature = "model")]
 pub mod speaker_model;
@@ -34,6 +36,7 @@ pub use heuristic::{
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;
+pub use questions::{AskedLine, AskedPerson, SpeakerQuestion};
 pub use series::{
     ChapterInput, ChapterPosition, ChapterSpan, Series, SeriesAggregate, SeriesDelta,
 };

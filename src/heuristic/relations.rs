@@ -1,5 +1,6 @@
 pub(super) mod aggregate;
 pub(super) mod attributes;
+pub(super) mod clauses;
 pub(super) mod cooccurrence;
 pub(super) mod knowledge;
 pub(super) mod objects;
@@ -8,14 +9,19 @@ use super::dialogue::quotes::QuoteMap;
 use super::entities::kinds::{classify, Kind};
 use super::entities::register::Register;
 use super::entities::EntityCandidate;
-use super::pack::{among, is_symmetric, lists, LanguagePack, Slot, VerbRule};
-use crate::types::RelationshipState;
+use super::pack::{among, is_symmetric, lists, LanguagePack, PhraseRule, Slot, VerbRule};
+use crate::types::{Gender, RelationshipState, TripleCandidate};
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 pub struct Scope<'a> {
     pub register: &'a Register,
     pub quotes: &'a QuoteMap,
+    /// Whether every pronoun left among the mentions was weighed and found likely enough.
+    pub weighed: bool,
+    /// One-word names that the document writes in lowercase at least as often, and whether they
+    /// only ever open a sentence.
+    pub ordinary: &'a BTreeMap<String, bool>,
 }
 
 pub struct RelationCandidate {
@@ -351,7 +357,9 @@ fn of_genitive_noun<'a>(between: &'a str, pack: &LanguagePack) -> Option<&'a str
     };
 
     let mut words = rest.split_whitespace();
-    if words.next_back()? != pack.genitive_link {
+    let link = words.next_back()?;
+    // “Dorin is brother to Lord Corwin.”
+    if link != pack.genitive_link && (pack.genitive_link, link) != ("of", "to") {
         return None;
     }
     let noun = words.next_back()?;
@@ -429,7 +437,41 @@ fn find_relation_pattern<'a>(
     }
 
     let found = match_pair(text, subj, obj, pack, scope, between, gap, stance)?;
-    (!index().conditioned_before(subj.start)).then_some(found)
+    // In “Marjorie and Allan, Brenda's mother, Tony's aunt”, the mother is another guest.
+    let holder = if found.swapped { obj } else { subj };
+    let title = holder.normalized.split('_').next().unwrap_or("");
+    let gender = if pack.masculine_titles.contains(&title) {
+        Some(Gender::Masculine)
+    } else if pack.feminine_titles.contains(&title) {
+        Some(Gender::Feminine)
+    } else if between.contains(',') {
+        super::entities::given::gender(&holder.normalized)
+    } else {
+        // “Will is Elena's sister” says so outright.
+        None
+    };
+    if found.role.is_some()
+        && [subj, obj]
+            .iter()
+            .any(|m| kind_of(text, m, pack, scope) == Kind::Place)
+    {
+        return None;
+    }
+    if [subj, obj]
+        .iter()
+        .any(|m| super::entities::is_dated(text, m.start, &m.text, pack))
+    {
+        return None;
+    }
+    let unlike = found
+        .role
+        .and_then(super::entities::coreference::role_gender)
+        .zip(gender)
+        .is_some_and(|(role, name)| role != name);
+    (!unlike
+        && !index().conditioned_before(subj.start)
+        && !disbelieved_before(text, subj.start, pack))
+    .then_some(found)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -444,7 +486,8 @@ fn match_pair(
     stance: Stance,
 ) -> Option<PatternMatch> {
     // “To” in a matched phrase can be a preposition rather than an infinitive marker.
-    if !has_infinitive(between, pack) {
+    let kin = between.ends_with(" to ") && of_genitive_noun(between, pack).is_some();
+    if kin || !has_infinitive(between, pack) {
         if let Some(m) = match_rules(text, subj, obj, pack, between, gap) {
             return Some(m.stance(stance));
         }
@@ -669,7 +712,8 @@ pub(super) fn pronoun_fits_phrase(
     if subject {
         word.eq_ignore_ascii_case("i") || lists(pack.subject_pronouns, word)
     } else {
-        object_pronoun_ends_phrase(text, entity.end, pack)
+        !among(&["i", "he", "she", "we", "they"], word)
+            && object_pronoun_ends_phrase(text, entity.end, pack)
     }
 }
 
@@ -687,8 +731,23 @@ fn object_pronoun_ends_phrase(text: &str, from: usize, pack: &LanguagePack) -> b
     }
 }
 
-fn kind_of(text: &str, entity: &EntityCandidate, pack: &LanguagePack, scope: &Scope) -> Kind {
-    classify(text, entity, scope.register, pack)
+/// What a mention names, where a relation needs a person and nothing but its capital says so.
+pub(super) fn kind_of(
+    text: &str,
+    entity: &EntityCandidate,
+    pack: &LanguagePack,
+    scope: &Scope,
+) -> Kind {
+    match classify(text, entity, scope.register, pack) {
+        Kind::Person | Kind::Unknown
+            if !entity.pronoun && scope.register.is_setting(&entity.normalized) =>
+        {
+            Kind::Place
+        }
+        Kind::Unknown if scope.ordinary.contains_key(&entity.normalized) => Kind::Thing,
+        Kind::Person if scope.ordinary.get(&entity.normalized) == Some(&true) => Kind::Thing,
+        kind => kind,
+    }
 }
 
 fn window_tokens(between: &str) -> Option<Vec<&str>> {
@@ -774,12 +833,126 @@ fn match_phrase_rules(
             if rule.relation == "knows" && knowledge::opens_complement(&text[obj.end..]) {
                 continue;
             }
+            let after = &text[obj.end..];
+            if !rule.passive && takes_more(&rest, after, pack)
+                || !rule.passive
+                    && !tokens[..split].iter().any(|w| w.starts_with("d"))
+                    && lacks_subject(&rest, rule, text, subj)
+                || split == 0 && rest.starts_with("in ") && after.starts_with('!')
+                || rule.relation == "spouse_of"
+                    && text[..subj.start]
+                        .split_whitespace()
+                        .next_back()
+                        .is_some_and(|w| among(&["before", "until", "till"], w))
+            {
+                continue;
+            }
             return Some(
                 PatternMatch::new(rule.relation, rule.rule, rule.base, gap).swapped(rule.passive),
             );
         }
     }
     None
+}
+
+/// Whether what follows the person changes what the verb says: “saved her that errand”, “taught me
+/// to be vain”, “beat him by five”, “struck me as sulky”, “proposed to her that they should go”.
+fn takes_more(verb: &str, after: &str, pack: &LanguagePack) -> bool {
+    let mut words = after.split_whitespace();
+    let next = words.next().unwrap_or("");
+    match verb.split(' ').next_back().unwrap_or("") {
+        "saved" | "saves" | "save" => {
+            after.starts_with(' ')
+                && (lists(pack.determiners, next)
+                    || among(&["that", "this", "some", "any", "much", "trouble"], next))
+        }
+        "taught" | "teaches" | "teach" => {
+            among(&["to", "that", "how", "what", "not"], next)
+                || next == "a" && words.next().is_some_and(|word| word.starts_with("lesson"))
+        }
+        "beat" | "beats" => among(&["by", "at", "to", "in"], next),
+        "struck" | "strikes" | "strike" | "slapped" | "slaps"
+            if [
+                " on the back",
+                " on the shoulder",
+                " on his back",
+                " on his shoulder",
+            ]
+            .iter()
+            .any(|friendly| after.starts_with(friendly)) =>
+        {
+            true
+        }
+        "raised" | "raises" | "raise" => among(&["in", "up", "from", "out", "to", "onto"], next),
+        "struck" | "strikes" | "strike" => {
+            after
+                .split(['.', ';', '!', '?'])
+                .next()
+                .is_some_and(|rest| rest.contains(" as being "))
+                || next == "as"
+                    && words.next().is_some_and(|word| {
+                        word.starts_with(char::is_lowercase)
+                            && !among(&["the", "his", "her", "their", "if"], word)
+                            && !lists(pack.subject_pronouns, word)
+                    })
+        }
+        "to" if verb.starts_with("propose") => {
+            among(&["that", "to", "a", "an", "some", "another"], next)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a phrase opens with a verb form that “he” or one named person cannot take, as in
+/// “Fanny live with me!” or “see Nora help Dev”.
+fn lacks_subject(phrase: &str, rule: &PhraseRule, text: &str, subj: &EntityCandidate) -> bool {
+    let (verb, _) = phrase.split_once(' ').unwrap_or((phrase, ""));
+    let inflected = rule.phrases.iter().any(|other| {
+        let other = other.split(' ').next().unwrap_or("");
+        other
+            .strip_prefix(verb)
+            .is_some_and(|end| matches!(end, "s" | "es"))
+    });
+    let alone = if subj.pronoun {
+        among(&["he", "she"], &subj.text)
+    } else {
+        !text[..subj.start].trim_end().ends_with(" and")
+    };
+    inflected && alone
+}
+
+/// Whether the words before a clause deny it or only suppose it, as in “do not fancy that” and “in
+/// case”.
+fn disbelieved_before(text: &str, from: usize, pack: &LanguagePack) -> bool {
+    let before = text[..from].trim_end();
+    if [" in case", " as though", " lest", " not that", "Not that"]
+        .iter()
+        .any(|supposed| before.ends_with(supposed))
+    {
+        return true;
+    }
+    let opening = before.strip_suffix(" that").unwrap_or(before);
+    if ["Suppose", "Supposing", " supposing"]
+        .iter()
+        .any(|supposed| opening.ends_with(supposed))
+    {
+        return true;
+    }
+    let mut words = before
+        .split_whitespace()
+        .rev()
+        .take_while(|word| !word.ends_with(['.', ';', ':', '!', '?']))
+        .skip_while(|word| *word == "that");
+    words.next().is_some_and(|verb| {
+        among(
+            &[
+                "fancy", "think", "believe", "suppose", "imagine", "pretend", "say",
+            ],
+            verb,
+        )
+    }) && words.take(2).any(|word| {
+        lists(pack.negators, word) || word.ends_with("n't") || word.ends_with("n\u{2019}t")
+    })
 }
 
 fn match_plural_pair(
@@ -800,8 +973,13 @@ fn match_plural_pair(
     }
     let mut words = text[obj.end..]
         .split(|c: char| !c.is_alphabetic() && c != '\'')
-        .filter(|w| !w.is_empty());
-    if !lists(pack.plural_copulas, words.next()?) {
+        .filter(|w| !w.is_empty())
+        .peekable();
+    let copula = words.next()?;
+    let perfect = among(&["had", "have"], copula);
+    if !lists(pack.plural_copulas, copula)
+        && !(perfect && words.next_if(|w| w.eq_ignore_ascii_case("been")).is_some())
+    {
         return None;
     }
     let mut word = words.next()?;
@@ -876,8 +1054,7 @@ fn match_kin_prefix(
     if !rest.starts_with(' ') {
         return None;
     }
-    if pronoun_possessor
-        && rest.trim_end().ends_with(',')
+    if rest.trim_end().ends_with(',')
         && !text[obj.end..]
             .trim_start()
             .starts_with([',', '.', ';', '?', '!', '”', '"'])
@@ -934,7 +1111,7 @@ fn match_pronoun_possessive(
     if !obj.pronoun
         || subj.pronoun
         || !lists(pack.possessive_pronouns, &obj.text)
-        || !is_possessive_link(between, pack)
+        || !(between == " " || is_possessive_link(between, pack))
     {
         return None;
     }
@@ -975,7 +1152,8 @@ fn is_first_person(entity: &EntityCandidate, pack: &LanguagePack) -> bool {
 }
 
 fn possessor_is_sure(pronoun: &EntityCandidate, scope: &Scope, pack: &LanguagePack) -> bool {
-    is_first_person(pronoun, pack)
+    scope.weighed
+        || is_first_person(pronoun, pack)
         || scope
             .register
             .allows(&pronoun.text, &pronoun.normalized, pack)
@@ -1009,7 +1187,10 @@ fn match_rules(
     }
 
     if let Some(noun) = of_genitive_noun(between, pack) {
-        if !opens_possessive(text, obj.end, pack) {
+        // “A friend of her brother-in-law” is not her friend.
+        if !opens_possessive(text, obj.end, pack)
+            && (!obj.pronoun || object_pronoun_ends_phrase(text, obj.end, pack))
+        {
             if let Some((role, relation, base)) =
                 pack.possessive_nouns.iter().find(|(n, _, _)| *n == noun)
             {
@@ -1058,7 +1239,9 @@ fn match_verb_rules(between: &str, rules: &[VerbRule], gap: usize) -> Option<Pat
     rules
         .iter()
         .find(|rule| {
-            between.contains(rule.marker) && rule.also.map_or(true, |also| between.contains(also))
+            between.contains(rule.marker)
+                && rule.also.map_or(true, |also| between.contains(also))
+                && !(rule.marker.trim_start() == "work" && is_employment_sought(between))
         })
         .map(|rule| {
             let passive = rule
@@ -1066,6 +1249,40 @@ fn match_verb_rules(between: &str, rules: &[VerbRule], gap: usize) -> Option<Pat
                 .is_some_and(|marker| between.contains(marker));
             PatternMatch::new(rule.relation, rule.rule, rule.base, gap).swapped(passive)
         })
+}
+
+/// Whether “work” is what someone wants, finds or does, as in “had wanted work at Oniton”.
+fn is_employment_sought(between: &str) -> bool {
+    const HELPERS: &[&str] = &[
+        "to", "do", "does", "did", "not", "will", "would", "can", "could", "must", "who", "all",
+        "both", "still", "also", "now",
+    ];
+    let mut before = "";
+    for word in between.split_whitespace() {
+        if word == "work" {
+            return !(before.is_empty()
+                || before.ends_with("ly")
+                || before.ends_with("n't")
+                || HELPERS.contains(&before));
+        }
+        before = word;
+    }
+    false
+}
+
+/// Whether a person's title allows their part in a family: “my aunt Bertram” is not Mr. Bertram,
+/// though the shared surname may have joined them.
+pub fn suits_title(fact: &TripleCandidate, pack: &LanguagePack) -> bool {
+    let title = fact.subject.split('_').next().unwrap_or("");
+    let role = fact
+        .relation
+        .strip_suffix("_of")
+        .and_then(|role| super::entities::coreference::role_gender(&role.replace('_', "-")));
+    match role {
+        Some(Gender::Feminine) => !pack.masculine_titles.contains(&title),
+        Some(Gender::Masculine) => !pack.feminine_titles.contains(&title),
+        None => true,
+    }
 }
 
 /// Map a relation through the caller's ontology, falling back to the original label.
@@ -1149,9 +1366,12 @@ mod timing {
             let entities = crate::heuristic::extract_entities(&text, &BTreeMap::new());
             let register = Register::default();
             let quotes = QuoteMap::default();
+            let ordinary = BTreeMap::new();
             let scope = Scope {
+                ordinary: &ordinary,
                 register: &register,
                 quotes: &quotes,
+                weighed: false,
             };
             let started = std::time::Instant::now();
             let found = extract_relations(&text, &entities, &BTreeMap::new(), &ENGLISH, &scope);

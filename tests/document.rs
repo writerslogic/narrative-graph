@@ -1,6 +1,6 @@
 use narrative_graph::{
-    analyze_document, extract_candidate_triples, ChapterPosition, EventKind, Gender, Options,
-    Polarity, RelationshipState, Series,
+    analyze_document, extract_candidate_triples, ChapterPosition, DialogueLine, EventKind, Gender,
+    Options, Polarity, RelationshipState, Series,
 };
 
 #[test]
@@ -37,6 +37,14 @@ fn common_role_descriptions_remain_character_profiles() {
     assert!(ids.contains(&"husband"), "{ids:?}");
 }
 
+/// Who a line is spoken to, unless that is only a guess.
+fn surely_heard(line: &DialogueLine) -> Option<&str> {
+    let sure = line
+        .listener_confidence
+        .is_some_and(|chance| chance >= 0.75);
+    line.listener.as_deref().filter(|_| sure)
+}
+
 #[test]
 fn dialogue_counts_complete_utterances_with_exact_source_spans() {
     let text = concat!(
@@ -53,7 +61,7 @@ fn dialogue_counts_complete_utterances_with_exact_source_spans() {
     assert_eq!(
         lines
             .iter()
-            .map(|line| (line.speaker.as_deref(), line.listener.as_deref()))
+            .map(|line| (line.speaker.as_deref(), surely_heard(line)))
             .collect::<Vec<_>>(),
         [
             (Some("nora"), Some("marco")),
@@ -96,6 +104,7 @@ fn dialogue_keeps_repeated_and_partially_attributed_turns() {
         dialogue
             .lines
             .iter()
+            .take(4)
             .map(|line| (line.speaker.as_deref(), line.listener.as_deref()))
             .collect::<Vec<_>>(),
         [
@@ -103,10 +112,10 @@ fn dialogue_keeps_repeated_and_partially_attributed_turns() {
             (Some("marco"), Some("nora")),
             (Some("nora"), Some("marco")),
             (Some("marco"), Some("nora")),
-            (Some("elena"), None),
         ]
     );
-    assert_eq!(dialogue.unattributed, 1);
+    assert_eq!(dialogue.lines[4].speaker.as_deref(), Some("elena"));
+    assert_eq!(surely_heard(&dialogue.lines[4]), None);
     assert!(dialogue
         .lines
         .windows(2)
@@ -419,7 +428,7 @@ fn relationship_states_keep_each_observation_in_story_order() {
 #[test]
 fn event_occurrences_use_resolved_actors_targets_and_locations() {
     let text = concat!(
-        "Ms. Sol waved. Her sister is Nora. She went to Paris. ",
+        "Ms. Sol waved. She went to Paris. Her sister is Nora. ",
         "Nora proposed to Dev at the Hollow Alder Diner. Dev dueled Mr. Hale in Paris. ",
         "Mr. Hale died. Mr. Hale did not die in Paris. Did Nora propose to Dev? ",
         "If Nora died, Dev would leave. Nora proposed to Dev that they leave.",

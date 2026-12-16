@@ -554,7 +554,12 @@ pub(super) fn relate_turns(
         let answers = |other: Option<&DialogueLine>| {
             other.is_some_and(|other| other.speaker.as_deref() == Some(listener))
         };
-        if speaker != listener
+        // Lines read without weighing who speaks carry no chance, and count as before.
+        let sure = [line.confidence, line.listener_confidence]
+            .iter()
+            .all(|chance| chance.map_or(true, |chance| chance >= super::WORTH_QUOTING));
+        if sure
+            && speaker != listener
             && (answers(lines.get(i + 1)) || answers(i.checked_sub(1).map(|i| &lines[i])))
         {
             *exchanges.entry(pair(speaker, listener)).or_default() += 1;
@@ -980,6 +985,8 @@ mod tests {
             spoken_spans: spans,
             tag_span: None,
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         }
     }
 

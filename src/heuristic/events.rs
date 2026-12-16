@@ -22,24 +22,25 @@ const MAX_DEPTH: usize = 6;
 
 mod arguments;
 mod chronology;
+mod classes;
 mod dependency;
 mod qualifiers;
 mod responses;
 mod state;
 mod syntax;
 
-pub(super) fn qualify_turns_and_propositions(text: &str, document: &mut crate::DocumentAnalysis) {
-    qualifiers::qualify(text, document);
+pub(super) fn qualify_turns_and_propositions(
+    text: &str,
+    document: &mut crate::DocumentAnalysis,
+    threads: usize,
+) {
+    qualifiers::qualify(text, document, threads);
     document.dialogue.responses =
         responses::extract(text, &document.dialogue, &document.propositions);
 }
 
 pub(super) fn is_communication_verb(word: &str) -> bool {
-    category(Token {
-        word,
-        span: [0, word.len()],
-        entity: None,
-    }) == Communication
+    category(Token::new(word, [0, word.len()], None)) == Communication
 }
 
 pub(super) fn narrative_subject(text: &str, mentions: &[EntityCandidate]) -> Option<usize> {
@@ -67,7 +68,30 @@ pub(super) struct Reader<'a> {
     recovered: &'a [Span],
     previous: Range<usize>,
     passage_start: bool,
-    calendar: Option<CalendarAnchor>,
+    calendar: Calendar,
+}
+
+/// The dated assertions at either end of what a reader has read. The first one waits for the last
+/// one before it, which another reader may hold.
+#[derive(Default)]
+pub(super) struct Calendar {
+    /// With the number of links read before it.
+    first: Option<(CalendarAnchor, usize)>,
+    last: Option<CalendarAnchor>,
+}
+
+impl Calendar {
+    /// Continue with what was read next, adding the link between the two to `links`.
+    pub fn append(&mut self, next: Self, links: &mut Vec<PropositionLink>) {
+        if let (Some(last), Some((first, at))) = (&self.last, &next.first) {
+            if let Some(link) = first.order_after(last) {
+                links.insert(*at, link);
+            }
+        }
+        if next.last.is_some() {
+            self.last = next.last;
+        }
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -77,8 +101,17 @@ impl<'a> Reader<'a> {
             recovered,
             previous: 0..0,
             passage_start: false,
-            calendar: None,
+            calendar: Calendar::default(),
         }
+    }
+
+    /// Forget the dates read so far, which belong to another reader.
+    pub fn begin_calendar(&mut self) {
+        self.calendar = Calendar::default();
+    }
+
+    pub fn into_calendar(self) -> Calendar {
+        self.calendar
     }
 
     pub fn break_paragraph(&mut self) {
@@ -177,14 +210,11 @@ impl<'a> Reader<'a> {
                     _ => None,
                 };
                 if let Some(anchor) = anchor {
-                    if let Some(link) = self
-                        .calendar
-                        .as_ref()
-                        .and_then(|prev| anchor.order_after(prev))
-                    {
-                        parser.links.push(link);
+                    match &self.calendar.last {
+                        Some(last) => parser.links.extend(anchor.order_after(last)),
+                        None => self.calendar.first = Some((anchor.clone(), parser.links.len())),
                     }
-                    self.calendar = Some(anchor);
+                    self.calendar.last = Some(anchor);
                 }
                 if let (Some(c), Some(cue), Some(head)) = (connective, signal, current) {
                     if matches!(

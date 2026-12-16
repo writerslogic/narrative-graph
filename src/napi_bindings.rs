@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod document;
 pub mod evidence;
 mod offsets;
+pub mod questions;
 pub mod series;
 // The generated registration is compiled out of unit tests, which leaves these
 // private-module functions unreferenced there.

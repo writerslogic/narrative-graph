@@ -96,7 +96,8 @@ pub(super) fn continuation(tokens: &[Token<'_>]) -> Option<Continuation> {
     })
 }
 
-pub(super) struct CalendarAnchor {
+#[derive(Clone)]
+pub(in crate::heuristic) struct CalendarAnchor {
     predicate: Span,
     cue: Span,
     first_day: u32,

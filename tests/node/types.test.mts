@@ -4,6 +4,10 @@ import binding, {
   extractCandidateTriplesNapi,
   NarrativeSeries,
   SpeakerModel,
+  speakerAnswers,
+  speakerQuestions,
+  type NapiResolvedSpeaker,
+  type NapiSpeakerQuestion,
   type SpeakerAnalysis,
   type SpeakerCharacter,
   type SpeakerQuote,
@@ -61,6 +65,12 @@ const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.',
 void decoded
 const confidence: number | undefined = document.timeline[0]?.calibratedConfidence
 const unattributed: number = document.dialogue.unattributed
+const speakerChance: number | undefined = document.dialogue.lines[0]?.confidence
+const listenerChance: number | undefined = document.dialogue.lines[0]?.listenerConfidence
+const pronounChance: number | undefined = document.mentions[0]?.confidence
+const question: NapiSpeakerQuestion | undefined = speakerQuestions('Cass met Nora.', opts, 0.85)[0]
+const answers: NapiResolvedSpeaker[] = question ? speakerAnswers(question, '{"1":"A"}', 0.6) : []
+void [speakerChance, listenerChance, pronounChance, answers]
 const speaker: string | undefined = document.dialogue.lines[0]?.speaker
 const spokenSpans: number[][] | undefined = document.dialogue.lines[0]?.spokenSpans
 const tagSpan: number[] | undefined | null = document.dialogue.lines[0]?.tagSpan

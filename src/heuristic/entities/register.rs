@@ -24,8 +24,12 @@ struct Entry {
     listed: bool,
     locative: bool,
     elsewhere: bool,
+    sightings: u32,
+    /// Sightings as somewhere to be: “in Bath”, or “at Vevey” where nobody looks or laughs at it.
+    inside: u32,
 }
 
+const CONTAINERS: &[&str] = &["in", "into", "within", "en"];
 const TITLE: u32 = 4;
 const SIGHTING: u32 = 1;
 
@@ -116,6 +120,11 @@ impl Register {
                 entry.listed = true;
                 entry.established = true;
             }
+            entry.sightings += 1;
+            entry.inside += u32::from(
+                preceded_by(sentence, mention.start, CONTAINERS)
+                    || stands_at(sentence, mention.start),
+            );
             if preceded_by(sentence, mention.start, pack.locative_prepositions) {
                 entry.locative = true;
             } else {
@@ -186,6 +195,16 @@ impl Register {
         self.entries
             .get(name)
             .is_some_and(|e| Entry::wins(e.thing(), e.personal()))
+    }
+
+    /// Whether a name without a title is often somewhere to be, more often than “he” or “she”
+    /// follows it. Only relations ask; the fitted readers were trained without it.
+    pub fn is_setting(&self, name: &str) -> bool {
+        self.entries.get(name).is_some_and(|e| {
+            !(e.masculine_title || e.feminine_title)
+                && e.inside > e.personal()
+                && e.inside.saturating_mul(5) >= e.sightings
+        })
     }
 
     pub fn is_established(&self, name: &str) -> bool {
@@ -302,6 +321,24 @@ fn is_subject_pronoun(word: &str, pack: &LanguagePack) -> bool {
             .iter()
             .chain(["we", "you"].iter())
             .any(|p| word.eq_ignore_ascii_case(p))
+}
+
+/// Whether “at” before `start` is where something is, rather than what someone looks or laughs at.
+fn stands_at(sentence: &str, start: usize) -> bool {
+    const AIMED: &[&str] = &[
+        "aim", "angr", "annoy", "astonish", "back", "bark", "directly", "down", "fl", "frown",
+        "furious", "gaz", "glanc", "glar", "grin", "hiss", "keen", "laugh", "leer", "look", "mad",
+        "nod", "out", "over", "peep", "peer", "point", "round", "scowl", "scream", "shock",
+        "shout", "shr", "smil", "snap", "sneer", "star", "straight", "surpris", "swear", "swore",
+        "threw", "throw", "up", "wink", "yell",
+    ];
+    let mut before = sentence[..start].split_whitespace().rev();
+    before
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("at"))
+        && before.next().map_or(true, |word| {
+            !AIMED.iter().any(|verb| word.starts_with(verb))
+        })
 }
 
 fn preceded_by(sentence: &str, start: usize, words: &[&str]) -> bool {

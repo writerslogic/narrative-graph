@@ -300,10 +300,19 @@ fn a_unique_narrative_subject_can_ground_an_unresolved_pronoun() {
         .any(|m| { m.id == "nora" && &text[m.span[0]..m.span[1]] == "She" }));
     let ambiguous = "Nora met Iris. She sat down.";
     let document = analyze_document(ambiguous, &Options::default()).unwrap();
-    assert!(document
+    let doubtful = document
         .mentions
         .iter()
-        .all(|m| &ambiguous[m.span[0]..m.span[1]] != "She"));
+        .find(|m| &ambiguous[m.span[0]..m.span[1]] == "She");
+    assert!(
+        doubtful.map_or(true, |m| m.confidence.unwrap() < 0.8),
+        "{doubtful:?}"
+    );
+    assert!(document
+        .propositions
+        .iter()
+        .filter(|p| &ambiguous[p.predicate[0]..p.predicate[1]] == "sat")
+        .all(|p| p.arguments.iter().all(|a| a.entity.is_none())));
 }
 
 #[test]
@@ -406,14 +415,18 @@ fn consecutive_untagged_actions_keep_the_explicit_narrative_subject() {
 }
 
 #[test]
-fn a_new_paragraph_does_not_extend_an_unconfirmed_subject_chain() {
-    let text = "Nora took a chair. She stepped back.\n\nShe sat down.";
-    let graph = narrative_graph::analyze_document(text, &Default::default()).unwrap();
-    let start = text.rfind("She").unwrap();
-    assert!(!graph
-        .mentions
-        .iter()
-        .any(|mention| { mention.id == "nora" && mention.span == [start, start + "She".len()] }));
+fn a_new_paragraph_makes_a_subject_chain_less_likely() {
+    let chance = |text: &str| {
+        let graph = narrative_graph::analyze_document(text, &Default::default()).unwrap();
+        let start = text.rfind("She").unwrap();
+        let mention = graph
+            .mentions
+            .into_iter()
+            .find(|m| m.id == "nora" && m.span == [start, start + "She".len()]);
+        mention.unwrap().confidence.unwrap()
+    };
+    let apart = chance("Nora took a chair. She stepped back.\n\nShe sat down.");
+    assert!(apart < chance("Nora took a chair. She stepped back. She sat down."));
 }
 
 #[test]

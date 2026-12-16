@@ -1,8 +1,8 @@
 //! Document-wide counts of how each word is written, built on first use and shared by every pass.
 
 use std::borrow::Cow;
-use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Default)]
 struct Uses {
@@ -15,14 +15,14 @@ struct Uses {
 
 pub(super) struct WordTable<'a> {
     text: &'a str,
-    uses: OnceCell<HashMap<Cow<'a, str>, Uses>>,
+    uses: OnceLock<HashMap<Cow<'a, str>, Uses>>,
 }
 
 impl<'a> WordTable<'a> {
     pub fn new(text: &'a str) -> Self {
         Self {
             text,
-            uses: OnceCell::new(),
+            uses: OnceLock::new(),
         }
     }
 

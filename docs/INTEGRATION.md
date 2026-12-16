@@ -320,10 +320,35 @@ analyzeDocumentNapi(text, opts, {
 })
 ```
 
-They fill gaps and never replace what the reader resolved. A name must match one
+Supplied mentions fill gaps. Supplied speakers are weighed by `confidence`
+against the reader's own: one that agrees makes the line surer, and a surer one
+replaces a guess. A speech tag always stands. A name must match one
 character the text or options already establish. `evidence.subject.supplied` and
 `dialogue.lines[].supplied` show where they were used. The CLI reads the same
 object from `--resolved FILE`, with UTF-8 byte offsets.
+
+### Uncertain speakers
+
+`confidence` on a dialogue line is the chance that its speaker is right. Ask a
+language model, or a person, about the lines below 0.85:
+
+```ts
+const first = analyzeDocumentNapi(text, opts) // show this at once
+const speakers = []
+for (const question of speakerQuestions(text, opts)) {
+  const reply = await askModel(question.prompt) // such as {"1":"A","2":"C"}
+  speakers.push(...speakerAnswers(question, reply, 0.6))
+}
+const refined = analyzeDocumentNapi(text, opts, { speakers })
+```
+
+The last argument of `speakerAnswers` is how often this answerer is right. Too
+high a value lets its mistakes replace good answers, so measure it, or start at
+0.6. Answer in any order, or only in part. In Rust, use
+`DocumentAnalysis::speaker_questions`, `SpeakerQuestion::prompt` and
+`SpeakerQuestion::answers`. On the command line,
+`narrative-graph document chapter.txt --ask http://127.0.0.1:8080` does all of
+this with a local model server, for at most `--ask-seconds`.
 
 ### Updating a graph after an edit
 

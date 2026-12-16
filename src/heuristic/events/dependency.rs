@@ -114,11 +114,7 @@ impl<'a> DependencyForest<'a> {
 
     fn token(&self, i: usize) -> Token<'a> {
         let span @ [a, b] = self.tokens[i].span;
-        Token {
-            span,
-            word: &self.text[a..b],
-            entity: None,
-        }
+        Token::new(&self.text[a..b], span, None)
     }
 
     fn is_predicate(&self, i: usize) -> bool {

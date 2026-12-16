@@ -1108,6 +1108,8 @@ mod tests {
             spoken_spans: vec![[start, end]],
             tag_span: None,
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         };
         let dialogue = crate::types::Dialogue {
             lines: vec![line(hush), line((run.0, run.1 - 1))],
@@ -1140,6 +1142,8 @@ mod quotation_overlap_tests {
                     spoken_spans: vec![[start, end]],
                     tag_span: None,
                     supplied: false,
+                    confidence: None,
+                    listener_confidence: None,
                 })
                 .collect(),
             ..Default::default()

@@ -212,13 +212,16 @@ pub enum MentionKind {
     Description,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct CharacterMention {
     pub id: String,
     pub kind: MentionKind,
     pub span: [usize; 2],
+    /// How likely the words mean this person, from 0 to 1, where the reader weighed it: for “he”,
+    /// “she” and their forms. `None` elsewhere.
+    pub confidence: Option<f32>,
 }
 
 /// Document evidence in source order. Timeline entries include repeated observations.
@@ -245,7 +248,7 @@ pub struct DocumentAnalysis {
     pub proposition_links: Vec<PropositionLink>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct DialogueLine {
@@ -261,10 +264,18 @@ pub struct DialogueLine {
     /// The speaker came from the caller's [`ResolvedSpeaker`] evidence, not from the text.
     #[cfg_attr(feature = "serde", serde(default))]
     pub supplied: bool,
+    /// The chance, from 0 to 1, that `speaker` is right. Lines at 0.85 or more are right about nine
+    /// times in ten. A speaker the caller supplied carries the caller's confidence, weighed against
+    /// what the text shows. Absent without a speaker, and where the chance has not been measured:
+    /// scripts, quotations inside speech, and languages other than English.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub confidence: Option<f32>,
+    /// How likely `listener` is right, from 0 to 1, where the reader weighed it.
+    pub listener_confidence: Option<f32>,
 }
 
 /// Dialogue lines in source order, including lines with incomplete attribution.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Dialogue {

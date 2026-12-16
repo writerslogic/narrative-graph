@@ -301,6 +301,8 @@ mod tests {
             spoken_spans: vec![[0, 5]],
             tag_span: Some([5, 9]),
             supplied: false,
+            confidence: None,
+            listener_confidence: None,
         }]);
         doc
     }

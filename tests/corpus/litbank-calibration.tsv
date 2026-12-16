@@ -1,14 +1,14 @@
 # Single-review adjudications over source locations in LitBank originals, rev 3e50db0ffc033d7ccbb94f4d88f6b99210328ed8.
 # Book-wise split. See docs/EVALUATION.md for sampling and attribution.
-# split	book	start	end	subject	relation	object	polarity	rule	verdict
+# split	book	start	end	subject	relation	object	polarity	rule	verdict	[withdrawn: no longer predicted, still counted]
 check	145_middlemarch	1597111	1597164	lydgate	speaks_to	mrs_bulstrode	A	dialogue-turn	yes
 check	1400_great_expectations	805119	805175	pip	speaks_to	mr_jaggers	A	dialogue-turn	yes
 check	2005_piccadilly_jim	83087	83094	mr_crocker	speaks_to	bayliss	A	dialogue-turn	yes
-fit	514_little_women	535721	535841	meg	speaks_to	beth	A	dialogue-turn	no
+fit	514_little_women	535721	535841	meg	speaks_to	beth	A	dialogue-turn	no	withdrawn
 fit	113_the_secret_garden	121383	121409	mary	speaks_to	martha	A	dialogue-turn	yes
-fit	208_daisy_miller_a_study	65227	65300	mr_randolph	speaks_to	mrs_miller	A	dialogue-turn	unclear
+fit	208_daisy_miller_a_study	65227	65300	mr_randolph	speaks_to	mrs_miller	A	dialogue-turn	unclear	withdrawn
 fit	44_the_song_of_the_lark	215556	215613	mrs_kronborg	speaks_to	giddy	A	dialogue-turn	yes
-check	550_silas_marner	273754	273767	dolly	speaks_to	master_marner	A	dialogue-vocative	yes
+check	550_silas_marner	273754	273767	dolly	speaks_to	master_marner	A	dialogue-vocative	yes	withdrawn
 check	2641_a_room_with_a_view	191967	191971	cecil	speaks_to	lucy	A	dialogue-vocative	yes
 check	2095_clotelle_a_tale_of_the_southern_states	81681	81686	miss_isabella	speaks_to	henry_linwood	A	dialogue-vocative	no
 check	155_the_moonstone	678228	678237	mr_murthwaite	speaks_to	mr_bruff	A	dialogue-vocative	yes
@@ -32,7 +32,7 @@ fit	6593_history_of_tom_jones_a_foundling	1327309	1327326	mrs_fitzpatrick	cousin
 fit	2807_to_have_and_to_hold	487211	487242	nantauquas	son_of	powhatan	A	of-genitive-son-pattern	yes
 fit	599_vanity_fair	51539	51567	dumdum	daughter_of	cutler	A	of-genitive-daughter-pattern	no
 fit	8867_the_magnificent_ambersons	169264	169295	wilbur	father_of	george	A	kin-prefix-father-pattern	yes
-fit	113_the_secret_garden	18301	18317	maria	sister_of	mrs_medlock	A	kin-prefix-sister-pattern	yes
+fit	113_the_secret_garden	18301	18317	maria	sister_of	mrs_medlock	A	kin-prefix-sister-pattern	yes	withdrawn
 fit	4217_a_portrait_of_the_artist_as_a_young_man	95011	95051	stephen_dedalus	companion_of	uncle_charles	A	possessive-companion-pattern	yes
 fit	208_daisy_miller_a_study	26225	26248	mrs_costello	aunt_of	mr_winterbourne	A	kin-prefix-aunt-pattern	yes
 check	730_oliver_twist	884926	884953	mr_brownlow	adopted	oliver	A	phrase-adopt	yes
@@ -40,28 +40,117 @@ check	145_middlemarch	762921	762939	mr_casaubon	hates	will_ladislaw	A	phrase-hat
 fit	514_little_women	445848	445869	mr_brooke	kissed	meg	A	phrase-kiss	yes
 fit	62_a_princess_of_mars	154512	154532	john_carter	loves	dejah_thoris	A	phrase-love	yes
 fit	3268_the_mysteries_of_udolpho	1046772	1046932	emily	knows_about	bertrand	A	phrase-knows-about	yes
-fit	502_desert_gold	83587	83608	gale	protects	mercedes_castaneda	A	phrase-protect	yes
+fit	502_desert_gold	83587	83608	gale	protects	mercedes_castaneda	A	phrase-protect	yes	withdrawn
 fit	6593_history_of_tom_jones_a_foundling	921831	921854	jones	helps	ensign_northerton	A	phrase-help	yes
-fit	599_vanity_fair	387971	387992	becky_sharp	lives_in	brompton	A	phrase-lives-in	yes
+fit	599_vanity_fair	387971	387992	becky_sharp	lives_in	brompton	A	phrase-lives-in	yes	withdrawn
 check	4300_ulysses	423326	423364	berlin	works_at	rutland	A	relative-works-at-pattern	no
-check	2891_howards_end	573140	573175	laura	works_at	oniton	A	verb-works-at-pattern	no
-check	145_middlemarch	1427666	1427701	lydgate	works_at	hospital	A	verb-works-at-pattern	yes
+check	2891_howards_end	573140	573175	laura	works_at	oniton	A	verb-works-at-pattern	no	withdrawn
+check	145_middlemarch	1427666	1427701	lydgate	works_at	hospital	A	verb-works-at-pattern	yes	withdrawn
 fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	676027	676064	lady_louisa	works_at	lord_merton	A	verb-works-at-pattern	no
 fit	233_sister_carrie_a_novel	79802	79836	drouet	meets	g_w_hurstwood	A	phrase-meet	yes
 fit	113_the_secret_garden	13723	13985	mrs_crawford	speaks_to	mary	A	phrase-told-recipient	yes
-fit	2084_the_way_of_all_flesh	291814	291837	miss_pontifex	lives_in	london	A	phrase-lives-in	yes
+fit	2084_the_way_of_all_flesh	291814	291837	miss_pontifex	lives_in	london	A	phrase-lives-in	yes	withdrawn
 fit	8867_the_magnificent_ambersons	541926	542043	young_akers	speaks_to	fred	A	phrase-told-recipient	yes
 fit	16357_mary_a_fiction	74678	74692	mary	knows	henry	A	phrase-know	yes
-fit	472_the_house_behind_the_cedars	366036	366048	clinton	meets	plato	A	phrase-meet	no
-fit	74_the_adventures_of_tom_sawyer	27677	27689	jeff_thatcher	loves	amy_lawrence	A	phrase-love	no
-fit	3457_the_man_of_the_forest	363470	363492	nature	teacher_of	dale	A	phrase-teach	no
-fit	32_herland	254368	254388	terry	loves	jeff	A	phrase-love	yes
-fit	208_daisy_miller_a_study	12793	12811	germans	meets	mr_winterbourne	A	phrase-meet	no
+fit	472_the_house_behind_the_cedars	366036	366048	clinton	meets	plato	A	phrase-meet	no	withdrawn
+fit	74_the_adventures_of_tom_sawyer	27677	27689	jeff_thatcher	loves	amy_lawrence	A	phrase-love	no	withdrawn
+fit	3457_the_man_of_the_forest	363470	363492	nature	teacher_of	dale	A	phrase-teach	no	withdrawn
+fit	32_herland	254368	254388	terry	loves	jeff	A	phrase-love	yes	withdrawn
+fit	208_daisy_miller_a_study	12793	12811	germans	meets	mr_winterbourne	A	phrase-meet	no	withdrawn
 fit	2852_the_hound_of_the_baskervilles	116115	116135	dr_watson	meets	mrs_barrymore	A	phrase-meet	yes
-fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	197969	198105	lord_orville	speaks_to	mrs_mirvan	A	phrase-told-recipient	yes
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	197969	198105	lord_orville	speaks_to	mrs_mirvan	A	phrase-told-recipient	yes	withdrawn
 fit	974_the_secret_agent_a_simple_tale	65229	65257	comrade_verloc	spouse_of	winnie_verloc	A	phrase-marry	yes
 fit	502_desert_gold	413322	413378	belding	speaks_to	nell	A	dialogue-turn	yes
 fit	367_country_of_the_pointed_firs	170204	170287	mrs_blackett	speaks_to	almira_todd	A	dialogue-turn	yes
 fit	472_the_house_behind_the_cedars	179656	179792	mrs_green	speaks_to	tryon	A	dialogue-turn	no
-fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	593358	593392	lady_louisa	speaks_to	mrs_beaumont	A	dialogue-turn	no
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	593358	593392	lady_louisa	speaks_to	mrs_beaumont	A	dialogue-turn	no	withdrawn
 fit	974_the_secret_agent_a_simple_tale	352445	352499	chief_inspector_heat	speaks_to	comrade_verloc	A	dialogue-turn	yes
+fit	1023_bleak_house	112077	112095	mr_krook	landlord_of	richard	A	kin-prefix-landlord-pattern	no	withdrawn
+fit	1023_bleak_house	155237	155255	mr_jarndyce	friend_of	mr_skimpole	A	kin-prefix-friend-pattern	yes
+fit	1023_bleak_house	436482	436511	caddy	engaged_to	prince_turveydrop	A	phrase-engaged	yes
+fit	1023_bleak_house	511025	511107	esther_summerson	knows_about	ada	A	phrase-knows-about	yes
+check	145_middlemarch	215521	215561	mrs_bulstrode	sister_of	mr_vincy	A	possessive-sister-pattern	yes
+check	145_middlemarch	350109	350158	mrs_farebrother	mother_of	vicar	A	possessive-mother-pattern	yes
+check	145_middlemarch	718076	718088	fred	meets	mary_garth	A	phrase-meet	yes
+check	145_middlemarch	762921	762939	mr_casaubon	hates	will_ladislaw	A	phrase-hate	yes
+fit	2084_the_way_of_all_flesh	185967	185993	jonadab	son_of	rechab	A	of-genitive-son-pattern	yes
+fit	2084_the_way_of_all_flesh	233071	233100	theobald	knows	dr_skinner	A	phrase-know	yes
+fit	2084_the_way_of_all_flesh	345899	345919	miss_charlotte	sister_of	ernest	A	kin-prefix-sister-pattern	yes
+fit	2084_the_way_of_all_flesh	674834	674910	ellen	told_about	ernest	A	phrase-told-topic	yes
+fit	2084_the_way_of_all_flesh	685103	685131	ernest	lives_in	ashpit_place	A	phrase-lives-in	yes
+fit	2084_the_way_of_all_flesh	700230	700250	ernest	loves	handel	A	phrase-love	yes
+fit	2084_the_way_of_all_flesh	702046	702148	narrator	knows_about	ernest	A	phrase-knows-about	yes
+fit	2084_the_way_of_all_flesh	714326	714343	ellen	deceives	ernest	A	phrase-deceive	yes
+fit	2084_the_way_of_all_flesh	720939	720952	narrator	forgives	ernest	A	phrase-forgive	yes
+fit	2084_the_way_of_all_flesh	721480	721500	ellen	spouse_of	ernest	A	phrase-marry	yes
+fit	2084_the_way_of_all_flesh	724994	725008	ernest	hates	ellen	A	phrase-hate	yes
+fit	2084_the_way_of_all_flesh	870932	870974	skinner	daughter_of	dr_skinner	A	possessive-daughter-pattern	yes
+fit	24_o_pioneers	61309	61325	lou	follows	oscar	A	phrase-follow	yes
+fit	24_o_pioneers	165515	165635	alexandra_bergson	knows_about	lou	A	phrase-knows-about	yes
+fit	24_o_pioneers	183714	183749	december_alexandra	contacts	annie_lee	A	phrase-contact	no	withdrawn
+fit	24_o_pioneers	216344	216366	marie	loves	frank_shabata	A	phrase-love	yes
+fit	24_o_pioneers	221887	221910	marie	accompanies	signa	A	phrase-accompany	yes
+fit	24_o_pioneers	234269	234293	angelique	wife_of	amedee_chevalier	A	possessive-wife-pattern	yes
+fit	24_o_pioneers	269893	269910	signa	follows	ivar	A	phrase-follow	yes
+fit	24_o_pioneers	288889	288905	alexandra_bergson	blames	marie	A	phrase-blame	yes
+fit	24_o_pioneers	292114	292130	alexandra_bergson	meets	carl	A	phrase-meet	yes
+fit	27_far_from_the_madding_crowd	203685	203725	gabriel_oak	knows_about	boldwood	A	phrase-knows-about	yes
+fit	27_far_from_the_madding_crowd	370631	370653	bathsheba	kissed	liddy	A	phrase-kiss	yes
+fit	27_far_from_the_madding_crowd	429287	429299	narrator	loves	fanny_robin	A	phrase-love	no
+fit	27_far_from_the_madding_crowd	619976	619999	troy	follows	fanny_robin	A	phrase-follow	no	withdrawn
+fit	27_far_from_the_madding_crowd	644053	644078	tom_king	friend_of	turpin	A	possessive-friend-pattern	yes
+fit	2814_dubliners	160446	160534	maria	knows_about	jack_mooney	A	phrase-knows-about	no
+fit	2852_the_hound_of_the_baskervilles	116115	116135	dr_watson	meets	mrs_barrymore	A	phrase-meet	yes
+fit	2852_the_hound_of_the_baskervilles	306617	306671	rodger_baskerville	brother_of	sir_charles	A	of-genitive-brother-pattern	yes
+fit	432_the_ambassadors	546643	546679	mrs_pocock	knows_about	miss_gostrey	A	phrase-knows-about	yes
+fit	434_the_circular_staircase	42924	42935	miss_innes	meets	miss_liddy	A	phrase-meet	yes
+fit	434_the_circular_staircase	131861	131878	miss_innes	follows	thomas_johnson	A	phrase-follow	yes
+fit	434_the_circular_staircase	143009	143034	mrs_armstrong	cousin_of	ogden_fitzhugh	A	kin-prefix-cousin-pattern	yes
+fit	434_the_circular_staircase	163976	163993	miss_innes	knows	sam_huston	A	phrase-know	yes
+fit	434_the_circular_staircase	295741	295805	miss_liddy	knows_about	miss_innes	A	phrase-knows-about	yes
+fit	434_the_circular_staircase	297864	297876	warner	helps	miss_innes	A	phrase-help	yes
+fit	434_the_circular_staircase	329353	329367	miss_innes	kissed	miss_liddy	A	phrase-kiss	yes
+fit	434_the_circular_staircase	380130	380166	john_bailey	knows	paul_armstrong	A	phrase-know	yes
+fit	434_the_circular_staircase	383671	383691	rosie	spouse_of	warner	A	phrase-marry	yes
+fit	44_the_song_of_the_lark	157682	157847	thea	learned_about	wunsch	A	phrase-learned-about	yes
+fit	44_the_song_of_the_lark	263532	263547	thea	kissed	ray	A	phrase-kiss	yes
+fit	44_the_song_of_the_lark	465924	465974	bowers	knows_about	thea	A	phrase-knows-about	yes
+fit	44_the_song_of_the_lark	574468	574512	mrs_frederick_ottenburg	lives_in	california	A	phrase-lives-in	yes
+fit	514_little_women	51887	51902	meg	knows	sallie	A	phrase-know	yes
+fit	514_little_women	59649	59699	jo	knows_about	meg	A	phrase-knows-about	yes
+fit	514_little_women	481488	481531	mr_ned	spouse_of	sallie_gardiner	A	phrase-marry	yes
+fit	514_little_women	576135	576168	meg	knows_about	john	A	phrase-knows-about	yes
+fit	514_little_women	893025	893039	meg	sister_of	jo	A	kin-prefix-sister-pattern	yes
+fit	514_little_women	928850	928876	jo	friend_of	professor_bhaer	A	kin-prefix-friend-pattern	yes
+fit	599_vanity_fair	43571	43588	amelia	sister_of	joseph_sedley	A	kin-prefix-sister-pattern	yes
+fit	599_vanity_fair	65923	65950	osborne	godson_of	mr_sedley	A	possessive-godson-pattern	yes
+fit	599_vanity_fair	108394	108428	jos	loves	rebecca	A	phrase-love	yes
+fit	599_vanity_fair	177980	178016	mrs_bute_crawley	wife_of	rector	A	possessive-wife-pattern	yes
+fit	599_vanity_fair	184012	184066	jane_sheepshanks	daughter_of	lord_southdown	A	possessive-daughter-pattern	yes
+fit	599_vanity_fair	289642	289665	miss_crawley	friend_of	narrator	A	kin-prefix-friend-pattern	yes
+fit	599_vanity_fair	463174	463217	mrs_haggistoun	widow_of	colonel_haggistoun	A	possessive-widow-pattern	yes
+fit	599_vanity_fair	467418	467444	amelia	admires	mr_crawley	A	phrase-admire	no
+fit	599_vanity_fair	664007	664038	miss_cutler	daughter_of	cutler	A	of-genitive-daughter-pattern	yes
+fit	599_vanity_fair	850037	850069	june	acquaintance_of	osborne	A	possessive-acquaintance-pattern	no	withdrawn
+fit	599_vanity_fair	868060	868077	dobbin	friend_of	narrator	A	kin-prefix-friend-pattern	yes
+fit	599_vanity_fair	998924	998941	briggs	friend_of	narrator	A	kin-prefix-friend-pattern	yes
+fit	599_vanity_fair	1038354	1038398	george_boulter	son_of	lord_levant	A	possessive-son-pattern	yes
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	124700	124725	caroline	daughter_of	madame_duval	A	kin-prefix-daughter-pattern	yes
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	555619	555638	miss_anville	hates	lord_orville	A	phrase-hate	yes
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	573391	573416	miss_anville	accompanies	mrs_selwyn	A	phrase-accompany	yes
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	603069	603107	lord_orville	visits	mr_lovel	A	phrase-visit	no
+fit	6053_evelina_or_the_history_of_a_young_ladys_entrance_into_the_world	770344	770366	mrs_selwyn	invites	miss_anville	A	phrase-invite	yes
+check	60_the_scarlet_pimpernel	316508	316545	mr_jellyband	follows	sir_andrew	A	phrase-follow	yes
+check	60_the_scarlet_pimpernel	351304	351521	sir_andrew	knows_about	blakeney	A	phrase-knows-about	yes
+check	711_allan_quatermain	546062	546079	george_curtis	brother_of	lord_macumazahn	A	kin-prefix-brother-pattern	no
+check	711_allan_quatermain	559843	559870	john_g_haggard	brother_of	lord_macumazahn	A	kin-prefix-brother-pattern	no
+check	76_adventures_of_huckleberry_finn	195548	195566	mary_ann	sister_of	huck	A	kin-prefix-sister-pattern	unclear
+check	76_adventures_of_huckleberry_finn	249436	249450	ike	brother_of	huck	A	kin-prefix-brother-pattern	unclear
+check	76_adventures_of_huckleberry_finn	422206	422217	huck	protects	jim	A	phrase-protect	yes
+fit	84_frankenstein_or_the_modern_prometheus	86251	86265	narrator	embraces	elizabeth_lavenza	A	phrase-embrace	unclear
+fit	84_frankenstein_or_the_modern_prometheus	94572	94646	henry_clerval	knows_about	narrator	A	phrase-knows-about	yes
+fit	84_frankenstein_or_the_modern_prometheus	107031	107042	narrator	loves	henry_clerval	A	phrase-love	yes
+fit	969_the_tenant_of_wildfell_hall	315742	315752	mr_huntingdon	loves	helen	A	phrase-love	yes
+fit	969_the_tenant_of_wildfell_hall	325979	326016	hargrave	brother_of	milicent	A	possessive-brother-pattern	yes
+fit	969_the_tenant_of_wildfell_hall	888432	888449	helen	friend_of	mr_lawrence	A	kin-prefix-friend-pattern	no
+check	9830_the_beautiful_and_damned	458688	458730	anthony	knows_about	gloria	A	phrase-knows-about	yes

@@ -1,3 +1,4 @@
+jane	fears	john	Asserted	1	12777	phrase-fear
 jane	knows_about	john	Asserted	1	13450	phrase-knows-about
 bessie_leaven	speaks_to	miss_abbot	Asserted	4	17641	dialogue-vocative,dialogue-turn
 miss_abbot	speaks_to	bessie_leaven	Asserted	9	18338	dialogue-turn,dialogue-vocative
@@ -46,6 +47,7 @@ mason	speaks_to	mr_rochester	Asserted	4	484041	dialogue-turn
 mr_rochester	speaks_to	jane	Asserted	17	486295	dialogue-vocative,dialogue-turn
 jane	kissed	bessie_leaven	Asserted	1	515327	phrase-kiss
 bessie_leaven	meets	jane	Asserted	1	523570	phrase-meet
+mr_rochester	follows	jane	Asserted	1	569692	phrase-follow
 jane	meets	miss_adèle	Asserted	1	588987	phrase-meet
 jane	speaks_to	mrs_rochester	Asserted	2	627360	dialogue-vocative
 jane	kissed	miss_adèle	Asserted	1	654120	phrase-kiss
@@ -56,13 +58,13 @@ mr_rochester	speaks_to	mrs_poole	Asserted	1	669405	dialogue-vocative
 hannah	speaks_to	jane	Asserted	1	772082	dialogue-turn
 jane	speaks_to	hannah	Asserted	1	772266	dialogue-turn
 hannah	speaks_to	st_john	Asserted	2	772570	dialogue-turn,dialogue-vocative
-jane	knows	diana	Asserted	2	774209	phrase-know
-jane	speaks_to	st_john	Asserted	11	776225	dialogue-turn,dialogue-vocative
-st_john	speaks_to	jane	Asserted	6	776609	dialogue-turn,dialogue-vocative
+jane	knows	diana	Asserted	1	774209	phrase-know
+jane	speaks_to	st_john	Asserted	13	776225	dialogue-turn,dialogue-vocative
+st_john	speaks_to	jane	Asserted	8	776609	dialogue-turn,dialogue-vocative
 mary	speaks_to	st_john	Asserted	1	796201	dialogue-vocative
 jane	speaks_to	diana	Asserted	3	796333	dialogue-turn
 diana	speaks_to	jane	Asserted	3	796441	dialogue-turn,dialogue-vocative
-jane	speaks_to	st_john_rivers	Asserted	25	798247	dialogue-vocative,dialogue-turn
+jane	speaks_to	st_john_rivers	Asserted	27	798247	dialogue-vocative,dialogue-turn
 diana	speaks_to	st_john	Asserted	5	799816	dialogue-vocative,dialogue-turn
 st_john	speaks_to	diana	Asserted	4	801425	dialogue-turn
 mary	speaks_to	st_john_rivers	Asserted	1	821964	dialogue-turn
@@ -72,5 +74,8 @@ st_john	speaks_to	miss_oliver	Asserted	1	839561	dialogue-turn
 miss_oliver	speaks_to	st_john_rivers	Asserted	6	839641	dialogue-turn
 miss_adèle	pupil_of	jane	Asserted	1	848348	kin-prefix-pupil-pattern
 st_john_rivers	speaks_to	jane	Asserted	38	872773	dialogue-turn
+jane	knows_about	diana	Asserted	1	901472	phrase-knows-about
 st_john	kissed	jane	Asserted	1	918158	phrase-kiss
+st_john	forgives	jane	Asserted	1	947619	phrase-forgive
+pilot	follows	jane	Asserted	1	1000192	phrase-follow
 jane	speaks_to	mary	Asserted	1	1034307	dialogue-vocative

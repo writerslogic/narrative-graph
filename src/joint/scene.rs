@@ -513,6 +513,8 @@ impl<'a> Passage<'a> {
                 listener: None,
                 tag_span: None,
                 supplied: false,
+                confidence: None,
+                listener_confidence: None,
             });
         }
     }

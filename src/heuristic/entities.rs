@@ -1,4 +1,5 @@
 pub(super) mod coreference;
+pub(super) mod given;
 pub(super) mod identities;
 pub(super) mod ids;
 pub(super) mod kinds;
@@ -281,6 +282,15 @@ impl Run<'_> {
             .all(|w| lists(pack.honorifics, w) || lists(pack.honorific_qualifiers, w))
     }
 
+    /// Whether `word` is the day something happened to the person named before it.
+    fn meets_day(&self, word: &str, after: &str, pack: &LanguagePack) -> bool {
+        lists(pack.temporal_names, word)
+            && after.split_whitespace().next().is_some_and(|next| {
+                let next = next.trim_end_matches(|c: char| !c.is_alphabetic());
+                DAY_PARTS.contains(&next)
+            })
+    }
+
     /// Whether a capitalized word cannot continue this name, as in shouted or title-case text and
     /// where a line without punctuation ends: “GIVE HER YOUR ARM”. “On Monday Miss Vane” names
     /// Miss Vane.
@@ -291,6 +301,39 @@ impl Run<'_> {
             || matches!(word, "Mr" | "Mrs" | "Miss" | "Ms") && !self.is_title(pack)
             || lists(pack.function_words, word) && (shouted || !self.is_title(pack))
             || wrapped && lists(pack.sentence_openers, word) && !self.is_title(pack)
+    }
+}
+
+/// Words that make a weekday before them a time, as in “I met Colonel Vane Monday morning”.
+const DAY_PARTS: &[&str] = &["morning", "afternoon", "evening", "night", "last", "next"];
+
+/// Whether the word at `at` dates what happens, as in “the 18th of June” and “in December Anna
+/// called”, rather than naming a person.
+pub(super) fn is_dated(text: &str, at: usize, word: &str, pack: &LanguagePack) -> bool {
+    if !lists(pack.temporal_names, word) {
+        return false;
+    }
+    let mut before = text[..at].split_whitespace().rev();
+    match before.next() {
+        Some("of") => before.next().is_some_and(|day| {
+            day.starts_with(|c: char| c.is_ascii_digit())
+                || [
+                    "day",
+                    "week",
+                    "end",
+                    "beginning",
+                    "middle",
+                    "night",
+                    "morning",
+                    "evening",
+                ]
+                .contains(&day)
+        }),
+        Some(word) => [
+            "in", "In", "on", "On", "last", "Last", "next", "Next", "since", "Since", "until",
+        ]
+        .contains(&word),
+        None => false,
     }
 }
 
@@ -318,7 +361,12 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
         if let Some(start) = word_start.take() {
             let word = &text[start..byte_pos];
             let name = is_name_word(text, start, word, c);
-            if name && !run.words.is_empty() && run.ends_before(word, wrapped, pack) {
+            if name
+                && !run.words.is_empty()
+                && (run.ends_before(word, wrapped, pack)
+                    || run.meets_day(word, &text[byte_pos..], pack)
+                    || matches!(run.words.as_slice(), [day] if is_dated(text, run.start, day, pack)))
+            {
                 run.close(&mut entities, pack);
                 after_opener = wrapped;
             }

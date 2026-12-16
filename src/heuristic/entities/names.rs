@@ -286,7 +286,7 @@ pub(crate) fn is_lady<W: AsRef<str>>(words: &[W]) -> bool {
 }
 
 /// Whether an identity is a wife's under her husband's full name.
-pub(super) fn is_wife(id: &str) -> bool {
+pub(crate) fn is_wife(id: &str) -> bool {
     id.split_once('_')
         .is_some_and(|(title, name)| WIFE_TITLES.contains(&title) && name.contains('_'))
 }

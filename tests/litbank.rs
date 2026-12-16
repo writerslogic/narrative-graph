@@ -213,11 +213,31 @@ fn relation_calibration_matches_adjudications() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
         let columns: Vec<_> = line.split('\t').collect();
-        let [split, book, start, end, subject, relation, object, polarity, rule, verdict] =
-            columns.as_slice()
+        // A prediction that a later rule stopped making still counts: leaving it out would keep
+        // only the rows that fixes did not touch and overstate how often the rest are right.
+        let (columns, withdrawn) = match columns.as_slice() {
+            [columns @ .., "withdrawn"] => (columns, true),
+            columns => (columns, false),
+        };
+        let [split, book, start, end, subject, relation, object, polarity, rule, verdict] = columns
         else {
             panic!("malformed calibration row {line:?}");
         };
+        let correct = match *verdict {
+            "yes" => Some(true),
+            "no" => Some(false),
+            "unclear" => None,
+            _ => panic!("unexpected adjudication {verdict:?}"),
+        };
+        if let Some(correct) = correct {
+            let group = CalibrationGroup::for_rule(rule).expect("recognized calibration group");
+            let bucket = counts.entry((*split, group)).or_insert((*rule, 0, 0));
+            bucket.1 += u32::from(correct);
+            bucket.2 += 1;
+        }
+        if withdrawn {
+            continue;
+        }
         let position = |s: &str| s.parse::<usize>().expect("byte position");
         let span = [position(start), position(end)];
         let expected_polarity = match *polarity {
@@ -255,19 +275,10 @@ fn relation_calibration_matches_adjudications() {
             changed.push(format!("{book}:{start} {subject} {relation} {object}"));
             continue;
         };
-        let correct = match *verdict {
-            "yes" => true,
-            "no" => false,
-            "unclear" => {
-                unscored += 1;
-                continue;
-            }
-            _ => panic!("unexpected adjudication {verdict:?}"),
+        let Some(correct) = correct else {
+            unscored += 1;
+            continue;
         };
-        let group = CalibrationGroup::for_rule(rule).expect("recognized calibration group");
-        let bucket = counts.entry((split, group)).or_insert((rule, 0, 0));
-        bucket.1 += u32::from(correct);
-        bucket.2 += 1;
         if let Some(estimate) = fact.calibrated_confidence.filter(|_| *split == "check") {
             let outcome = f64::from(u32::from(correct));
             squared_errors.0 += 1;

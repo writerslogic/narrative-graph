@@ -46,6 +46,18 @@ export interface NapiAnalysis {
   conflicts: Array<NapiConflict>
 }
 
+export interface NapiAskedLine {
+  /** The line's first quotation, as `[start, end)` in UTF-16 code units. */
+  quote: [number, number]
+  /** The position in `people` of a speaker that is already certain. */
+  known?: number
+}
+
+export interface NapiAskedPerson {
+  id: string
+  name: string
+}
+
 export interface NapiAttributeEvidence {
   subject: string
   attribute: string
@@ -90,6 +102,8 @@ export interface NapiCharacterMention {
   kind: string
   /** `[start, end)` in UTF-16 code units. */
   span: Array<number>
+  /** How likely the words mean this person, where the reader weighed it. */
+  confidence?: number
 }
 
 export interface NapiCharacterProfile {
@@ -124,6 +138,10 @@ export interface NapiDialogueLine {
   tagSpan?: Array<number>
   /** The speaker came from the caller's evidence, not from the text. */
   supplied: boolean
+  /** The chance, from 0 to 1, that `speaker` is right, where it has been measured. */
+  confidence?: number
+  /** How likely `listener` is right, where the reader weighed it. */
+  listenerConfidence?: number
 }
 
 export interface NapiDialogueResponse {
@@ -327,6 +345,18 @@ export interface NapiSeriesDelta {
   removed: Array<NapiSeriesAggregate>
 }
 
+/** A passage with lines whose speakers are uncertain, and the people who might say them. */
+export interface NapiSpeakerQuestion {
+  /** The question in plain words, for a language model or a person. */
+  prompt: string
+  /** `[start, end)` of the passage in UTF-16 code units. */
+  passage: [number, number]
+  /** The passage's spoken lines in order, numbered from one in the prompt. */
+  lines: Array<NapiAskedLine>
+  /** The possible speakers, lettered from A in the prompt. */
+  people: Array<NapiAskedPerson>
+}
+
 /** A source token with a UTF-16 range and an index into the same token array. */
 export interface NapiSyntaxToken {
   span: [number, number]
@@ -371,6 +401,18 @@ export declare function seriesCharacters(binding: unknown): Array<NapiCharacterP
 
 export declare function seriesRelationshipHistory(binding: unknown, person: string, other: string): Array<NapiChapterFactOccurrence>
 
+/**
+ * Read a reply such as `{"1":"A","2":"C"}` into the `speakers` of the evidence that
+ * `analyzeDocumentNapi` takes. `confidence` is how often this answerer is right, from 0 to 1.
+ */
+export declare function speakerAnswers(question: NapiSpeakerQuestion, reply: string, confidence: number): Array<NapiResolvedSpeaker>
+
 export declare function speakerModelFromBytes(manifest: Buffer, model: Buffer, tokenizer: Buffer): unknown
+
+/**
+ * Read the text and ask about every line whose speaker is missing or less certain than `certain`,
+ * which is 0.85 by default. Answer in any order, or only in part.
+ */
+export declare function speakerQuestions(text: string, opts?: NapiOptions | undefined | null, certain?: number | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Array<NapiSpeakerQuestion>
 
 export declare function updateSeriesChapter(binding: unknown, book: number, chapter: number, revision: number, text: string): boolean

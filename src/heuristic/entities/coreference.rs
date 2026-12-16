@@ -23,6 +23,8 @@ pub(crate) struct Sentence<'a> {
     pub quotes: QuoteMap,
     pub opened: bool,
     pub paragraph_start: bool,
+    /// In a paragraph of speech that opens with a dash and has no quotation marks.
+    pub dashed: bool,
     pub(crate) blank_line: bool,
     pub(crate) named: Vec<EntityCandidate>,
     pub(crate) pronouns: Vec<Pronoun>,
@@ -40,6 +42,8 @@ struct PersonDescription {
     noun: &'static str,
 }
 
+/// Marks that open a paragraph of speech in books without quotation marks.
+const DASHES: &[&str] = &["--", "—", "–"];
 pub(crate) struct ReportedSpeaker {
     pub profile: CharacterProfile,
     pub mentions: Vec<(usize, EntityCandidate)>,
@@ -89,6 +93,7 @@ impl<'a> Document<'a> {
         };
         let mut previous_end = 0;
         let mut open = None;
+        let mut dashed = false;
         let paragraph_break = if crate::heuristic::context::has_blank_line(text) {
             2
         } else {
@@ -101,6 +106,11 @@ impl<'a> Document<'a> {
                 .filter(|&c| c == b'\n')
                 .count();
             let paragraph_start = breaks >= paragraph_break;
+            if paragraph_start {
+                dashed = DASHES
+                    .iter()
+                    .any(|dash| sentence.trim_start().starts_with(dash));
+            }
             // A quote left open continues onto a new line unless that line opens with its own mark.
             let opened = open.filter(|_| {
                 !paragraph_start
@@ -114,20 +124,46 @@ impl<'a> Document<'a> {
             document.sentences.push(Sentence {
                 text: sentence,
                 start,
-                named: if segment::is_heading(text, sentence, start) {
-                    Vec::new()
-                } else {
-                    entities::named_mentions(sentence, aliases, pack, &quotes)
-                },
-                pronouns: entities::extract_pronouns(sentence, pack),
-                described: person_descriptions(sentence, pack),
+                named: Vec::new(),
+                pronouns: Vec::new(),
+                described: Vec::new(),
                 quotes,
                 opened: opened.is_some(),
                 paragraph_start,
+                dashed,
                 blank_line: breaks >= 2,
                 definitions: Vec::new(),
                 descriptions: Vec::new(),
             });
+        }
+        let read =
+            crate::parallel::ranges(document.sentences.len(), context.threads(text), |range| {
+                let read = |Sentence {
+                                text: sentence,
+                                start,
+                                quotes,
+                                ..
+                            }: &Sentence<'a>| {
+                    context.proceed()?;
+                    let named = if segment::is_heading(text, sentence, *start) {
+                        Vec::new()
+                    } else {
+                        entities::named_mentions(sentence, aliases, pack, quotes)
+                    };
+                    let pronouns = entities::extract_pronouns(sentence, pack);
+                    Ok((named, pronouns, person_descriptions(sentence, pack)))
+                };
+                document.sentences[range]
+                    .iter()
+                    .map(read)
+                    .collect::<Result<Vec<_>>>()
+            })?;
+        for (sentence, read) in document
+            .sentences
+            .iter_mut()
+            .zip(read.into_iter().flatten())
+        {
+            (sentence.named, sentence.pronouns, sentence.described) = read;
         }
         super::names::settle_capitals(&mut document.sentences, words, opts, pack);
         super::names::separate_wives(&mut document.sentences, opts, pack);
@@ -200,6 +236,17 @@ impl<'a> Document<'a> {
             .and_then(|names| unique(names.iter()))
     }
 
+    /// The narrator's “I” and “me” in a sentence of the narration.
+    fn narrated(&self, sentence: &Sentence<'_>, pack: &LanguagePack) -> Vec<EntityCandidate> {
+        let Some(narrator) = &self.narrator else {
+            return Vec::new();
+        };
+        if sentence.dashed {
+            return Vec::new();
+        }
+        narration::mentions(&self.single_quotes, sentence, pack, narrator)
+    }
+
     fn observe_names(&mut self, pack: &LanguagePack) {
         for sentence in &self.sentences {
             let named: Vec<_> = sentence.named.iter().filter(|m| !m.quoted).collect();
@@ -228,7 +275,15 @@ impl<'a> Document<'a> {
             })
             .collect();
         let common_names = words.common(candidate_names.into_iter());
-        for sentence in &mut self.sentences {
+        let narrated: Vec<_> = self
+            .sentences
+            .iter()
+            .map(|sentence| match sentence.named.is_empty() {
+                true => Vec::new(),
+                false => self.narrated(sentence, pack),
+            })
+            .collect();
+        for (sentence, narrated) in self.sentences.iter_mut().zip(narrated) {
             for m in &sentence.named {
                 let role_description = m
                     .text
@@ -290,15 +345,14 @@ impl<'a> Document<'a> {
                 }
             }
             let mut names = Cow::Borrowed(sentence.named.as_slice());
-            if let Some(narrator) = &self.narrator {
-                let narrated = narration::mentions(&self.single_quotes, sentence, pack, narrator);
-                if !narrated.is_empty() {
-                    let names = names.to_mut();
-                    names.extend(narrated);
-                    names.sort_by_key(|m| m.start);
-                }
+            if !narrated.is_empty() {
+                let names = names.to_mut();
+                names.extend(narrated);
+                names.sort_by_key(|m| m.start);
             }
             let scope = Scope {
+                weighed: false,
+                ordinary: &BTreeMap::new(),
                 register: &self.register,
                 quotes: &sentence.quotes,
             };
@@ -557,13 +611,11 @@ impl<'a> Document<'a> {
     ) -> Vec<EntityCandidate> {
         recent.start(sentence);
         let mut mentions = sentence.named.clone();
-        if let Some(narrator) = &self.narrator {
-            mentions.extend(
-                narration::mentions(&self.single_quotes, sentence, pack, narrator)
-                    .into_iter()
-                    .filter(|m| !overlaps(&sentence.named, m.start, m.end)),
-            );
-        }
+        mentions.extend(
+            self.narrated(sentence, pack)
+                .into_iter()
+                .filter(|m| !overlaps(&sentence.named, m.start, m.end)),
+        );
         self.resolve_descriptions(sentence, &mut mentions);
         for pronoun in &sentence.pronouns {
             if sentence.quotes.inside(pronoun.start)
@@ -835,7 +887,7 @@ fn overlaps(mentions: &[EntityCandidate], start: usize, end: usize) -> bool {
     mentions.iter().any(|m| start < m.end && m.start < end)
 }
 
-fn is_possible_person(
+pub(crate) fn is_possible_person(
     text: &str,
     mention: &EntityCandidate,
     register: &Register,
@@ -847,7 +899,7 @@ fn is_possible_person(
     )
 }
 
-fn is_character_profile_candidate(
+pub(crate) fn is_character_profile_candidate(
     text: &str,
     mention: &EntityCandidate,
     register: &Register,
@@ -858,6 +910,7 @@ fn is_character_profile_candidate(
         Kind::Unknown => {
             register.is_established(&mention.normalized)
                 || mention.text.split_whitespace().count() > 1
+                || super::given::is_given_name(&mention.normalized)
         }
         Kind::Place | Kind::Org | Kind::Thing => false,
     }
@@ -1122,7 +1175,7 @@ pub(crate) fn genitive_head(
         .then(|| (before.len() - article.len(), *role))
 }
 
-pub(super) fn role_gender(role: &str) -> Option<Gender> {
+pub(crate) fn role_gender(role: &str) -> Option<Gender> {
     let core = role
         .trim_start_matches("step")
         .trim_start_matches("grand")
@@ -1290,7 +1343,16 @@ fn name_aliases(
         let mut compatible = Vec::new();
         for &id in candidates {
             let full = &forms[id];
-            if form.gender != full.gender {
+            // “Mrs. Hale” is not Charles Hale, even if a stray “she” made him look like a woman.
+            let unlike = register
+                .title_gender(name)
+                .zip(
+                    register
+                        .title_gender(id)
+                        .or_else(|| super::given::gender(id)),
+                )
+                .is_some_and(|(title, given)| title != given);
+            if form.gender != full.gender || unlike {
                 continue;
             }
             // A full name elsewhere does not merge distinct given-name and titled mentions in the same sentence.
