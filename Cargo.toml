@@ -46,7 +46,7 @@ regex = { version = "1", optional = true }
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
 sha2 = { version = "0.11", optional = true }
 # Pinned: the wasm-bindgen CLI must match this version exactly (see the wasm CI job).
-wasm-bindgen = { version = "=0.2.126", optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [build-dependencies]
 napi-build = { version = "2.2", optional = true }
