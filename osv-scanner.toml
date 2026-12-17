@@ -1,0 +1,5 @@
+# Advisories accepted after review. Scorecard's Vulnerabilities check reads this file.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste is unmaintained, with no known vulnerability. It is a compile-time proc macro of tokenizers 0.23, used only by the optional model feature. tokenizers 1.0 drops it but changes the API and adds jemalloc."
