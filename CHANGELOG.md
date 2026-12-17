@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-16
+
+### Added
+
+- Syntax-guided Rust and Node extraction accepts supplied identity evidence.
+- The CLI can prepare bounded syntax with a local spaCy parser using
+  `--parse-local`.
+
+### Fixed
+
+- Joint decoding retains a grounded participant when syntax marks the same
+  span as time. Explicit causal cues across paragraphs are recognized more
+  broadly.
+
+The public development replay found no aggregate gain against the exact
+0.7.1 parent. A work-disjoint evaluation cohort was unavailable.
+
 ## [0.7.1] - 2026-12-16
 
 ### Added

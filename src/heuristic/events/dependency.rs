@@ -623,14 +623,38 @@ impl<'a> DependencyForest<'a> {
                     native.modality = parsed.modality;
                     native.polarity = parsed.polarity;
                     *parsed = native;
-                } else if parsed.factuality == Factuality::Asserted && !actual_assertion(&native) {
-                    if native.factuality != Factuality::Asserted
-                        && native.factuality != Factuality::Directive
-                    {
-                        parsed.factuality = native.factuality;
+                } else {
+                    for grounded in native.arguments.iter().filter(|argument| {
+                        argument.entity.is_some()
+                            && matches!(
+                                argument.role,
+                                Role::Agent
+                                    | Role::Patient
+                                    | Role::Speaker
+                                    | Role::Experiencer
+                                    | Role::Subject
+                            )
+                    }) {
+                        if parsed.arguments.iter().any(|a| a.role == grounded.role) {
+                            continue;
+                        }
+                        if let Some(temporal) = parsed
+                            .arguments
+                            .iter_mut()
+                            .find(|a| a.role == Role::Time && a.span == grounded.span)
+                        {
+                            *temporal = grounded.clone();
+                        }
                     }
-                    if parsed.modality == Modality::Actual {
-                        parsed.modality = native.modality;
+                    if parsed.factuality == Factuality::Asserted && !actual_assertion(&native) {
+                        if native.factuality != Factuality::Asserted
+                            && native.factuality != Factuality::Directive
+                        {
+                            parsed.factuality = native.factuality;
+                        }
+                        if parsed.modality == Modality::Actual {
+                            parsed.modality = native.modality;
+                        }
                     }
                 }
             } else {

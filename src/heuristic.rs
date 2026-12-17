@@ -170,6 +170,21 @@ pub fn analyze_document_with_syntax(
     syntax: &[SyntaxToken],
     inference: SyntaxInference,
 ) -> Result<DocumentAnalysis> {
+    analyze_document_with_syntax_in(text, opts, &Context::default(), syntax, inference)
+}
+
+/// Analyze English prose with predicted syntax and shared identity, cancellation, and thread context.
+///
+/// # Errors
+///
+/// Returns an error for invalid source offsets, governor indices, cycles, or a non-English language.
+pub fn analyze_document_with_syntax_in(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+    syntax: &[SyntaxToken],
+    inference: SyntaxInference,
+) -> Result<DocumentAnalysis> {
     crate::error::check_text_len(text)?;
     if opts.language != Language::English {
         return Err(NarrativeGraphError::UnsupportedSyntaxLanguage);
@@ -178,7 +193,7 @@ pub fn analyze_document_with_syntax(
     analyze_document_inner(
         text,
         opts,
-        &Context::default(),
+        context,
         Some((forest, inference)),
         Resolution::default(),
         QuoteMerging::default(),

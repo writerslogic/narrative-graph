@@ -148,6 +148,27 @@ fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
         assert_eq!(source(&cross, link.to), "recalibrated");
         assert_eq!(source(&cross, link.cue), "Therefore");
     }
+    for cue in ["Thus", "Hence", "Accordingly", "This is why"] {
+        let punctuation = if cue == "This is why" { "" } else { "," };
+        let cross =
+            format!("The battery failed.\n\n{cue}{punctuation} Nora recalibrated the dial.");
+        let doc = read(&cross);
+        assert!(
+            doc.proposition_links.iter().any(|link| {
+                link.kind == PropositionLinkKind::Cause
+                    && source(&cross, link.from) == "failed"
+                    && source(&cross, link.to) == "recalibrated"
+                    && source(&cross, link.cue) == cue
+            }),
+            "{cue}"
+        );
+    }
+    assert!(
+        read("The battery did not fail. Thus, Nora recalibrated the dial.")
+            .proposition_links
+            .iter()
+            .all(|link| link.kind != PropositionLinkKind::Cause)
+    );
     assert!(
         read("Nora did not recalibrate the dial because the switch failed.")
             .proposition_links

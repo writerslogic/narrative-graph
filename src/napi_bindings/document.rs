@@ -7,7 +7,7 @@ use crate::types::{
     CharacterProfile, DocumentAnalysis, FactEvidence, FactOccurrence, MentionEvidence, Proposition,
     PropositionArgument,
 };
-use crate::{analyze_document_with_syntax, SyntaxInference, SyntaxToken};
+use crate::{analyze_document_with_syntax_in, SyntaxInference, SyntaxToken};
 use napi_derive::napi;
 
 /// `evidence` fills what the text leaves unresolved and never replaces what it states.
@@ -41,12 +41,15 @@ pub fn analyze_document_with_syntax_napi(
     text: String,
     syntax: Vec<NapiSyntaxToken>,
     opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
 ) -> napi::Result<NapiDocumentAnalysis> {
     let options = to_options(opts)?;
     crate::error::check_text_len(&text).map_err(failure)?;
     let tokens = syntax_from_utf16(&text, syntax)?;
-    let document = analyze_document_with_syntax(&text, &options, &tokens, SyntaxInference::Joint)
-        .map_err(failure)?;
+    let context = to_context(&text, evidence)?;
+    let document =
+        analyze_document_with_syntax_in(&text, &options, &context, &tokens, SyntaxInference::Joint)
+            .map_err(failure)?;
     let offsets = Utf16Offsets::new(&text)?;
     Ok(to_napi_document(document, &offsets))
 }

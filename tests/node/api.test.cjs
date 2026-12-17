@@ -130,6 +130,20 @@ test('dependency input validates source boundaries and preserves UTF-16 output',
   const proposition = doc.propositions.find(p => text.slice(...p.predicate) === 'leave')
   assert.equal(proposition.factuality, 'embedded')
   assert.equal(text.slice(...proposition.arguments[0].span), 'Luc')
+  const passage = 'Éva met Luc. The old smuggler left.'
+  const source = (word, head, kind, dependency) => {
+    const start = passage.indexOf(word)
+    return { span: [start, start + word.length], head, kind, dependency }
+  }
+  const resolved = analyzeDocumentWithSyntaxNapi(passage, [
+    source('The', 2, 'other', 'other'),
+    source('old', 2, 'adjective', 'other'),
+    source('smuggler', 3, 'nominal', 'subject'),
+    source('left', 3, 'verb', 'root'),
+  ], undefined, {
+    mentions: [{ span: [passage.indexOf('The'), passage.indexOf('smuggler') + 8], name: 'Éva', confidence: 0.9 }],
+  })
+  assert.equal(resolved.propositions.find(p => passage.slice(...p.predicate) === 'left').arguments[0].entity, 'éva')
   assert.throws(() => analyzeDocumentWithSyntaxNapi(text, [
     { ...syntax[0], span: [1, 2] }, ...syntax.slice(1),
   ]), /Invalid syntax token/)

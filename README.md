@@ -183,9 +183,12 @@ narrative-graph extract 紅樓夢.txt --language chinese
 narrative-graph extract chapter.txt --format dot | dot -Tsvg > graph.svg
 narrative-graph extract chapter.txt --format graphml > graph.graphml
 narrative-graph document chapter.txt --ask http://127.0.0.1:8080
+narrative-graph document chapter.txt --parse-local
 ```
 
 `document --ask` writes the first result at once, puts the uncertain speakers to the model server at that address, and writes the refined result as a second line of JSON. Any server with an OpenAI-style chat endpoint works, such as `llama-server`. Without one, you get the first result twice and a warning.
+
+`document --parse-local` uses an installed local Python spaCy English model to improve event arguments and assertion scope. See [predicted syntax](./docs/INTEGRATION.md#predicted-syntax-and-passage-ownership) for setup and parser options.
 
 `--format dot` and `--format graphml` render the aggregated facts as a directed graph: nodes are entity names, each edge is labelled with its relation and weighted by the number of supporting spans, and denied facts are dashed in DOT or carry `denied=true` in GraphML. They cannot be combined with `--model`.
 

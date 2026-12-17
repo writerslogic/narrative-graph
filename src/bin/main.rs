@@ -5,9 +5,9 @@ use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
 use narrative_graph::{
-    analyze_document_in, analyze_document_with_syntax, extract_candidate_triples, DocumentAnalysis,
-    Language, Options, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
-    SyntaxToken,
+    analyze_document_in, analyze_document_with_syntax_in, extract_candidate_triples,
+    DocumentAnalysis, Language, Options, ResolvedMention, ResolvedSpeaker, Selection,
+    SourcePassage, SyntaxInference, SyntaxToken,
 };
 mod ask;
 mod export;
@@ -15,6 +15,7 @@ mod export;
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command as ProcessCommand, Stdio};
 
 #[derive(Parser, Debug)]
 #[command(name = "narrative-graph")]
@@ -43,18 +44,18 @@ enum Command {
 
         /// JSON identities resolved elsewhere, as {"narrator", "mentions", "speakers"} with
         /// half-open UTF-8 byte offsets. Mentions fill what the text leaves unresolved; speakers are weighed against the reading
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["resolution", "speaker_candidates"])]
         resolved: Option<PathBuf>,
 
         /// Most threads to read a long text with. The default is the available cores, up to six
-        #[arg(long, conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        #[arg(long, conflicts_with_all = ["resolution", "speaker_candidates"])]
         threads: Option<usize>,
 
         /// Address of a model server with an OpenAI-style chat endpoint, such as
         /// http://127.0.0.1:8080. Two results are written, one per line: the usual one at once, then
         /// one refined by the model's answers about uncertain speakers. Those passages are sent to
         /// this address. Without a server there, the second result is the first again
-        #[arg(long, value_name = "URL", conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        #[arg(long, value_name = "URL", conflicts_with_all = ["syntax", "parse_local", "resolution", "speaker_candidates"])]
         ask: Option<String>,
 
         /// Name of the model, for a server that holds several
@@ -70,8 +71,20 @@ enum Command {
         ask_trust: f32,
 
         /// JSON dependency tokens with half-open UTF-8 byte offsets
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, value_name = "FILE", conflicts_with = "parse_local")]
         syntax: Option<PathBuf>,
+
+        /// Parse bounded English passages locally with an installed spaCy model
+        #[arg(long, conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+        parse_local: bool,
+
+        /// Python interpreter with spaCy and the parser model installed
+        #[arg(long, default_value = "python3", requires = "parse_local")]
+        parser_python: String,
+
+        /// Locally installed spaCy model to use with --parse-local
+        #[arg(long, default_value = "en_core_web_sm", requires = "parse_local")]
+        parser_model: String,
 
         /// Emit proposition evidence with owners from a JSON array of source passages
         #[arg(long, value_name = "FILE")]
@@ -81,7 +94,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = SyntaxMode::Joint, requires = "syntax", hide = true)]
         syntax_mode: SyntaxMode,
 
-        #[arg(long, value_enum, hide = true, conflicts_with = "syntax")]
+        #[arg(long, value_enum, hide = true, conflicts_with_all = ["syntax", "parse_local"])]
         resolution: Option<ResolutionMode>,
 
         #[arg(long, value_enum, hide = true, requires = "resolution")]
@@ -248,6 +261,9 @@ fn main() -> anyhow::Result<()> {
         ask_seconds,
         ask_trust,
         syntax,
+        parse_local,
+        parser_python,
+        parser_model,
         passages,
         syntax_mode,
         resolution,
@@ -272,29 +288,26 @@ fn main() -> anyhow::Result<()> {
             )?;
             return write_json_line(&mut out, &analysis);
         }
-        let document = if let Some(path) = syntax {
-            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
-            let tokens: Vec<SyntaxToken> = serde_json::from_reader(BufReader::new(file))
-                .with_context(|| format!("Read dependency tokens from {}", path.display()))?;
-            analyze_document_with_syntax(&text, &options, &tokens, syntax_mode.into())?
+        if parse_local && options.language != Language::English {
+            anyhow::bail!("--parse-local requires --language english");
+        }
+        let document = if syntax.is_some() || parse_local {
+            let tokens: Vec<SyntaxToken> = if let Some(path) = syntax {
+                let file =
+                    fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
+                serde_json::from_reader(BufReader::new(file))
+                    .with_context(|| format!("Read dependency tokens from {}", path.display()))?
+            } else {
+                parse_with_local_model(&text, &parser_python, &parser_model)?
+            };
+            let context = resolved_context(read_resolved(resolved.as_deref())?, threads);
+            analyze_document_with_syntax_in(&text, &options, &context, &tokens, syntax_mode.into())?
         } else if let Some(mode) = resolution {
             analyze_document_with_resolution(&text, &options, mode.into(), merging)?
         } else {
-            let resolved = match resolved {
-                Some(path) => {
-                    let file = fs::File::open(&path)
-                        .with_context(|| format!("Open {}", path.display()))?;
-                    serde_json::from_reader::<_, Resolved>(BufReader::new(file)).with_context(
-                        || format!("Read resolved evidence from {}", path.display()),
-                    )?
-                }
-                None => Resolved::default(),
-            };
+            let resolved = read_resolved(resolved.as_deref())?;
             let read = |resolved: Resolved| {
-                let mut context = narrative_graph::Context::from(resolved);
-                if let Some(threads) = threads {
-                    context = context.with_threads(threads);
-                }
+                let context = resolved_context(resolved, threads);
                 analyze_document_in(&text, &options, &context)
             };
             let first = read(resolved.clone())?;
@@ -376,6 +389,54 @@ impl From<Lang> for Language {
             Lang::Spanish => Self::Spanish,
         }
     }
+}
+
+fn read_resolved(path: Option<&Path>) -> anyhow::Result<Resolved> {
+    let Some(path) = path else {
+        return Ok(Resolved::default());
+    };
+    let file = fs::File::open(path).with_context(|| format!("Open {}", path.display()))?;
+    serde_json::from_reader(BufReader::new(file))
+        .with_context(|| format!("Read resolved evidence from {}", path.display()))
+}
+
+fn resolved_context(resolved: Resolved, threads: Option<usize>) -> narrative_graph::Context {
+    let context = narrative_graph::Context::from(resolved);
+    match threads {
+        Some(threads) => context.with_threads(threads),
+        None => context,
+    }
+}
+
+fn parse_with_local_model(
+    text: &str,
+    python: &str,
+    model: &str,
+) -> anyhow::Result<Vec<SyntaxToken>> {
+    let mut child = ProcessCommand::new(python)
+        .arg("-c")
+        .arg(include_str!("prepare_dependency_syntax.py"))
+        .args(["-", "-", "--model", model])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("Start local parser with {python}"))?;
+    let mut stdin = child.stdin.take().context("Local parser has no stdin")?;
+    let source = text.as_bytes().to_vec();
+    let sender = std::thread::spawn(move || stdin.write_all(&source));
+    let output = child.wait_with_output();
+    let sent = sender
+        .join()
+        .map_err(|_| anyhow::anyhow!("Local parser input failed"))?;
+    let output = output.context("Wait for local parser")?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let reason = detail.lines().last().unwrap_or("unknown parser error");
+        anyhow::bail!("Local parser failed: {reason}");
+    }
+    sent.context("Write input to local parser")?;
+    serde_json::from_slice(&output.stdout).context("Read local dependency predictions")
 }
 
 /// Reads at most `TEXT_LIMIT` bytes into memory and refuses a longer input.

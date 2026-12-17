@@ -30,9 +30,10 @@ pub use evidence::{
 #[cfg(feature = "model")]
 pub use heuristic::model::StudentModel;
 pub use heuristic::{
-    analyze, analyze_document, analyze_document_in, analyze_document_with_syntax, analyze_in,
-    extract_aggregates, extract_aggregates_in, extract_candidate_triples,
-    extract_candidate_triples_in, find_conflicts, find_conflicts_in, Context, WORTH_QUOTING,
+    analyze, analyze_document, analyze_document_in, analyze_document_with_syntax,
+    analyze_document_with_syntax_in, analyze_in, extract_aggregates, extract_aggregates_in,
+    extract_candidate_triples, extract_candidate_triples_in, find_conflicts, find_conflicts_in,
+    Context, WORTH_QUOTING,
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;

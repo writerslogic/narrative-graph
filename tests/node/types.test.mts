@@ -61,7 +61,7 @@ void badOpts
 
 const document = analyzeDocumentNapi('Cass met Nora.')
 const syntax: NapiSyntaxToken[] = [{ span: [5, 8], head: 0, kind: 'verb', dependency: 'root' }]
-const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.', syntax)
+const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.', syntax, undefined, { narrator: 'cass' })
 void decoded
 const confidence: number | undefined = document.timeline[0]?.calibratedConfidence
 const unattributed: number = document.dialogue.unattributed

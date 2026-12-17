@@ -7,7 +7,7 @@ export declare function analyzeAsyncNapi(text: string, opts?: NapiOptions | unde
 /** `evidence` fills what the text leaves unresolved and never replaces what it states. */
 export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
-export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null): NapiDocumentAnalysis
+export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
 

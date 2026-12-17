@@ -282,15 +282,24 @@ the source text. Tokens are sorted by nonoverlapping UTF-8 byte spans. Each
 governor is an index in the same array, and a root points to itself. The
 joint mode uses these predictions for governed assertion scope, controlled
 and coordinated arguments, and proposition-level quote attribution.
+`analyze_document_with_syntax_in` also accepts the same `Context` as ordinary
+document extraction, including supplied identities, cancellation and thread
+limits. The CLI accepts `--resolved` and `--threads` together with `--syntax`.
 `analyzeDocumentWithSyntaxNapi` accepts the same token structure with UTF-16
-source spans and returns the usual document view. Reject and regenerate
+source spans and optional resolved evidence as its fourth argument; it returns
+the usual document view. Reject and regenerate
 the forest if the source revision changes.
 
 For a local parser and the CLI, prepare the dependency tokens with
-`tests/corpus/tools/prepare_dependency_syntax.py` and call
+`src/bin/prepare_dependency_syntax.py` and call
 `narrative-graph document chapter.txt --syntax syntax.json`. This script
 parses bounded source windows and rebases tokens before decoding. The
 extractor resolves identities and evidence over the full input document.
+With Python, spaCy, and a local English model installed, the CLI can do both
+steps in one call: `narrative-graph document chapter.txt --parse-local`.
+`--parser-python` selects the interpreter and `--parser-model` selects the
+installed model. This option runs the same bounded parser script used by the
+evaluation tools and does not change the default dependency-free reader.
 
 To project across scenes, supply sorted, disjoint `SourcePassage` records
 with an ID, text revision and byte range to

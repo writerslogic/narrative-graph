@@ -175,6 +175,13 @@ ablation extracts each paragraph independently and qualifies its identities
 by passage. Bounded syntax parses paragraph windows while Graph still
 resolves evidence over the work.
 
+The 0.7.2 development replay against its exact 0.7.1 parent found no aggregate
+change from the identity-input and causal-cue patch: joint exact-record F1 was
+38.06%, linked-argument identity-pair F1 was 25.49%, and CaTeRS causal
+matches were 6 of 225. The frozen Narrative Lens replay still found no
+cross-scene causal links. These are development results; an untouched
+work-disjoint cohort was unavailable for release-level extraction claims.
+
 | ProppLearner condition | Exact records F1 | Event-head F1 | Core-boundary F1 | Linked-argument identity-pair F1 |
 | --- | ---: | ---: | ---: | ---: |
 | Frozen temporal candidate | 21.23% | 58.04% | 40.39% | 3.72% |

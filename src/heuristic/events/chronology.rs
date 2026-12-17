@@ -36,12 +36,13 @@ pub(super) fn continuation(tokens: &[Token<'_>]) -> Option<Continuation> {
     }
     let starts_with = |a, b| first.is(a) && tokens.get(1).is_some_and(|t| t.is(b));
     let (kind, words, reverse, across_passage) = if among(
-        &["therefore", "consequently"],
+        &["therefore", "consequently", "thus", "hence", "accordingly"],
         first.word,
     ) || first.is("so") && comma_after(1)
     {
         (Cause, 1, false, true)
-    } else if matches!(tokens, [a, b, c, ..] if a.is("as") && b.is("a") && c.in_set(&["result", "consequence"])
+    } else if matches!(tokens, [a, b, c, ..] if a.in_set(&["this", "that"]) && b.is("is") && c.is("why")
+        || a.is("as") && b.is("a") && c.in_set(&["result", "consequence"])
         || a.is("for") && b.in_set(&["this", "that"]) && c.is("reason")
         || (a.is("because") && b.is("of") || a.is("due") && b.is("to")) && c.in_set(&["this", "that"]))
     {

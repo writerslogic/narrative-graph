@@ -184,6 +184,87 @@ fn shares_controller_and_scope_across_alternative_interpretations() {
 }
 
 #[test]
+fn syntax_decoding_uses_supplied_identity_evidence() {
+    use narrative_graph::{analyze_document_with_syntax_in, Context, ResolvedMention};
+    use Dependency as D;
+    use SyntaxKind as K;
+
+    let text = "Nora met Elena. The old smuggler loved Victor.";
+    let token = |word, head, kind, dependency| SyntaxToken {
+        span: span(text, word),
+        head,
+        kind,
+        dependency,
+    };
+    let syntax = [
+        token("The", 2, K::Other, D::Other),
+        token("old", 2, K::Adjective, D::Other),
+        token("smuggler", 3, K::Nominal, D::Subject),
+        token("loved", 3, K::Verb, D::Root),
+        token("Victor", 3, K::Nominal, D::Object),
+    ];
+    let context = Context::default().with_resolved_mentions(vec![ResolvedMention {
+        span: span(text, "The old smuggler"),
+        name: "Nora".into(),
+        confidence: 0.9,
+    }]);
+    let document = analyze_document_with_syntax_in(
+        text,
+        &Options::default(),
+        &context,
+        &syntax,
+        SyntaxInference::Joint,
+    )
+    .unwrap();
+    let love = document
+        .propositions
+        .iter()
+        .find(|p| p.predicate == span(text, "loved"))
+        .unwrap();
+    assert!(love
+        .arguments
+        .iter()
+        .any(|a| { a.role == SemanticRole::Agent && a.entity.as_deref() == Some("nora") }));
+}
+
+#[test]
+fn joint_decoding_preserves_a_grounded_actor_when_syntax_calls_it_time() {
+    use Dependency as D;
+    use SyntaxKind as K;
+
+    let text = "Luc left.";
+    let syntax = [
+        SyntaxToken {
+            span: span(text, "Luc"),
+            head: 1,
+            kind: K::Nominal,
+            dependency: D::Temporal,
+        },
+        SyntaxToken {
+            span: span(text, "left"),
+            head: 1,
+            kind: K::Verb,
+            dependency: D::Root,
+        },
+    ];
+    let document =
+        analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Joint)
+            .unwrap();
+    let [departure] = document.propositions.as_slice() else {
+        panic!("expected one departure");
+    };
+    assert!(departure.arguments.iter().any(|a| {
+        a.role == SemanticRole::Agent
+            && a.span == span(text, "Luc")
+            && a.entity.as_deref() == Some("luc")
+    }));
+    assert!(!departure
+        .arguments
+        .iter()
+        .any(|a| a.role == SemanticRole::Time));
+}
+
+#[test]
 fn grounds_unattributed_quote_from_its_reported_content_attachment() {
     use Dependency as D;
     use SyntaxKind as K;
