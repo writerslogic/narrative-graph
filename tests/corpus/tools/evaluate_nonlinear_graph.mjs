@@ -13,6 +13,10 @@ const totals = {
   passagesStartingWithConsequenceCue: 0, crossPassageCauses: 0,
   crossPassageCauseTruePositives: 0, crossPassageCauseFalsePositives: 0,
   goldCausesWithBothPredicates: 0, goldCausesWithResolvedParticipants: 0,
+  passagesWithEntityMentions: 0, crossPassagePairsWithSharedEntity: 0,
+  goldCausesWithSharedEntity: 0, goldCausesWithSharedArgumentEntity: 0,
+  stateChangesWithHolderEntity: 0, stateChangesWithEarlierSameEntityState: 0,
+  stateChangesWithUngroundedHolderMention: 0,
 };
 const pair = (a, b) => JSON.stringify([a, b]);
 const role = (p, name) => p.arguments.find(a => a.role === name);
@@ -46,6 +50,13 @@ for (const file of readdirSync(directory).filter(f => f.endsWith('.json')).sort(
   const owner = ([a, b]) => ranges.find(s => s.start <= a && a < b && b <= s.end)?.id;
   const source = span => Buffer.from(text).subarray(...span).toString('utf8');
   const anchors = new Map(), participants = new Set();
+  const mentionIds = new Map(scenes.map(s => [s.id, new Set()]));
+  const argumentIds = new Map(scenes.map(s => [s.id, new Set()]));
+  const priorStatesByEntity = new Map();
+  for (const mention of graph.mentions) {
+    const scene = owner(mention.span);
+    if (scene) mentionIds.get(scene).add(mention.id);
+  }
   const stateAssertions = new Map(), stateSources = [];
   for (const p of graph.propositions) {
     const scene = owner(p.predicate);
@@ -53,8 +64,15 @@ for (const file of readdirSync(directory).filter(f => f.endsWith('.json')).sort(
     assert.ok(!anchors.has(pair(...p.predicate)), 'duplicate predicate anchor');
     anchors.set(pair(...p.predicate), scene);
     if (p.arguments.some(a => a.entity && ['agent', 'patient', 'subject', 'experiencer', 'speaker'].includes(a.role))) participants.add(scene);
+    for (const argument of p.arguments) {
+      if (argument.entity) argumentIds.get(scene).add(argument.entity);
+    }
     const holder = role(p, 'patient') ?? role(p, 'subject') ?? role(p, 'agent');
     const holderKey = holder && normalize(holder.entity ?? source(holder.span));
+    if (p.kind === 'state' && holder?.entity) {
+      if (!priorStatesByEntity.has(holder.entity)) priorStatesByEntity.set(holder.entity, []);
+      priorStatesByEntity.get(holder.entity).push(p.predicate[0]);
+    }
     if (!holderKey) continue;
     for (const [kind, name] of [['assertion', 'state'], ['source', 'source'], ['result', 'state']]) {
       if (p.kind !== (kind === 'assertion' ? 'state' : 'state_change')) continue;
@@ -84,6 +102,22 @@ for (const file of readdirSync(directory).filter(f => f.endsWith('.json')).sort(
   totals.propositions += graph.propositions.length;
   totals.stateChanges += graph.propositions.filter(p => p.kind === 'state_change').length;
   totals.stateAssertions += graph.propositions.filter(p => p.kind === 'state').length;
+  for (const p of graph.propositions.filter(p => p.kind === 'state_change')) {
+    const holder = role(p, 'patient') ?? role(p, 'subject') ?? role(p, 'agent');
+    if (!holder?.entity) {
+      if (holder && graph.mentions.some(m =>
+        holder.span[0] <= m.span[0] && m.span[1] <= holder.span[1])) {
+        totals.stateChangesWithUngroundedHolderMention++;
+      }
+      continue;
+    }
+    totals.stateChangesWithHolderEntity++;
+    const scene = owner(p.predicate);
+    const sceneStart = ranges.find(s => s.id === scene)?.start;
+    if (priorStatesByEntity.get(holder.entity)?.some(start => start < sceneStart)) {
+      totals.stateChangesWithEarlierSameEntityState++;
+    }
+  }
   totals.surfaceCompatibleCrossPassageStates += stateSources.filter(([key, scene]) =>
     [...stateAssertions.get(key) ?? []].some(other => other !== scene)).length;
   totals.crossPassageCauses += predicted.size;
@@ -94,6 +128,19 @@ for (const file of readdirSync(directory).filter(f => f.endsWith('.json')).sort(
   }).length;
   totals.goldCausesWithResolvedParticipants += [...gold].filter(e => {
     const [a, b] = JSON.parse(e); return participants.has(a) && participants.has(b);
+  }).length;
+  const sharesId = (ids, a, b) => [...ids.get(a) ?? []].some(id => ids.get(b)?.has(id));
+  totals.passagesWithEntityMentions += [...mentionIds.values()].filter(ids => ids.size).length;
+  for (let i = 0; i < scenes.length; i++) {
+    for (let j = i + 1; j < scenes.length; j++) {
+      totals.crossPassagePairsWithSharedEntity += sharesId(mentionIds, scenes[i].id, scenes[j].id);
+    }
+  }
+  totals.goldCausesWithSharedEntity += [...gold].filter(e => {
+    const [a, b] = JSON.parse(e); return sharesId(mentionIds, a, b);
+  }).length;
+  totals.goldCausesWithSharedArgumentEntity += [...gold].filter(e => {
+    const [a, b] = JSON.parse(e); return sharesId(argumentIds, a, b);
   }).length;
 }
 

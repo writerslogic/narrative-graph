@@ -182,6 +182,18 @@ matches were 6 of 225. The frozen Narrative Lens replay still found no
 cross-scene causal links. These are development results; an untouched
 work-disjoint cohort was unavailable for release-level extraction claims.
 
+On the 82-work Nonlinear development cohort, the 0.7.2 CLI emitted eight
+explicit cause links, all within one passage; none of the 1,414 passages
+began with a supported consequence cue. Graph mention IDs appeared in both
+passages of 682 of 1,310 annotated cause pairs, and proposition argument IDs
+in both passages of 336 pairs. Shared identity alone does not establish a
+cause. Of 45 extracted state changes, 19 grounded the affected participant to
+an entity ID, and two had an earlier state assertion for that same ID. Only
+six state changes named a source state, and none matched a state-assertion
+surface form in another passage. The surface match is a proxy, not a test of
+semantic state compatibility. The aggregate diagnostic is
+`tests/corpus/tools/evaluate_nonlinear_graph.mjs`.
+
 | ProppLearner condition | Exact records F1 | Event-head F1 | Core-boundary F1 | Linked-argument identity-pair F1 |
 | --- | ---: | ---: | ---: | ---: |
 | Frozen temporal candidate | 21.23% | 58.04% | 40.39% | 3.72% |
