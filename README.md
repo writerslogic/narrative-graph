@@ -1,4 +1,4 @@
-<img src="./assets/logo-black.svg" alt="narrative-graph logo" width="100" align="left" />
+<img src="./assets/narrative-graph-logo.svg" alt="narrative-graph logo" width="100" align="left" />
 
 ### narrative-graph
 Extract source-grounded propositions, identities and relationship evidence from prose locally in Rust and Node.
