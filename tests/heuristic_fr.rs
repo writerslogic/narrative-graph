@@ -189,7 +189,7 @@ fn honorific_names_are_one_character_with_gender() {
         doc.characters
             .iter()
             .find(|c| c.id == id)
-            .unwrap_or_else(|| panic!("{id} missing in {:?}", doc.characters))
+            .unwrap_or_else(|| panic!("{id} missing"))
             .gender
     };
     assert_eq!(gender("m_duval"), Some(Gender::Masculine));
