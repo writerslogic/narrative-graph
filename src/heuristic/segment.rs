@@ -103,10 +103,21 @@ fn is_boundary(
         return false;
     }
 
+    // Likewise a tag after a dash: “— Perché? — chiese Elena.”
+    if pack.dash_dialogue && run.contains(['?', '!']) && opens_dash_tag(&text[next..]) {
+        return false;
+    }
+
     match next_word_start(text, next) {
         Some(c) => !c.is_lowercase(),
         None => true,
     }
+}
+
+fn opens_dash_tag(rest: &str) -> bool {
+    rest.trim_start()
+        .strip_prefix(['\u{2014}', '\u{2013}'])
+        .is_some_and(|tag| tag.trim_start().starts_with(char::is_lowercase))
 }
 
 /// The length of leading whitespace that contains a blank line.
@@ -144,13 +155,13 @@ const MAX_HEADING_WORDS: usize = 12;
 
 /// Whether a sentence is a title line, whose capitals say nothing about names: alone between blank
 /// lines, and either all capitals or numbered, as in “Chapter Two”, or the line under a number.
-pub(super) fn is_heading(text: &str, sentence: &str, start: usize) -> bool {
+pub(super) fn is_heading(text: &str, sentence: &str, start: usize, pack: &LanguagePack) -> bool {
     // “CHAPTER 2. The Carpet-Bag.” is one title of two sentences.
     let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
     let line = text[line_start..].lines().next().unwrap_or("");
-    if line.trim().len() > sentence.len() && !sentence.contains('\n') && is_numbered(line) {
+    if line.trim().len() > sentence.len() && !sentence.contains('\n') && is_numbered(line, pack) {
         let indent = line.len() - line.trim_start().len();
-        return is_heading(text, line.trim(), line_start + indent);
+        return is_heading(text, line.trim(), line_start + indent, pack);
     }
     let before = &text[..start];
     let trimmed = before.trim_end();
@@ -166,9 +177,14 @@ pub(super) fn is_heading(text: &str, sentence: &str, start: usize) -> bool {
         .split_whitespace()
         .nth(1)
         .is_some_and(|number| number.ends_with(['.', ':']));
-    let numbered = is_numbered(sentence) && (words < 4 || labelled || !sentence.ends_with('.'));
+    let numbered =
+        is_numbered(sentence, pack) && (words < 4 || labelled || !sentence.ends_with('.'));
     let opens_line = before[trimmed.len()..].contains('\n');
-    let titles = opens_line && trimmed.rsplit('\n').next().is_some_and(is_numbered);
+    let titles = opens_line
+        && trimmed
+            .rsplit('\n')
+            .next()
+            .is_some_and(|line| is_numbered(line, pack));
     let ends_line = after[..after.len() - after.trim_start().len()].contains('\n');
     if !(trimmed.is_empty() || blank_line_length(&before[trimmed.len()..]).is_some() || titles)
         || !(blank_line_length(after).is_some() || numbered && ends_line)
@@ -182,15 +198,15 @@ pub(super) fn is_heading(text: &str, sentence: &str, start: usize) -> bool {
 }
 
 /// Whether a word names a division of a book.
-pub(super) fn is_section(word: &str) -> bool {
-    lists(HEADINGS, word)
+pub(super) fn is_section(word: &str, pack: &LanguagePack) -> bool {
+    lists(HEADINGS, word) || lists(pack.section_words, word)
 }
 
-fn is_numbered(line: &str) -> bool {
+fn is_numbered(line: &str, pack: &LanguagePack) -> bool {
     let mut words = line
         .split_whitespace()
         .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()));
-    words.next().is_some_and(is_section)
+    words.next().is_some_and(|word| is_section(word, pack))
         && words.next().map_or(true, |word| {
             word.starts_with(char::is_numeric)
                 || word.bytes().all(|b| b"IVXLCDM".contains(&b))
@@ -426,10 +442,14 @@ mod tests {
         ] {
             let text = format!("He slept.\n\n{line}\n\nHe woke.");
             let start = text.find(line).unwrap();
-            assert_eq!(super::is_heading(&text, line, start), heading, "{line:?}");
+            assert_eq!(
+                super::is_heading(&text, line, start, &ENGLISH),
+                heading,
+                "{line:?}"
+            );
         }
-        assert!(!super::is_heading("ELENA", "ELENA", 0));
-        assert!(!super::is_heading("ELENA\nNo.", "ELENA", 0));
+        assert!(!super::is_heading("ELENA", "ELENA", 0, &ENGLISH));
+        assert!(!super::is_heading("ELENA\nNo.", "ELENA", 0, &ENGLISH));
     }
 
     #[test]

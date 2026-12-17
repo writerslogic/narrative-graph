@@ -318,6 +318,40 @@ fn beside_shouting(text: &str, m: &EntityCandidate) -> [bool; 2] {
     ]
 }
 
+/// Each German name that also appears with the genitive s, which takes no apostrophe, mapped to
+/// the name: “Annas Bruder” to “Anna”. Only a form that always stands before a noun is a
+/// genitive, so “Andreas” stays apart from “Andrea”, and “Thomas” without a “Thoma” stays itself.
+pub(crate) fn genitive_variants(
+    text: &str,
+    document: &DocumentAnalysis,
+    pack: &LanguagePack,
+) -> BTreeMap<String, String> {
+    let ids: BTreeSet<&str> = document
+        .characters
+        .iter()
+        .map(|c| c.id.as_str())
+        .chain(document.mentions.iter().map(|m| m.id.as_str()))
+        .collect();
+    let before_noun = |end: usize| {
+        let rest = text.get(end..).unwrap_or_default().trim_start_matches(' ');
+        let word = &rest[..rest
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(rest.len())];
+        word.starts_with(char::is_uppercase) && super::nouns::has_noun_form(word, pack)
+    };
+    let genitive = |id: &str| {
+        let mut uses = document.mentions.iter().filter(|m| m.id == id).peekable();
+        uses.peek().is_some() && uses.all(|m| before_noun(m.span[1]))
+    };
+    ids.iter()
+        .filter_map(|id| {
+            let stem = id.strip_suffix('s')?;
+            (stem.chars().count() >= 3 && ids.contains(stem) && genitive(id))
+                .then(|| (id.to_string(), stem.to_string()))
+        })
+        .collect()
+}
+
 /// Pairs `[unmentioned, name]` for a character whose every mention resolved to one other, as when
 /// “Nora” always means Nora Vale.
 pub(crate) fn unmentioned_variants(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {

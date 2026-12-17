@@ -1,3 +1,5 @@
+use crate::heuristic::pack::{lists, LanguagePack};
+
 #[derive(Debug, Default, Clone)]
 pub struct QuoteMap {
     /// Byte ranges `[open, close)` of spoken text, quote marks included.
@@ -6,16 +8,30 @@ pub struct QuoteMap {
     /// The quote still open at the end began with a curly single mark.
     /// The mark that opened the quote left open at the end.
     pub opener_at_end: Option<char>,
+    /// The sentence is a dash-introduced speaker turn.
+    pub turn: bool,
 }
 
-const OPENERS: [char; 5] = ['\u{201C}', '\u{201E}', '\u{00AB}', '\u{00BB}', '\u{300C}'];
+const OPENERS: [char; 8] = [
+    '\u{201C}', '\u{201E}', '\u{00AB}', '\u{00BB}', '\u{300C}', '\u{300E}', '\u{2039}', '\u{201A}',
+];
 const REVERSED_OPENER: char = '\u{00BB}';
 const SINGLE_OPENER: char = '\u{2018}';
 const CLOSERS: [char; 3] = ['\u{201D}', '\u{00BB}', '\u{300D}'];
+/// Closers that end only the quote their own opener began: 』 and the single guillemet ›.
+const PAIRED_CLOSERS: [char; 2] = ['\u{300F}', '\u{203A}'];
+/// German and Polish open a single quote with ‚, which a ‘ or ’ closes.
+const LOW_SINGLE_OPENER: char = '\u{201A}';
+/// The dash that opens a speaker turn, and the mark a carried turn is keyed by.
+pub(crate) const TURN_DASH: char = '\u{2014}';
 const SINGLE_CLOSER: char = '\u{2019}';
 
+fn is_dash(c: char) -> bool {
+    matches!(c, '\u{2014}' | '\u{2013}')
+}
+
 pub fn is_quote_mark(c: char) -> bool {
-    c == '"' || OPENERS.contains(&c) || CLOSERS.contains(&c)
+    c == '"' || OPENERS.contains(&c) || CLOSERS.contains(&c) || PAIRED_CLOSERS.contains(&c)
 }
 
 /// A mark that can open speech, including the curly single quote that a nested quotation also uses.
@@ -53,7 +69,72 @@ fn closes(opener: char, c: char) -> bool {
     match opener {
         '\u{201E}' => c == '\u{201C}' || c == '\u{201D}',
         REVERSED_OPENER => c == '\u{00AB}',
+        // Inside guillemets and corner brackets, other marks quote within the quote.
+        '\u{00AB}' => c == '\u{00BB}',
+        '\u{2039}' => c == '\u{203A}',
+        '\u{300C}' => c == '\u{300D}',
+        '\u{300E}' => c == '\u{300F}',
         _ => CLOSERS.contains(&c),
+    }
+}
+
+/// Carries a quotation left open from one sentence of a text to the next.
+pub(crate) struct Carry {
+    open: Option<char>,
+    previous_end: usize,
+    paragraph_break: usize,
+}
+
+/// One sentence's quotations, as [`Carry::scan`] reads them.
+pub(crate) struct Scanned {
+    pub quotes: QuoteMap,
+    /// The sentence continues a quotation left open before it.
+    pub opened: bool,
+    pub paragraph_start: bool,
+    /// Line breaks between the previous sentence and this one.
+    pub breaks: usize,
+}
+
+impl Carry {
+    pub(crate) fn new(text: &str) -> Self {
+        Self {
+            open: None,
+            previous_end: 0,
+            paragraph_break: if crate::heuristic::context::has_blank_line(text) {
+                2
+            } else {
+                1
+            },
+        }
+    }
+
+    /// Scan `sentence`, which starts at byte `start` of `text`; sentences come in order.
+    pub(crate) fn scan(
+        &mut self,
+        text: &str,
+        sentence: &str,
+        start: usize,
+        pack: &LanguagePack,
+    ) -> Scanned {
+        let breaks = text[self.previous_end..start]
+            .bytes()
+            .filter(|&c| c == b'\n')
+            .count();
+        let paragraph_start = breaks >= self.paragraph_break;
+        // A quote left open continues onto a new line unless that line opens with its own mark.
+        let opened = self.open.filter(|&opener| {
+            !paragraph_start
+                || opener != TURN_DASH && !sentence.trim_start().starts_with(is_speech_mark)
+        });
+        let quotes = QuoteMap::scan_in(sentence, opened, pack);
+        self.open = quotes.opener_at_end;
+        self.previous_end = start + sentence.len();
+        Scanned {
+            quotes,
+            opened: opened.is_some(),
+            paragraph_start,
+            breaks,
+        }
     }
 }
 
@@ -67,8 +148,60 @@ impl QuoteMap {
         Self::scan_carrying(text, open.then_some('\u{201C}'))
     }
 
+    /// `scan_dialogue` for a pack, which also splits the tags that French writes inside a quotation
+    /// and the tags that follow a comma in a dash turn: “— Non voglio, disse Elena.”
+    pub fn scan_in(text: &str, carried: Option<char>, pack: &LanguagePack) -> Self {
+        let mut map = Self::scan_dialogue(text, carried, pack.dash_dialogue);
+        if pack.inverted_tags || map.turn {
+            map.ranges = split_tags(text, &map.ranges, map.turn, pack);
+            // Outside French, speech after a turn's tag needs a new dash, as it does after “— disse Ana.”
+            let cut = map
+                .ranges
+                .last()
+                .map_or(true, |&(_, end)| end < text.trim_end().len());
+            if map.turn && !pack.inverted_tags && cut {
+                map.open_at_end = false;
+                map.opener_at_end = None;
+            }
+        }
+        map
+    }
+
     /// `carried` is the opening mark of a quote the previous sentence left open.
+    #[cfg(test)]
     pub fn scan_carrying(text: &str, carried: Option<char>) -> Self {
+        Self::scan_dialogue(text, carried, false)
+    }
+
+    /// With `dashes`, a sentence opening with a dash, or continuing a turn that did, is a speaker turn:
+    /// the speech runs to the next spaced dash, where a tag begins, and resumes at a later one.
+    pub fn scan_dialogue(text: &str, carried: Option<char>, dashes: bool) -> Self {
+        // A dash that ends its line closes the turn before it, as Italian writes “— Vieni! —”.
+        if let Some(close) = dashes.then(|| closing_dash(text)).flatten() {
+            let mut map = Self::scan_dialogue(&text[close..], None, true);
+            for range in &mut map.ranges {
+                *range = (range.0 + close, range.1 + close);
+            }
+            return map;
+        }
+        if dashes
+            && (carried == Some(TURN_DASH)
+                || carried.is_none() && text.trim_start().starts_with(is_dash))
+        {
+            let continued = carried.is_some() && !text.trim_start().starts_with(is_dash);
+            return Self::scan_turn(text, continued);
+        }
+        // A turn can open inside a sentence, after a colon or at the start of a line:
+        // “Mirando a Aldeacorba, decía:\n—No volveré más allá.”
+        if let Some(at) = dashes.then(|| inner_turn(text)).flatten() {
+            if carried.is_none() {
+                let mut map = Self::scan_turn(&text[at..], false);
+                for range in &mut map.ranges {
+                    *range = (range.0 + at, range.1 + at);
+                }
+                return map;
+            }
+        }
         let mut ranges = Vec::new();
         // Where the open quote starts and the mark that opened it.
         let mut open = carried.map(|opener| (0usize, opener));
@@ -82,7 +215,11 @@ impl QuoteMap {
                 && after.is_some_and(char::is_alphanumeric);
             before = Some(c);
             if c == SINGLE_CLOSER {
-                if apostrophe || !open.is_some_and(|(_, opener)| opener == SINGLE_OPENER) {
+                if apostrophe
+                    || !open.is_some_and(|(_, opener)| {
+                        matches!(opener, SINGLE_OPENER | LOW_SINGLE_OPENER)
+                    })
+                {
                     continue;
                 }
                 // A plural possessive (`James’ bags`) shares the mark with the closing quote after it.
@@ -102,6 +239,10 @@ impl QuoteMap {
                 }
             } else if c == SINGLE_OPENER {
                 match open {
+                    Some((from, LOW_SINGLE_OPENER)) => {
+                        ranges.push((from, pos + c.len_utf8()));
+                        open = None;
+                    }
                     None if opens_speech(&text[..pos]) => open = Some((pos, c)),
                     Some((_, SINGLE_OPENER)) => nested += 1,
                     _ => {}
@@ -119,8 +260,15 @@ impl QuoteMap {
                     nested = 0;
                 }
             } else if OPENERS.contains(&c) {
-                open = Some((pos, c));
-                nested = 0;
+                // A ‚ between letters or before a space is a comma lookalike.
+                let spaced = text[..pos]
+                    .chars()
+                    .next_back()
+                    .map_or(true, |b| b.is_whitespace() || "([—–:«„“".contains(b));
+                if c != LOW_SINGLE_OPENER || spaced && after.is_some_and(char::is_alphabetic) {
+                    open = Some((pos, c));
+                    nested = 0;
+                }
             }
         }
 
@@ -131,6 +279,35 @@ impl QuoteMap {
             ranges,
             open_at_end: open.is_some(),
             opener_at_end: open.map(|(_, opener)| opener),
+            turn: false,
+        }
+    }
+
+    fn scan_turn(text: &str, continued: bool) -> Self {
+        let mut ranges = Vec::new();
+        let mut from = continued.then_some(0);
+        let mut before = None::<char>;
+        for (pos, c) in text.char_indices() {
+            let spaced = before.map_or(true, char::is_whitespace);
+            before = Some(c);
+            // Speech gives way to a tag at a dash after a space. The tag ends at its next dash, which
+            // Spanish writes against the tag's last word: “—Me voy —dijo Ana—. No vuelvo.”
+            if !is_dash(c) || from.is_some() && !spaced {
+                continue;
+            }
+            match from.take() {
+                Some(start) => ranges.push((start, pos + c.len_utf8())),
+                None => from = Some(pos),
+            }
+        }
+        if let Some(start) = from {
+            ranges.push((start, text.trim_end().len()));
+        }
+        Self {
+            ranges,
+            open_at_end: from.is_some(),
+            opener_at_end: from.map(|_| TURN_DASH),
+            turn: true,
         }
     }
 
@@ -156,6 +333,121 @@ impl QuoteMap {
         let last = self.inside(end - 1);
         first == last && !text[start..end].chars().any(is_quote_mark)
     }
+}
+
+/// The end of a dash that opens `text` and ends its line.
+fn closing_dash(text: &str) -> Option<usize> {
+    let lead = text.len() - text.trim_start().len();
+    let dash = text[lead..].chars().next().filter(|&c| is_dash(c))?;
+    let after = lead + dash.len_utf8();
+    let line = text[after..].split('\n').next().unwrap_or("");
+    line.trim().is_empty().then_some(after)
+}
+
+/// Where a dash opens a turn after a colon or at the start of a line, past the sentence's start.
+fn inner_turn(text: &str) -> Option<usize> {
+    text.char_indices().skip(1).find_map(|(at, c)| {
+        if !is_dash(c) {
+            return None;
+        }
+        let before = &text[..at];
+        let lead = before.trim_end_matches([' ', '\t', '\u{a0}']);
+        (lead.ends_with([':', '\n']) && !before.trim().is_empty()).then_some(at)
+    })
+}
+
+/// Tags inside a quotation or turn become narration between two quoted ranges, so that
+/// `« Oui, dit-il, je viens. »` reads as `« Oui, » dit-il, « je viens. »`. Only French writes them
+/// inside guillemets.
+fn split_tags(
+    text: &str,
+    ranges: &[(usize, usize)],
+    turn: bool,
+    pack: &LanguagePack,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::with_capacity(ranges.len());
+    for &(from, to) in ranges {
+        let opens = turn || pack.inverted_tags && text[from..].starts_with('\u{ab}');
+        match opens.then(|| incise(text, from, to, pack)).flatten() {
+            Some((before, after)) => {
+                out.push((from, before));
+                out.extend(after.map(|after| (after, to)));
+            }
+            None => out.push((from, to)),
+        }
+    }
+    out
+}
+
+/// Where the speech before an embedded tag ends and, if the speech resumes after it, where.
+fn incise(
+    text: &str,
+    from: usize,
+    to: usize,
+    pack: &LanguagePack,
+) -> Option<(usize, Option<usize>)> {
+    let body = &text[from..to];
+    let mut start = None::<usize>;
+    for (i, c) in body
+        .char_indices()
+        .chain(std::iter::once((body.len(), ' ')))
+    {
+        if c.is_alphabetic() {
+            start.get_or_insert(i);
+            continue;
+        }
+        let Some(s) = start.take() else { continue };
+        let word = &body[s..i];
+        if !(lists(pack.speech_verbs, word)) {
+            continue;
+        }
+        // “s'écria” reaches here as “écria”.
+        let mut head = &body[..s];
+        if let Some(elided) = head.strip_suffix(['\'', '\u{2019}']) {
+            head = elided.strip_suffix('s').unwrap_or(elided);
+        }
+        let prefix = head.trim_end();
+        if !prefix.ends_with([',', '?', '!']) || prefix.len() < 2 {
+            continue;
+        }
+        let tail = &body[i..];
+        // Without French inversion a tag names its subject or ends: “disse Elena”, “disse la madre”,
+        // “respondeu-lhe Helena”, “disse.” Speech goes on in “— Lo so, disse che veniva.”
+        let mut subject = tail.trim_start();
+        if let Some(enclitic) = subject.strip_prefix('-') {
+            subject = enclitic
+                .trim_start_matches(char::is_alphabetic)
+                .trim_start();
+        }
+        let first = subject
+            .split(|c: char| !c.is_alphabetic())
+            .next()
+            .unwrap_or("");
+        if !pack.inverted_tags
+            && !subject.starts_with(['.', ',', '!', '?', '\u{2014}', '\u{2013}'])
+            && !first.starts_with(char::is_uppercase)
+            && !lists(pack.subject_pronouns, first)
+            && !lists(pack.determiners, first)
+        {
+            continue;
+        }
+        let tag = tail
+            .find([',', '.', '!', '?', '\u{bb}'])
+            .unwrap_or(tail.len());
+        if tail[..tag].split_whitespace().count() > 5 {
+            return None;
+        }
+        let resumes = tail[tag..].starts_with(',');
+        let after = resumes
+            .then(|| {
+                let rest = &tail[tag + 1..];
+                let skipped = rest.len() - rest.trim_start().len();
+                (rest.trim().len() > 1).then_some(from + i + tag + 1 + skipped)
+            })
+            .flatten();
+        return Some((from + prefix.len(), after));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -321,5 +613,41 @@ mod single_quote_tests {
         let map = QuoteMap::scan(text, false);
         assert!(map.inside(text.find("left").unwrap()));
         assert!(!map.inside(text.find("Ana").unwrap()));
+    }
+
+    #[test]
+    fn guillemets_corner_brackets_and_low_singles_close_only_their_own_quote() {
+        for (text, inside, outside) in [
+            (
+                "« Il a dit \u{201C}non\u{201D} puis il est parti », dit Ana.",
+                "parti",
+                "Ana",
+            ),
+            ("\u{2039}Oui\u{203A}, dit Ana.", "Oui", "Ana"),
+            ("« Il dit ‹ non › et part », dit Ana.", "part", "Ana"),
+            ("彼は『いいえ』と言った。", "いいえ", "言った"),
+            ("Sie sagte \u{201A}nein\u{2018} und ging.", "nein", "ging"),
+            ("Er sagte \u{201A}nein\u{2019} und ging.", "nein", "ging"),
+        ] {
+            let map = QuoteMap::scan(text, false);
+            assert!(map.inside(text.find(inside).unwrap()), "{text}");
+            assert!(!map.inside(text.find(outside).unwrap()), "{text}");
+        }
+        let comma = "eins\u{201A} zwei";
+        assert!(!QuoteMap::scan(comma, false).inside(comma.find("zwei").unwrap()));
+    }
+
+    #[test]
+    fn french_turns_and_incises_split_around_their_tags() {
+        use crate::heuristic::pack::FRENCH;
+        for (text, spoken, tag) in [
+            ("— Viens ici, dit Marc.", "Viens", "Marc"),
+            ("« Oui, dit Marc, je viens. »", "viens", "Marc"),
+            ("« Quoi ? s\u{2019}écria-t-il. »", "Quoi", "écria"),
+        ] {
+            let map = QuoteMap::scan_in(text, None, &FRENCH);
+            assert!(map.inside(text.find(spoken).unwrap()), "{text}");
+            assert!(!map.inside(text.find(tag).unwrap()), "{text}");
+        }
     }
 }

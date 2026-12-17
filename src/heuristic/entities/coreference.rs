@@ -3,7 +3,7 @@ mod narration;
 mod reporters;
 
 use crate::heuristic::context::Context;
-use crate::heuristic::dialogue::quotes::QuoteMap;
+use crate::heuristic::dialogue::quotes::{Carry, QuoteMap, Scanned};
 use crate::heuristic::entities::kinds::{self, Kind};
 use crate::heuristic::entities::register::{self, PronounClass, Register};
 use crate::heuristic::entities::{self, EntityCandidate, Pronoun};
@@ -91,36 +91,21 @@ impl<'a> Document<'a> {
             distinct_titles: BTreeMap::new(),
             speech_verbs: pack.speech_verbs,
         };
-        let mut previous_end = 0;
-        let mut open = None;
+        let mut carry = Carry::new(text);
         let mut dashed = false;
-        let paragraph_break = if crate::heuristic::context::has_blank_line(text) {
-            2
-        } else {
-            1
-        };
         for (sentence, start) in segment::split_sentences(text, pack) {
             context.proceed()?;
-            let breaks = text[previous_end..start]
-                .bytes()
-                .filter(|&c| c == b'\n')
-                .count();
-            let paragraph_start = breaks >= paragraph_break;
+            let Scanned {
+                quotes,
+                opened,
+                paragraph_start,
+                breaks,
+            } = carry.scan(text, sentence, start, pack);
             if paragraph_start {
                 dashed = DASHES
                     .iter()
                     .any(|dash| sentence.trim_start().starts_with(dash));
             }
-            // A quote left open continues onto a new line unless that line opens with its own mark.
-            let opened = open.filter(|_| {
-                !paragraph_start
-                    || !sentence.trim_start().starts_with(|c: char| {
-                        crate::heuristic::dialogue::quotes::is_speech_mark(c)
-                    })
-            });
-            let quotes = QuoteMap::scan_carrying(sentence, opened);
-            open = quotes.opener_at_end;
-            previous_end = start + sentence.len();
             document.sentences.push(Sentence {
                 text: sentence,
                 start,
@@ -128,7 +113,7 @@ impl<'a> Document<'a> {
                 pronouns: Vec::new(),
                 described: Vec::new(),
                 quotes,
-                opened: opened.is_some(),
+                opened,
                 paragraph_start,
                 dashed,
                 blank_line: breaks >= 2,
@@ -145,7 +130,7 @@ impl<'a> Document<'a> {
                                 ..
                             }: &Sentence<'a>| {
                     context.proceed()?;
-                    let named = if segment::is_heading(text, sentence, *start) {
+                    let named = if segment::is_heading(text, sentence, *start, pack) {
                         Vec::new()
                     } else {
                         entities::named_mentions(sentence, aliases, pack, quotes)
@@ -1160,7 +1145,7 @@ pub(crate) fn genitive_head(
 ) -> Option<(usize, &'static str)> {
     let prefix = text[..start].trim_end();
     let (before, link) = prefix.rsplit_once(char::is_whitespace)?;
-    if !link.eq_ignore_ascii_case(pack.genitive_link) {
+    if !pack.is_genitive_link(link) {
         return None;
     }
     let (before, noun) = before.trim_end().rsplit_once(char::is_whitespace)?;

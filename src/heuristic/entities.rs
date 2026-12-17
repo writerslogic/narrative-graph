@@ -4,6 +4,7 @@ pub(super) mod identities;
 pub(super) mod ids;
 pub(super) mod kinds;
 pub(super) mod names;
+mod nouns;
 pub(super) mod register;
 pub(super) mod variants;
 use super::dialogue::quotes::QuoteMap;
@@ -106,7 +107,10 @@ pub(super) fn opens_at(text: &str, word_start: usize, clause: bool) -> bool {
             && (before.ends_with(['\u{2014}', '\u{2013}', ':', ';']) || before.ends_with("--"))
 }
 
-const OPENING_MARKS: [char; 8] = ['"', '\'', '\u{201C}', '\u{2018}', '(', '[', '_', '*'];
+const OPENING_MARKS: [char; 12] = [
+    '"', '\'', '\u{201C}', '\u{2018}', '\u{201E}', '\u{201A}', '\u{AB}', '\u{BB}', '(', '[', '_',
+    '*',
+];
 
 /// Whether a capitalized word that could begin a name is an ordinary word opening a sentence, or
 /// following one that does.
@@ -209,13 +213,36 @@ fn is_apostrophe(c: char) -> bool {
 }
 
 /// Whether an apostrophe continues a name, as in “O'Hara” and “d'Arcy” but not “JUDY'S”.
-fn joins_name(text: &str, at: usize, c: char) -> bool {
+fn joins_name(text: &str, at: usize, c: char, pack: &LanguagePack) -> bool {
+    if c == '.' {
+        // Italian feminine abbreviations: Sig.ra, Sig.na, Dott.ssa, Prof.ssa.
+        let head = text[..at].rsplit(|c: char| !c.is_alphabetic()).next();
+        return matches!(
+            (
+                head.map(str::to_lowercase).as_deref(),
+                following_letters(&text[at + 1..])
+            ),
+            (Some("sig"), "ra" | "na") | (Some("dott" | "prof"), "ssa")
+        );
+    }
     if !is_apostrophe(c) || !text[..at].ends_with(char::is_alphabetic) {
+        return false;
+    }
+    if is_elision(&text[..at], pack) {
         return false;
     }
     let tail = following_letters(&text[at + c.len_utf8()..]);
     tail.starts_with(char::is_uppercase)
         && !matches!(tail, "S" | "T" | "D" | "M" | "LL" | "RE" | "VE")
+}
+
+/// Whether the letters ending `before` are an elided word such as the French “d” of “d'Élodie”.
+fn is_elision(before: &str, pack: &LanguagePack) -> bool {
+    let start = before.rfind(|c: char| !c.is_alphabetic()).map_or(0, |i| {
+        i + before[i..].chars().next().map_or(1, char::len_utf8)
+    });
+    let word = &before[start..];
+    !pack.elisions.is_empty() && pack.elisions.iter().any(|e| word.to_lowercase() == *e)
 }
 
 fn following_letters(text: &str) -> &str {
@@ -226,7 +253,10 @@ fn following_letters(text: &str) -> &str {
 
 /// Whether `word`, ending before `c`, is capitalized as a name is. The halves of a contraction
 /// such as “ISN'T” are not.
-fn is_name_word(text: &str, start: usize, word: &str, c: char) -> bool {
+fn is_name_word(text: &str, start: usize, word: &str, c: char, pack: &LanguagePack) -> bool {
+    if is_apostrophe(c) && is_elision(word, pack) {
+        return false;
+    }
     let elided = || {
         word.split_once(is_apostrophe)
             .is_some_and(|(article, name)| {
@@ -237,9 +267,10 @@ fn is_name_word(text: &str, start: usize, word: &str, c: char) -> bool {
     if !word.starts_with(char::is_uppercase) && !elided() {
         return false;
     }
-    let mut before = text[..start].chars().rev();
-    if before.next().is_some_and(is_apostrophe) && before.next().is_some_and(char::is_alphabetic) {
-        return false;
+    if let Some(head) = text[..start].strip_suffix(is_apostrophe) {
+        if head.ends_with(char::is_alphabetic) && !is_elision(head, pack) {
+            return false;
+        }
     }
     let negated = is_apostrophe(c)
         && word.ends_with(['n', 'N'])
@@ -297,7 +328,7 @@ impl Run<'_> {
     fn ends_before(&self, word: &str, wrapped: bool, pack: &LanguagePack) -> bool {
         let shouted = !word.contains(char::is_lowercase);
         is_pronoun(word, pack)
-            || segment::is_section(word) && (shouted || wrapped)
+            || segment::is_section(word, pack) && (shouted || wrapped)
             || matches!(word, "Mr" | "Mrs" | "Miss" | "Ms") && !self.is_title(pack)
             || lists(pack.function_words, word) && (shouted || !self.is_title(pack))
             || wrapped && lists(pack.sentence_openers, word) && !self.is_title(pack)
@@ -350,7 +381,8 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
     for (byte_pos, c) in text.char_indices().chain(sentinel) {
         let dash =
             c == '-' && (text[..byte_pos].ends_with('-') || text[byte_pos + 1..].starts_with('-'));
-        if !(c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c))) {
+        if !(c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c, pack)))
+        {
             if word_start.is_none() {
                 word_start = Some(byte_pos);
                 wrapped = line_breaks > 0;
@@ -360,7 +392,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
         }
         if let Some(start) = word_start.take() {
             let word = &text[start..byte_pos];
-            let name = is_name_word(text, start, word, c);
+            let name = is_name_word(text, start, word, c, pack);
             if name
                 && !run.words.is_empty()
                 && (run.ends_before(word, wrapped, pack)
@@ -377,7 +409,10 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                     && !(word == "I" && c == '.')
                     || is_opener(text, word, start, after_opener, pack));
             after_opener = opener && !lists(pack.determiners, word) && c.is_whitespace();
-            if name && !opener {
+            let noun = name
+                && !opener
+                && nouns::is_common_noun(text, start, word, run.words.last().copied(), pack);
+            if name && !opener && !noun {
                 if run.words.is_empty() {
                     run.start = start;
                 }

@@ -2,10 +2,18 @@
 
 use super::relations::cooccurrence::base;
 
+mod french;
+mod german;
+mod italian;
 mod names;
 mod phrases;
+mod portuguese;
 mod spanish;
 
+pub use french::FRENCH;
+pub use german::GERMAN;
+pub use italian::ITALIAN;
+pub use portuguese::PORTUGUESE;
 pub use spanish::SPANISH;
 
 /// Case-insensitive comparison with a lowercase vocabulary form, covering accented letters.
@@ -221,6 +229,35 @@ pub struct LanguagePack {
     pub object_followers: &'static [&'static str],
     /// Words that can follow a possessed relational noun without making it a modifier.
     pub possessive_tails: &'static [&'static str],
+    /// Words besides the English ones that name a division of a book, as in “Capítulo 3”.
+    pub section_words: &'static [&'static str],
+    /// Contractions of `genitive_link` with an article, as in Portuguese “do” and French “du”.
+    pub genitive_contractions: &'static [&'static str],
+    /// A paragraph opening with a dash is a speaker turn whose tag sits between two dashes.
+    pub dash_dialogue: bool,
+    /// Lowercase nouns for a language that capitalizes every noun, as German does. A capitalized
+    /// word that is one of these, or follows a determiner, is not a name. Empty elsewhere.
+    pub common_nouns: &'static [&'static str],
+    /// Lowercase elided words whose apostrophe separates them from a following name, as in “d'Élodie”.
+    pub elisions: &'static [&'static str],
+    /// Speech tags invert verb and pronoun (“dit-il”) and may sit inside the quotation:
+    /// « Oui, dit-il, je viens. »
+    pub inverted_tags: bool,
+}
+
+impl LanguagePack {
+    /// Whether this is the English reader, whose resolver attributes pronoun speech tags.
+    pub(crate) fn is_english(&self) -> bool {
+        std::ptr::eq(self, &ENGLISH) || std::ptr::eq(self, &ENGLISH_TRAINED)
+    }
+
+    pub(super) fn is_genitive_link(&self, word: &str) -> bool {
+        word.eq_ignore_ascii_case(self.genitive_link)
+            || self
+                .genitive_contractions
+                .iter()
+                .any(|c| word.eq_ignore_ascii_case(c))
+    }
 }
 
 /// English speech verbs. The speaker model was trained before the last three were added, so its
@@ -428,6 +465,12 @@ const ENGLISH_PACK: LanguagePack = LanguagePack {
         "for", "since", "during", "until", "when", "while", "before", "after", "at", "in", "from",
         "once", "then", "now", "there", "here", "too", "again", "as", "by", "that", "who",
     ],
+    section_words: &[],
+    genitive_contractions: &[],
+    dash_dialogue: false,
+    common_nouns: &[],
+    elisions: &[],
+    inverted_tags: false,
 };
 
 pub static ENGLISH: LanguagePack = ENGLISH_PACK;

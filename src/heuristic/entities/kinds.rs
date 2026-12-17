@@ -39,7 +39,7 @@ pub fn classify(
     let counted = rest.bytes().all(|b| b"IVXLCDM0123456789".contains(&b));
     let numbered = !rest.is_empty() && counted;
     if numbered && among(&["fig", "no", "vol"], first)
-        || (numbered || rest.is_empty()) && is_section(first)
+        || (numbered || rest.is_empty()) && is_section(first, pack)
     {
         return Kind::Thing;
     }

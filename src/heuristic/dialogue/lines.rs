@@ -103,7 +103,10 @@ pub(super) fn observe(
             }
             continue;
         }
-        if mention.pronoun && !lists(pack.first_person_pronouns, &mention.text) {
+        // Outside English a tag's pronoun (“dit-il”, “disse ela”) names the speaker, resolved from the
+        // narration; English pronoun tags go to the resolver.
+        if mention.pronoun && pack.is_english() && !lists(pack.first_person_pronouns, &mention.text)
+        {
             continue;
         }
         let Some(mut tag) = speech_tag_span(sentence, [mention.start, mention.end], quotes, pack)

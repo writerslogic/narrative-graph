@@ -359,10 +359,14 @@ fn of_genitive_noun<'a>(between: &'a str, pack: &LanguagePack) -> Option<&'a str
     let mut words = rest.split_whitespace();
     let link = words.next_back()?;
     // “Dorin is brother to Lord Corwin.”
-    if link != pack.genitive_link && (pack.genitive_link, link) != ("of", "to") {
+    if !pack.is_genitive_link(link) && (pack.genitive_link, link) != ("of", "to") {
         return None;
     }
-    let noun = words.next_back()?;
+    let mut noun = words.next_back()?;
+    if !pack.elisions.is_empty() {
+        // “l'oncle de Marc”
+        noun = noun.rsplit(['\'', '\u{2019}']).next().unwrap_or(noun);
+    }
     words
         .all(|word| pack.appositive_modifiers.contains(&word) || pack.negators.contains(&word))
         .then_some(noun)

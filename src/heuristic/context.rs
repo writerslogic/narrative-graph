@@ -1,4 +1,3 @@
-use super::dialogue::quotes::QuoteMap;
 use super::entities::coreference::Sentence;
 use super::entities::register::Register;
 use super::entities::{self, identities, EntityCandidate};
@@ -350,22 +349,11 @@ pub(super) fn has_blank_line(text: &str) -> bool {
 
 // Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
-    let mut open = None;
-    let mut previous_end = 0usize;
-    let paragraph_break = if has_blank_line(text) { 2 } else { 1 };
+    let mut carry = super::dialogue::quotes::Carry::new(text);
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
-        if text[previous_end..sent_start].matches('\n').count() >= paragraph_break
-            && sent_text
-                .trim_start()
-                .starts_with(super::dialogue::quotes::is_speech_mark)
-        {
-            open = None;
-        }
-        previous_end = sent_start + sent_text.len();
-        let quotes = QuoteMap::scan_carrying(sent_text, open);
-        open = quotes.opener_at_end;
+        let quotes = carry.scan(text, sent_text, sent_start, pack).quotes;
 
-        if segment::is_heading(text, sent_text, sent_start) {
+        if segment::is_heading(text, sent_text, sent_start, pack) {
             continue;
         }
         let named = entities::mentions_for_register(sent_text, pack);

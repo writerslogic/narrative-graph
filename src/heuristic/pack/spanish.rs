@@ -247,6 +247,20 @@ pub static SPANISH: LanguagePack = LanguagePack {
         "para", "desde", "durante", "hasta", "cuando", "mientras", "antes", "después", "en", "con",
         "entonces", "ahora", "allí", "aquí", "también", "otra", "como", "por", "que", "quien",
     ],
+    // Polyglossia's gloss-spanish names, with the prologue and epilogue.
+    section_words: &[
+        "apéndice",
+        "capítulo",
+        "epílogo",
+        "parte",
+        "prefacio",
+        "prólogo",
+    ],
+    genitive_contractions: &[],
+    dash_dialogue: true,
+    common_nouns: &[],
+    elisions: &[],
+    inverted_tags: false,
 };
 
 #[rustfmt::skip]

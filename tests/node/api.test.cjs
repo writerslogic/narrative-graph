@@ -427,6 +427,10 @@ test('reads Chinese when asked, with spans in UTF-16 units', () => {
     language: 'chinese',
     aliases: { 賈赦: 'jia_she' },
   })
+  assert.deepEqual(
+    extractCandidateTriplesNapi(text, { language: 'zh-Hant', aliases: { 賈赦: 'jia_she' } }),
+    candidates,
+  )
   assert.equal(candidates.length, 1)
   const [candidate] = candidates
   assert.equal(candidate.subject, '邢氏')
@@ -437,6 +441,7 @@ test('reads Chinese when asked, with spans in UTF-16 units', () => {
 
 test('rejects an unknown language', () => {
   assert.throws(() => extractCandidateTriplesNapi('text', { language: 'klingon' }), /Unknown language/)
+  assert.throws(() => extractCandidateTriplesNapi('text', { language: 'tr-TR' }), /Unknown language/)
 })
 
 test('facts carry who claims them and UTF-16 evidence, for any selection', async () => {

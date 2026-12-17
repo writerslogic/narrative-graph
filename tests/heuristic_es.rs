@@ -183,3 +183,81 @@ fn english_pack_is_unchanged_by_the_spanish_pack() {
     assert!(has(&en, "elena", "sister_of", "marco"));
     assert!(extract("Elena is Marco's sister.").is_empty());
 }
+
+#[test]
+fn bcp47_tags_select_the_reader() {
+    for (tag, language) in [
+        ("es", Some(Language::Spanish)),
+        ("es-419", Some(Language::Spanish)),
+        ("ES_mx", Some(Language::Spanish)),
+        ("spanish", Some(Language::Spanish)),
+        ("zh-Hant-TW", Some(Language::Chinese)),
+        ("en-GB", Some(Language::English)),
+        ("tr", None),
+        ("", None),
+        ("e", None),
+    ] {
+        assert_eq!(Language::from_tag(tag), language, "{tag:?}");
+    }
+    assert_eq!(Language::Spanish.tag(), "es");
+}
+
+#[test]
+fn spanish_section_labels_are_headings_not_names() {
+    let doc = analyze(
+        "CAPÍTULO 1\n\nElena abrió la puerta. Marco la miró en silencio.\n\n\
+         Prólogo\n\nInés llegó.\n",
+    );
+    let ids: Vec<_> = doc.mentions.iter().map(|m| m.id.as_str()).collect();
+    assert!(
+        !ids.iter()
+            .any(|id| id.contains("prólogo") || id.contains("capítulo")),
+        "{ids:?}"
+    );
+    assert!(ids.contains(&"inés"), "{ids:?}");
+}
+
+#[test]
+fn raya_turns_are_attributed_to_the_tagged_speaker() {
+    let text = "—Me voy —dijo Ana—. No vuelvo.\n\nBruno calló.\n\n—Quédate —respondió Bruno.\n";
+    let doc = analyze(text);
+    let lines = &doc.dialogue.lines;
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0].speaker.as_deref(), Some("ana"));
+    assert!(lines[0].span[1] > text.find("vuelvo").unwrap(), "{lines:?}");
+    assert!(lines[1].span[0] > text.find("calló").unwrap());
+    assert_eq!(lines[1].speaker.as_deref(), Some("bruno"));
+}
+
+#[test]
+fn a_question_before_a_raya_tag_keeps_its_speaker() {
+    let text = "—¿Por qué? —preguntó Ana.\n\n—Porque sí —respondió Bruno.\n";
+    assert_eq!(
+        speakers(text),
+        [Some("ana".to_string()), Some("bruno".to_string())]
+    );
+}
+
+#[test]
+fn a_pronoun_tag_names_the_speaker_from_the_narration() {
+    let text = "La Sra. Ibáñez entró.\n\n—No quiero —dijo ella.\n";
+    assert_eq!(speakers(text), [Some("sra_ibáñez".to_string())]);
+}
+
+#[test]
+fn a_turn_opens_after_a_colon_inside_a_sentence() {
+    let text = "Mirando al pueblo, decía:\n—No volveré más. Ya acabó todo para mí.\nPensó de este modo: —A mí me pasa algo.";
+    let spoken: Vec<&str> = narrative_graph::speech_spans(text, &opts())
+        .unwrap()
+        .into_iter()
+        .map(|[from, to]| &text[from..to])
+        .collect();
+    assert_eq!(
+        spoken,
+        [
+            "—No volveré más.",
+            "Ya acabó todo para mí.",
+            "—A mí me pasa algo."
+        ]
+    );
+}

@@ -13,6 +13,8 @@ pub enum NarrativeGraphError {
     InvalidEvidenceConfidence(f32),
     /// The flag given to [`Context::with_cancellation`](crate::Context::with_cancellation) was set.
     Cancelled,
+    /// Bytes given as a Universal Dependencies parser model are not one.
+    InvalidParserModel(&'static str),
     /// The text is longer than [`TEXT_LIMIT`] bytes.
     TextTooLong {
         length: usize,
@@ -57,6 +59,9 @@ impl fmt::Display for NarrativeGraphError {
                 "Evidence confidence must be between 0.0 and 1.0, got {value}"
             ),
             NarrativeGraphError::Cancelled => write!(f, "Extraction was cancelled"),
+            NarrativeGraphError::InvalidParserModel(reason) => {
+                write!(f, "Invalid parser model: {reason}")
+            }
             NarrativeGraphError::TextTooLong { length, limit } => write!(
                 f,
                 "Text is {length} bytes, over the {limit}-byte limit; split it into chapters or sections"

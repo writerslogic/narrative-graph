@@ -118,6 +118,31 @@ pub fn analyze_document_in(
     )
 }
 
+/// Byte ranges of the speech in `text`, its quotation marks and turn dashes included, read by the
+/// quotation rules of `opts.language`. A speaker tag inside the speech, as in
+/// `« Oui, dit-il, je viens. »` or `— Non voglio, disse Elena.`, lies between two ranges.
+///
+/// # Errors
+///
+/// Returns an error for oversized text.
+pub fn speech_spans(text: &str, opts: &Options) -> Result<Vec<[usize; 2]>> {
+    crate::error::check_text_len(text)?;
+    let pack = language_pack(opts.language, false);
+    let mut carry = dialogue::quotes::Carry::new(text);
+    let mut spans = Vec::new();
+    for (sentence, start) in segment::split_sentences(text, pack) {
+        let scanned = carry.scan(text, sentence, start, pack);
+        spans.extend(
+            scanned
+                .quotes
+                .ranges()
+                .iter()
+                .map(|&(from, to)| [start + from, start + to]),
+        );
+    }
+    Ok(spans)
+}
+
 /// Read names and attributed dialogue lines without extracting events or relations.
 ///
 /// # Errors
@@ -403,7 +428,7 @@ fn analyze_document_with_scope(
     document.propositions.dedup_by_key(|p| p.predicate);
     events::attribute(
         text,
-        reader_pack(trained_speech).speech_verbs,
+        language_pack(Language::English, trained_speech).speech_verbs,
         &mut document.propositions,
         &mut document.proposition_links,
         &document.dialogue,
@@ -465,6 +490,10 @@ fn join_names(
             }
         }
         character.aliases = aliases;
+    }
+    if opts.language == Language::German {
+        let genitives = entities::names::genitive_variants(text, document, &pack::GERMAN);
+        entities::ids::rewrite_ids(document, &genitives, &BTreeSet::new());
     }
     let mut forced = entities::names::prefixed_variants(words, document);
     forced.extend(entities::names::unmentioned_variants(text, document));
@@ -676,15 +705,21 @@ fn read_sentences(
     context: &Context,
     mut evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Found>> {
-    let pack = match opts.language {
-        Language::Spanish => &pack::SPANISH,
-        _ => reader_pack(evidence.as_ref().is_some_and(|e| e.trained_speech)),
-    };
-    // The contextual resolver is English-only; Spanish uses the original proposals.
-    if let Some(e) = evidence
-        .as_mut()
-        .filter(|_| opts.language == Language::Spanish)
-    {
+    let pack = language_pack(
+        opts.language,
+        evidence.as_ref().is_some_and(|e| e.trained_speech),
+    );
+    // The contextual resolver is English-only; the other packs use the original proposals.
+    if let Some(e) = evidence.as_mut().filter(|_| {
+        matches!(
+            opts.language,
+            Language::Spanish
+                | Language::Portuguese
+                | Language::Italian
+                | Language::German
+                | Language::French
+        )
+    }) {
         e.resolution = Resolution::Legacy;
     }
     let revised = evidence
@@ -810,11 +845,16 @@ impl DocumentEvidence {
     }
 }
 
-fn reader_pack(trained_speech: bool) -> &'static LanguagePack {
-    if trained_speech {
-        &pack::ENGLISH_TRAINED
-    } else {
-        &pack::ENGLISH
+/// The pack that reads `language`; English for a language without one.
+fn language_pack(language: Language, trained_speech: bool) -> &'static LanguagePack {
+    match language {
+        Language::Spanish => &pack::SPANISH,
+        Language::Portuguese => &pack::PORTUGUESE,
+        Language::Italian => &pack::ITALIAN,
+        Language::German => &pack::GERMAN,
+        Language::French => &pack::FRENCH,
+        _ if trained_speech => &pack::ENGLISH_TRAINED,
+        _ => &pack::ENGLISH,
     }
 }
 

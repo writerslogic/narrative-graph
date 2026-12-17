@@ -141,6 +141,10 @@ enum Lang {
     English,
     Chinese,
     Spanish,
+    Portuguese,
+    Italian,
+    German,
+    French,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -397,6 +401,10 @@ impl From<Lang> for Language {
             Lang::English => Self::English,
             Lang::Chinese => Self::Chinese,
             Lang::Spanish => Self::Spanish,
+            Lang::Portuguese => Self::Portuguese,
+            Lang::Italian => Self::Italian,
+            Lang::German => Self::German,
+            Lang::French => Self::French,
         }
     }
 }

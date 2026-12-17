@@ -20,6 +20,8 @@ pub mod speaker_model;
 pub mod syntax;
 mod text;
 pub mod types;
+#[cfg(feature = "ud")]
+pub mod ud;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
 pub use error::{NarrativeGraphError, Result};
@@ -34,7 +36,7 @@ pub use heuristic::{
     analyze_document_with_syntax_in, analyze_in, analyze_names_and_dialogue,
     analyze_names_and_dialogue_in, extract_aggregates, extract_aggregates_in,
     extract_candidate_triples, extract_candidate_triples_in, find_conflicts, find_conflicts_in,
-    Context, WORTH_QUOTING,
+    speech_spans, Context, WORTH_QUOTING,
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;

@@ -253,21 +253,34 @@ does not provide a second predicate for `proposition_links`. A bound does not
 by itself establish a separate state-change event.
 Chinese continues to produce the established evidence arrays.
 
-### Spanish
+### Spanish, Portuguese, Italian, German and French
 
-`Options.language = Language::Spanish` (`"spanish"` in Node, `--language spanish`
-in the CLI) selects the Spanish pack. It reads honorifics (Sr., Sra., Srta.,
-Don, Doña, Dr., Dra.), subject pronouns (él, ella, ellos, ellas), speech verbs,
-kinship nouns joined by "de" ("Elena es la hermana de Marco"), plural kinship
-("son hermanos"), "se casó con", and "trabaja en". Dialogue in « » or curly
-quotes is attributed to the speaker named by a tag such as "dijo Marco".
+`Options.language` selects a reader: `Language::Spanish`, `Portuguese`, `Italian`, `German` or
+`French` (`"spanish"` and so on in Node, `--language spanish` in the CLI). Node also accepts a BCP
+47 tag such as `"pt-BR"` or `"fr-CA"`, and `Language::from_tag` maps one to a reader, or to `None`
+for a language without one. Each reader knows its language's honorifics, subject pronouns, speech
+verbs, kinship nouns joined by its genitive ("la hermana de Marco", "a irmã do Paulo"), plural
+kinship, marriage and work phrases, and section labels such as "Capítulo 3", "Kapitel IV" and
+"Prologue", which are read as headings, not names. Dialogue in « », „ “, » « or curly quotes is
+attributed to the speaker its tag names.
 
-Limitations: dialogue introduced by a raya (a line opening with —) is not
-segmented, so those lines carry no speaker; use quoted dialogue or supply
-`cast`. Spanish uses the original mention and dialogue proposals rather than
-the contextual resolver, so `Resolution` has no effect. Clitic pronouns (lo,
-la, le), possessives (su) and null subjects are not resolved. Events,
-propositions and knowledge extraction remain English-only.
+- Spanish, Portuguese and Italian read dash dialogue: a paragraph opening with a raya or travessão
+  is a speaker turn whose tag sits between dashes, and the speech resumes after the tag, whether
+  the closing dash is spaced ("— disse Ana — e não volto") or written against the tag ("—dijo
+  Ana—. No vuelvo"). A tag after the turn's own question or exclamation stays with it.
+- French also reads dash turns, tags written inside the quotation (« Oui, dit-il, je viens. »),
+  inverted tags ("dit-il", "s'écria-t-elle") and elided articles ("d'Élodie", "l'oncle de Marc").
+- German capitalizes every noun, so its reader rules out a capitalized word that its noun list,
+  a noun suffix (-ung, -heit, -keit, -schaft) or a preceding article marks as a noun. A name that
+  takes the genitive s only before nouns ("Annas Bruder") joins the plain name the text also uses;
+  "Andreas" beside "Andrea" stays apart.
+
+These readers use the original mention and dialogue proposals rather than the contextual resolver,
+so `Resolution` has no effect. Events, propositions and knowledge extraction remain English-only.
+Known gaps: clitic pronouns and null subjects are not resolved; a dash turn whose tag puts a clitic before the verb
+("— No, gli disse Elena.") has no speaker; a French pronoun tag names
+a speaker only when the character's gender is known; German "Annas Bruder Max" yields no relation
+(the "von" form does), and verb-final clauses ("hat Max geheiratet") are missed.
 
 All spans are half-open. Rust and CLI JSON report UTF-8 bytes. Node uses
 UTF-16 code units, including for arguments, utterances and link endpoints.

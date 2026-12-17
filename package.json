@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "license": "AGPL-3.0-only",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
   "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",

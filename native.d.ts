@@ -248,7 +248,7 @@ export interface NapiOptions {
   minConfidence?: number
   rejections?: Array<NapiRejection>
   ontology?: Record<string, string>
-  /** `"english"` (the default) or `"chinese"`. */
+  /** `"english"` (the default), `"chinese"`, `"spanish"`, `"portuguese"`, `"italian"`, `"german"`, `"french"`, or a BCP 47 tag such as `"pt-BR"`. */
   language?: string
   /** The known characters; dialogue is attributed within them. */
   cast?: Array<NapiCastMember>

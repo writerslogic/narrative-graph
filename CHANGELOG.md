@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] - 2026-12-17
+
+### Added
+
+- Portuguese, Italian, German and French readers (`Language::Portuguese`,
+  `Italian`, `German`, `French`). `Language::from_tag` and `Language::tag` map
+  BCP 47 tags, and Node accepts a tag such as `"pt-BR"` as `language`.
+- Dash dialogue in Spanish, Portuguese, Italian and French, including turns
+  that open after a colon or at a line start; French inverted tags and elided
+  articles; German noun guards for capitalized words. `speech_spans` returns
+  the speech ranges these rules find.
+- The `ud` feature: `narrative_graph::ud::UdModel` tokenizes, lemmatizes, tags
+  and dependency-parses German, Spanish, French, Italian and Portuguese with
+  models downloaded separately from the `Writerslogic/narrative-graph-ud`
+  Hugging Face repository (revision `b0dc2dc`, CC BY-SA 4.0).
+  `ud::syntax_tokens` turns a parse into syntax for the extractor. With `cli`,
+  `narrative-graph-ud` trains, scores and runs models.
+  `NarrativeGraphError::InvalidParserModel` reports a file that is not a model.
+
+### Changed
+
+- Spanish reads raya dialogue, which it previously left unsegmented.
+
 ## [0.7.3] - 2026-12-16
 
 ### Added

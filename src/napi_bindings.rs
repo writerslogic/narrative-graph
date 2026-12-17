@@ -74,17 +74,15 @@ fn to_options(opts: Option<NapiOptions>) -> napi::Result<Options> {
             })
             .collect::<napi::Result<_>>()?,
         language: match napi_opts.language.as_deref() {
-            None | Some("english") => Language::English,
-            Some("chinese") => Language::Chinese,
-            Some("spanish") => Language::Spanish,
-            Some(other) => {
-                return Err(napi::Error::new(
+            None => Language::English,
+            Some(tag) => Language::from_tag(tag).ok_or_else(|| {
+                napi::Error::new(
                     napi::Status::InvalidArg,
                     format!(
-                    "Unknown language {other:?}; expected \"english\", \"chinese\" or \"spanish\""
-                ),
-                ))
-            }
+                        "Unknown language {tag:?}; expected \"english\", \"chinese\", \"spanish\", \"portuguese\", \"italian\", \"german\", \"french\" or a BCP 47 tag for one of them"
+                    ),
+                )
+            })?,
         },
         selection: match napi_opts.selection.as_deref() {
             None | Some("standard") => Selection::Standard,
@@ -108,7 +106,7 @@ pub struct NapiOptions {
     pub min_confidence: Option<f64>,
     pub rejections: Option<Vec<NapiRejection>>,
     pub ontology: Option<std::collections::HashMap<String, String>>,
-    /// `"english"` (the default) or `"chinese"`.
+    /// `"english"` (the default), `"chinese"`, `"spanish"`, `"portuguese"`, `"italian"`, `"german"`, `"french"`, or a BCP 47 tag such as `"pt-BR"`.
     pub language: Option<String>,
     /// The known characters; dialogue is attributed within them.
     pub cast: Option<Vec<NapiCastMember>>,

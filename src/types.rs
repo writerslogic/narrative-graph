@@ -40,6 +40,52 @@ pub enum Language {
     Chinese,
     /// Spanish prose: honorifics, speech verbs, kinship nouns and « » or quoted dialogue.
     Spanish,
+    /// European and Brazilian Portuguese prose: honorifics, speech verbs, kinship nouns, travessão
+    /// (—) dialogue and “ ” or « » quotes.
+    Portuguese,
+    /// Italian prose: honorifics, speech verbs, kinship nouns and « », “ ” or em-dash dialogue.
+    Italian,
+    /// German prose: capitalized nouns, honorifics, speech verbs, kinship nouns and „ “ or » « dialogue.
+    German,
+    /// French prose: honorifics, speech verbs, kinship nouns, elisions, « » or dash dialogue and
+    /// inverted tags (“dit-il”).
+    French,
+}
+
+impl Language {
+    /// The language a BCP 47 tag names by its primary subtag, as in `es-419`, `zh-Hant` or
+    /// `en_GB`, or one of the names `english`, `chinese`, `spanish`, `portuguese`, `italian`, `german` and `french`, ignoring case. `None` for a
+    /// language without a reader.
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        let primary = tag.split(['-', '_']).next().unwrap_or(tag);
+        [
+            (Self::English, "en", "english"),
+            (Self::Chinese, "zh", "chinese"),
+            (Self::Spanish, "es", "spanish"),
+            (Self::Portuguese, "pt", "portuguese"),
+            (Self::Italian, "it", "italian"),
+            (Self::German, "de", "german"),
+            (Self::French, "fr", "french"),
+        ]
+        .into_iter()
+        .find(|(_, code, name)| {
+            primary.eq_ignore_ascii_case(code) || tag.eq_ignore_ascii_case(name)
+        })
+        .map(|(language, ..)| language)
+    }
+
+    /// The primary BCP 47 language subtag.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Chinese => "zh",
+            Self::Spanish => "es",
+            Self::Portuguese => "pt",
+            Self::Italian => "it",
+            Self::German => "de",
+            Self::French => "fr",
+        }
+    }
 }
 
 /// Which statements become facts. The choice follows how the text states a relation, not a score;

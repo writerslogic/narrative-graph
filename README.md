@@ -89,6 +89,7 @@ Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64, arm64; glibc and mu
 | `node-api` | The Node addon | `napi`, `napi-derive`, `napi-build` |
 | `cli` | The `narrative-graph` binary | `clap`, `anyhow` |
 | `model` | Local DeBERTa relation extraction, the narrative coreference model and the speaker model | Tract, SentencePiece, tokenizers, sha2, regex |
+| `ud` | Universal Dependencies tagging, lemmatization and parsing for German, Spanish, French, Italian and Portuguese, with [separately downloaded models](https://huggingface.co/Writerslogic/narrative-graph-ud); with `cli`, the `narrative-graph-ud` binary | none |
 
 ## What It Extracts
 
@@ -161,7 +162,7 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | Item | What it does |
 |------|-------------|
 | `extract_candidate_triples(text, &Options)` | Run the heuristic pipeline over a passage |
-| `Options { aliases, min_confidence, rejections, ontology, language, cast, separate, selection }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, known characters, names to keep apart, which statements to report, and the text's language (`Language::English` by default, `Language::Chinese`, or `Language::Spanish`) |
+| `Options { aliases, min_confidence, rejections, ontology, language, cast, separate, selection }` | Alias map, confidence floor, rejected triples, relation-vocabulary overrides, known characters, names to keep apart, which statements to report, and the text's language (`Language::English` by default, `Chinese`, `Spanish`, `Portuguese`, `Italian`, `German` or `French`) |
 | `TripleCandidate { subject, relation, object, confidence, span, rule }` | One candidate fact; `span` is a byte range into the input, `rule` names the pattern that produced it |
 | `extract_aggregates(text, &Options)` | Same pipeline, collapsed per fact instead of per sentence: one entry per triple, ordered by where the document first states it |
 | `AggregateTriple { subject, relation, object, polarity, confidence, spans, rules }` | One fact with every span that stated it; `confidence` is the best of them, and repetition does not raise it |
@@ -232,7 +233,7 @@ The speaker model is a second, separate export. It reads the raw text itself and
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.
 
-`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, `cast`, `separate`, `selection` (`'high_precision'`, `'standard'` or `'discovery'`), and `language` (`'english'`, `'chinese'` or `'spanish'`). The package exports TypeScript definitions through `index.d.ts`.
+`opts` accepts `aliases`, `minConfidence`, `rejections`, `ontology`, `cast`, `separate`, `selection` (`'high_precision'`, `'standard'` or `'discovery'`), and `language` (`'english'`, `'chinese'`, `'spanish'`, `'portuguese'`, `'italian'`, `'german'`, `'french'`, or a BCP 47 tag for one of them, such as `'pt-BR'`). The package exports TypeScript definitions through `index.d.ts`.
 
 </details>
 
@@ -241,6 +242,7 @@ Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` re
 - **[Architecture](./docs/ARCHITECTURE.md)** -- the extraction pipeline and confidence scoring
 - **[Integration with holographic-memory](./docs/INTEGRATION.md)** -- extracting, thresholding, and feeding a Meaning Memory store
 - **[Evaluation](./docs/EVALUATION.md)** -- what is measured, what is not, and the recall and precision numbers on real prose
+- **[Languages](./docs/LANGUAGES.md)** -- the readers, dialogue rules and parser models for each language
 - **[Contributing](./CONTRIBUTING.md)** -- development setup and conventions
 
 ## Requirements

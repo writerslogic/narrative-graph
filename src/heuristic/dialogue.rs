@@ -73,12 +73,12 @@ impl Turn {
         open: bool,
         pack: &LanguagePack,
     ) {
-        if !open && !sentence.chars().any(is_speech_mark) {
+        if !open && !quotes.turn && !sentence.chars().any(is_speech_mark) {
             return;
         }
         let para = &mut self.current;
         if para.speech.is_empty() {
-            para.opens_quoted = sentence.trim_start().starts_with(is_speech_mark);
+            para.opens_quoted = quotes.turn || sentence.trim_start().starts_with(is_speech_mark);
         }
         para.speech.push([start, start + sentence.len()]);
         para.open_end = quotes.open_at_end;
@@ -911,12 +911,36 @@ fn speech_tag_span(
 ) -> Option<[usize; 2]> {
     let is_verb = |w: &str| pack.speech_verbs.contains(&w.to_lowercase().as_str());
     let head = sentence[..start].trim_end();
+    // French inversion: “dit-il”, “s'écria-t-elle”.
+    let head = if pack.inverted_tags {
+        let joined = head.strip_suffix('-').unwrap_or(head);
+        joined.strip_suffix("-t").unwrap_or(joined)
+    } else if pack.is_english() {
+        head
+    } else {
+        // An enclitic pronoun follows its verb: “respondeu-lhe Helena”.
+        match head.rsplit_once('-') {
+            Some((verb, clitic))
+                if !clitic.is_empty() && clitic.chars().all(char::is_alphabetic) =>
+            {
+                verb
+            }
+            _ => head,
+        }
+    };
     let previous = head
         .rsplit(|c: char| !c.is_alphabetic())
         .next()
         .unwrap_or("");
     if !previous.is_empty() && is_verb(previous) {
-        let at = head.len() - previous.len();
+        let mut at = head.len() - previous.len();
+        // The tag “s'écria” includes its elided pronoun.
+        if pack.inverted_tags {
+            let elided = sentence[..at]
+                .strip_suffix(['\'', '\u{2019}'])
+                .and_then(|h| h.strip_suffix('s'));
+            at = elided.map_or(at, str::len);
+        }
         if !quotes.inside(at) {
             return Some([at, end]);
         }
