@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-16
+
+### Added
+
+- `analyze_names_and_dialogue` in Rust, `analyzeNamesAndDialogueNapi` in Node,
+  and `document --names-dialogue-only` in the CLI read character mentions and
+  attributed dialogue without event or relation extraction. Dialogue response
+  links are empty in this mode because they require propositions.
+
 ## [0.7.2] - 2026-12-16
 
 ### Added

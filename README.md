@@ -135,6 +135,8 @@ The `mentions` output shows the source spans linked to each character ID. The `k
 
 `analyze_document` and `analyzeDocumentNapi` return `dialogue.lines` in source order. Each recognized quoted utterance has its own record, even when the same pair speaks repeatedly. `speaker` and `listener` are character IDs when the text supports an attribution. `dialogue.unattributed` counts lines missing either one. For a share-of-dialogue calculation, use `spoken_spans` in Rust or `spokenSpans` in Node to slice the quoted text around any interleaved narration. The ranges include quotation marks and use the same offsets as other evidence.
 
+For names and attributed dialogue alone, use `analyze_names_and_dialogue` in Rust, `analyzeNamesAndDialogueNapi` in Node, or `narrative-graph document FILE --names-dialogue-only`. These return mentions and dialogue lines without extracting relations, events, propositions, or response links. The dialogue lines and mention spans match full document analysis; `dialogue.responses` is empty in this mode.
+
 A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpan` in Node), such as `said Elena to Marco`. A line whose speaker comes from turn-taking has none.
 
 `confidence` says how likely the speaker is right, and `listener_confidence` (`listenerConfidence` in Node) does the same for the listener. Treat 0.85 or more as an answer to rely on, and show the rest as a guess. Linked pronouns in `mentions` carry a `confidence` too. These chances come from small decision-tree models built into the library, so they need no download and are the same on every machine. They are measured for English prose only.
@@ -224,6 +226,7 @@ The speaker model is a second, separate export. It reads the raw text itself and
 | `analyzeNapi(text, opts?)` | All three results from one pass |
 | `analyzeAsyncNapi(text, opts?)` | `analyzeNapi` on the libuv worker pool; returns a `Promise` and leaves the calling thread free |
 | `analyzeDocumentNapi(text, opts?, evidence?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
+| `analyzeNamesAndDialogueNapi(text, opts?, evidence?)` | Linked mentions and attributed dialogue lines without event or relation extraction |
 | `speakerQuestions(text, opts?, certain?, evidence?)` / `speakerAnswers(question, reply, confidence)` | Ask about uncertain speakers, and turn a reply into `evidence` for `analyzeDocumentNapi` |
 | `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)`, or `refreshChapters(chapters, workers?)` to read what changed and get the difference |
 

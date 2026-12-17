@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "license": "AGPL-3.0-only",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
   "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",
@@ -75,6 +75,7 @@
     "bindings/DialogueResponseKind.ts",
     "bindings/Factuality.ts",
     "bindings/MentionKind.ts",
+    "bindings/NamesDialogueAnalysis.ts",
     "bindings/Modality.ts",
     "bindings/Polarity.ts",
     "bindings/PropositionKind.ts",

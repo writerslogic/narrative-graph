@@ -5,9 +5,9 @@ use narrative_graph::heuristic::{
     analyze_document_with_hypotheses, analyze_document_with_resolution, QuoteMerging, Resolution,
 };
 use narrative_graph::{
-    analyze_document_in, analyze_document_with_syntax_in, extract_candidate_triples,
-    DocumentAnalysis, Language, Options, ResolvedMention, ResolvedSpeaker, Selection,
-    SourcePassage, SyntaxInference, SyntaxToken,
+    analyze_document_in, analyze_document_with_syntax_in, analyze_names_and_dialogue_in,
+    extract_candidate_triples, DocumentAnalysis, Language, Options, ResolvedMention,
+    ResolvedSpeaker, Selection, SourcePassage, SyntaxInference, SyntaxToken,
 };
 mod ask;
 mod export;
@@ -33,6 +33,10 @@ enum Command {
         /// Input file (or - for stdin)
         #[arg(value_name = "FILE")]
         input: PathBuf,
+
+        /// Read only character mentions and attributed dialogue
+        #[arg(long, conflicts_with_all = ["ask", "syntax", "parse_local", "resolution", "speaker_candidates"])]
+        names_dialogue_only: bool,
 
         /// Language of the text
         #[arg(long, value_enum, default_value_t = Lang::English)]
@@ -252,6 +256,7 @@ fn main() -> anyhow::Result<()> {
     let command = Args::parse().command;
     if let Command::Document {
         input,
+        names_dialogue_only,
         language,
         selection,
         resolved,
@@ -278,6 +283,11 @@ fn main() -> anyhow::Result<()> {
             ..Options::default()
         };
         let mut out = BufWriter::new(io::stdout().lock());
+        if names_dialogue_only {
+            let context = resolved_context(read_resolved(resolved.as_deref())?, threads);
+            let result = analyze_names_and_dialogue_in(&text, &options, &context)?;
+            return write_json_line(&mut out, &result);
+        }
         let merging = quote_merge.map(QuoteMerging::from).unwrap_or_default();
         if speaker_candidates {
             let analysis = analyze_document_with_hypotheses(

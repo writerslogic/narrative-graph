@@ -31,7 +31,8 @@ pub use evidence::{
 pub use heuristic::model::StudentModel;
 pub use heuristic::{
     analyze, analyze_document, analyze_document_in, analyze_document_with_syntax,
-    analyze_document_with_syntax_in, analyze_in, extract_aggregates, extract_aggregates_in,
+    analyze_document_with_syntax_in, analyze_in, analyze_names_and_dialogue,
+    analyze_names_and_dialogue_in, extract_aggregates, extract_aggregates_in,
     extract_candidate_triples, extract_candidate_triples_in, find_conflicts, find_conflicts_in,
     Context, WORTH_QUOTING,
 };
@@ -52,10 +53,10 @@ pub use types::{
     Conflict, ConflictKind, Dialogue, DialogueLine, DialogueResponse, DialogueResponseKind,
     DocumentAnalysis, EventCandidate, EventKind, FactEvidence, FactOccurrence, Factuality,
     FamilyLink, Gender, KnowledgeFact, KnowledgeKind, Language, LockEvidence, LockState,
-    MentionEvidence, MentionKind, Modality, Options, Polarity, Proposition, PropositionArgument,
-    PropositionKind, PropositionLink, PropositionLinkKind, PropositionQualifier,
-    PropositionQualifierKind, PropositionRule, Rejection, RelationshipState, ResolvedMention,
-    ResolvedSpeaker, Selection, SemanticRole, TransferEvidence, TripleCandidate,
+    MentionEvidence, MentionKind, Modality, NamesDialogueAnalysis, Options, Polarity, Proposition,
+    PropositionArgument, PropositionKind, PropositionLink, PropositionLinkKind,
+    PropositionQualifier, PropositionQualifierKind, PropositionRule, Rejection, RelationshipState,
+    ResolvedMention, ResolvedSpeaker, Selection, SemanticRole, TransferEvidence, TripleCandidate,
 };
 
 #[cfg(feature = "node-api")]

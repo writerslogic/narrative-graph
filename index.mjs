@@ -11,6 +11,7 @@ export const speakerQuestions = binding.speakerQuestions
 export const analyzeNapi = binding.analyzeNapi
 export const analyzeAsyncNapi = binding.analyzeAsyncNapi
 export const analyzeDocumentNapi = binding.analyzeDocumentNapi
+export const analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi
 export const analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 export const NarrativeSeries = binding.NarrativeSeries
 export const SpeakerModel = binding.SpeakerModel

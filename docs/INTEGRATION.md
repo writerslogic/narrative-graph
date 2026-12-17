@@ -183,6 +183,14 @@ let candidates = extract_candidate_triples(
 
 ## Propositions and links
 
+When a caller needs only character mentions and attributed dialogue lines,
+`analyze_names_and_dialogue` and `analyze_names_and_dialogue_in` return those
+fields without the event and relation passes. Node callers can use
+`analyzeNamesAndDialogueNapi`; the CLI accepts `document --names-dialogue-only`.
+Mention spans and dialogue lines have the same source offsets and attribution
+as full document analysis. Response links require propositions and are empty in
+this mode.
+
 Use `analyze_document`, `analyzeDocumentNapi`, or a chapter from `Series` /
 `NarrativeSeries`. English analysis returns two source-ordered arrays.
 Existing document records continue to carry the four specialized `events`

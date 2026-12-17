@@ -16,8 +16,9 @@ mod words;
 use crate::types::{
     AggregateTriple, Analysis, AttributeEvidence, CharacterMention, CharacterProfile, Conflict,
     Dialogue, DocumentAnalysis, EventCandidate, FactEvidence, FactOccurrence, Factuality,
-    KnowledgeFact, Language, LockEvidence, MentionEvidence, MentionKind, Options, Polarity,
-    Proposition, PropositionLink, RelationshipState, Selection, TransferEvidence, TripleCandidate,
+    KnowledgeFact, Language, LockEvidence, MentionEvidence, MentionKind, NamesDialogueAnalysis,
+    Options, Polarity, Proposition, PropositionLink, RelationshipState, Selection,
+    TransferEvidence, TripleCandidate,
 };
 use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
 pub(crate) use events::calendar_relation;
@@ -115,6 +116,42 @@ pub fn analyze_document_in(
         false,
         None,
     )
+}
+
+/// Read names and attributed dialogue lines without extracting events or relations.
+///
+/// # Errors
+///
+/// Returns an error for invalid options, source evidence, cancellation, or oversized text.
+pub fn analyze_names_and_dialogue(text: &str, opts: &Options) -> Result<NamesDialogueAnalysis> {
+    analyze_names_and_dialogue_in(text, opts, &Context::default())
+}
+
+/// `analyze_names_and_dialogue` with a shared [`Context`].
+///
+/// # Errors
+///
+/// Returns an error for invalid options, source evidence, cancellation, or oversized text.
+pub fn analyze_names_and_dialogue_in(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+) -> Result<NamesDialogueAnalysis> {
+    let document = analyze_document_with_scope(
+        text,
+        opts,
+        context,
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        false,
+        None,
+        DocumentScope::NamesAndDialogue,
+    )?;
+    Ok(NamesDialogueAnalysis {
+        mentions: document.mentions,
+        dialogue: document.dialogue,
+    })
 }
 
 /// Run the document reader with a fixed identity decoder for comparison.
@@ -229,10 +266,43 @@ fn analyze_document_inner(
     trained_speech: bool,
     trace: Option<&mut ResolutionTrace>,
 ) -> Result<DocumentAnalysis> {
+    analyze_document_with_scope(
+        text,
+        opts,
+        context,
+        syntax,
+        resolution,
+        merging,
+        trained_speech,
+        trace,
+        DocumentScope::Full,
+    )
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum DocumentScope {
+    #[default]
+    Full,
+    NamesAndDialogue,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn analyze_document_with_scope(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+    syntax: Option<(events::DependencyForest<'_>, SyntaxInference)>,
+    resolution: Resolution,
+    merging: QuoteMerging,
+    trained_speech: bool,
+    trace: Option<&mut ResolutionTrace>,
+    scope: DocumentScope,
+) -> Result<DocumentAnalysis> {
     let mut evidence = DocumentEvidence {
         resolution,
         merging,
         trained_speech,
+        scope,
         hypotheses: trace.is_some().then(ResolutionTrace::default),
         ..DocumentEvidence::default()
     };
@@ -320,6 +390,9 @@ fn analyze_document_inner(
         }
     }
     context.proceed()?;
+    if scope == DocumentScope::NamesAndDialogue {
+        return Ok(document);
+    }
     let joint_syntax = syntax
         .as_ref()
         .is_some_and(|(_, inference)| *inference == SyntaxInference::Joint);
@@ -574,6 +647,9 @@ fn collect_candidates(
     context.proceed()?;
     let opts = &*entities::identities::with_cast(opts);
     let documented = evidence.is_some();
+    let names_only = evidence
+        .as_ref()
+        .is_some_and(|e| e.scope == DocumentScope::NamesAndDialogue);
     let found = if opts.language == Language::Chinese {
         chinese::read(text, opts, evidence)
             .into_iter()
@@ -582,6 +658,9 @@ fn collect_candidates(
     } else {
         read_sentences(words, opts, context, evidence)?
     };
+    if names_only {
+        return Ok(Vec::new());
+    }
     let mut emitted = emit(found, min_confidence);
     settle(&mut emitted, opts, &BTreeMap::new());
     // The document reader keeps every claim for its timeline.
@@ -687,6 +766,7 @@ fn confidence_threshold(opts: &Options) -> Result<f32> {
 
 #[derive(Default)]
 struct DocumentEvidence {
+    scope: DocumentScope,
     resolution: Resolution,
     merging: QuoteMerging,
     /// Read with the speaker model's training speech verbs.
@@ -747,6 +827,9 @@ fn collect_document(
     mut evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Found>> {
     let text = words.text();
+    let names_only = evidence
+        .as_ref()
+        .is_some_and(|e| e.scope == DocumentScope::NamesAndDialogue);
     let mut recent = entities::coreference::Recent::default();
     let register = &document.register;
     let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);
@@ -820,32 +903,35 @@ fn collect_document(
             read_speech_pronouns(text, document, &mut mentions, evidence, pack);
             evidence.weighed = true;
         }
-        let lines = &evidence.dialogue.lines;
-        let mut last_end = 0;
-        let ends: Vec<_> = lines
-            .iter()
-            .map(|line| {
-                last_end = last_end.max(line.span[1]);
-                last_end
-            })
-            .collect();
-        spoken.retain(|relation| {
-            let [a, b] = relation.span;
-            let first = ends.partition_point(|&end| end <= a);
-            lines[first..]
+        if !names_only {
+            let lines = &evidence.dialogue.lines;
+            let mut last_end = 0;
+            let ends: Vec<_> = lines
                 .iter()
-                .take_while(|line| line.span[0] < b)
-                .any(|line| {
-                    line.span[1] > a
-                        && line.speaker.as_deref() == Some(&relation.subject)
-                        && line.listener.as_deref() == Some(&relation.object)
+                .map(|line| {
+                    last_end = last_end.max(line.span[1]);
+                    last_end
                 })
-        });
-        dialogue::relate_turns(&document.sentences, lines, &opts.ontology, &mut spoken);
+                .collect();
+            spoken.retain(|relation| {
+                let [a, b] = relation.span;
+                let first = ends.partition_point(|&end| end <= a);
+                lines[first..]
+                    .iter()
+                    .take_while(|line| line.span[0] < b)
+                    .any(|line| {
+                        line.span[1] > a
+                            && line.speaker.as_deref() == Some(&relation.subject)
+                            && line.listener.as_deref() == Some(&relation.object)
+                    })
+            });
+            dialogue::relate_turns(&document.sentences, lines, &opts.ontology, &mut spoken);
+        }
     }
 
     let recovered: Vec<_> = evidence
         .as_ref()
+        .filter(|_| !names_only)
         .into_iter()
         .flat_map(|e| &e.dialogue.lines)
         .flat_map(|line| &line.spoken_spans)
@@ -880,7 +966,12 @@ fn collect_document(
         context,
         documented: evidence.is_some(),
         weighed: evidence.as_ref().is_some_and(|evidence| evidence.weighed),
-        ordinary: ordinary_words(words, opts, document, &mentions),
+        ordinary: if names_only {
+            BTreeMap::new()
+        } else {
+            ordinary_words(words, opts, document, &mentions)
+        },
+        names_only,
     };
     let parts = crate::parallel::ranges(mentions.len(), context.threads(text), |range| {
         reading.part(range)
@@ -909,6 +1000,9 @@ fn collect_document(
         if !revised {
             supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
         }
+    }
+    if names_only {
+        return Ok(Vec::new());
     }
     found.extend(spoken.into_iter().map(Found::from));
     found.sort_by_key(|f| {
@@ -1185,6 +1279,7 @@ struct Reading<'a> {
     context: &'a Context,
     /// Whether to collect more than relations.
     documented: bool,
+    names_only: bool,
     /// Whether every pronoun was weighed, and kept only where it is likely enough.
     weighed: bool,
     /// See [`relations::Scope::ordinary`].
@@ -1205,7 +1300,11 @@ impl Reading<'_> {
         let mut propositions = events::Reader::new(self.recovered);
         // A connective can point back to the sentence before, so read that one again.
         let mut reread = 0;
-        if let Some(before) = range.start.checked_sub(1).filter(|_| self.documented) {
+        if let Some(before) = range
+            .start
+            .checked_sub(1)
+            .filter(|_| self.documented && !self.names_only)
+        {
             let entities = self.entities(before);
             self.propose(before, &entities, &mut propositions, &mut part.evidence);
             reread = part.evidence.propositions.len();
@@ -1259,7 +1358,7 @@ impl Reading<'_> {
         let entities = &*self.entities(i);
         let evidence = &mut part.evidence;
         let clauses = evidence.propositions.len();
-        if self.documented {
+        if self.documented && !self.names_only {
             self.propose(i, entities, propositions, evidence);
             let objects =
                 relations::objects::extract(sentence.text, sentence.start, entities, pack, &scope);
@@ -1302,6 +1401,9 @@ impl Reading<'_> {
                         })
                     }),
             );
+            if self.names_only {
+                return;
+            }
             evidence.events.extend(events::legacy::extract(
                 sentence.text,
                 sentence.start,

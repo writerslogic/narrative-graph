@@ -3,6 +3,7 @@ import type {
   NapiChapterInput,
   NapiCharacterProfile,
   NapiDocumentAnalysis,
+  NapiNamesDialogueAnalysis,
   NapiOptions,
   NapiSeriesAggregate,
   NapiSeriesDelta,
@@ -12,6 +13,7 @@ import type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 export {
   analyzeAsyncNapi,
   analyzeDocumentNapi,
+  analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   analyzeNapi,
   extractAggregatesNapi,
@@ -43,6 +45,7 @@ export type {
   NapiDialogueLine,
   NapiDialogueResponse,
   NapiDocumentAnalysis,
+  NapiNamesDialogueAnalysis,
   NapiEventCandidate,
   NapiFactEvidence,
   NapiFactOccurrence,

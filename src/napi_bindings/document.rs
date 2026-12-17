@@ -2,10 +2,10 @@ use super::analysis::{convert_analysis, to_napi_candidate, NapiAnalysis, NapiTri
 use super::evidence::{to_context, NapiResolvedEvidence};
 use super::offsets::{Utf16Offsets, Utf16ToBytes};
 use super::{failure, to_options, NapiOptions};
-use crate::heuristic::analyze_document_in;
+use crate::heuristic::{analyze_document_in, analyze_names_and_dialogue_in};
 use crate::types::{
-    CharacterProfile, DocumentAnalysis, FactEvidence, FactOccurrence, MentionEvidence, Proposition,
-    PropositionArgument,
+    CharacterMention, CharacterProfile, Dialogue, DocumentAnalysis, FactEvidence, FactOccurrence,
+    MentionEvidence, NamesDialogueAnalysis, Proposition, PropositionArgument,
 };
 use crate::{analyze_document_with_syntax_in, SyntaxInference, SyntaxToken};
 use napi_derive::napi;
@@ -22,6 +22,20 @@ pub fn analyze_document_napi(
     let document = analyze_document_in(&text, &options, &context).map_err(failure)?;
     let offsets = Utf16Offsets::new(&text)?;
     Ok(to_napi_document(document, &offsets))
+}
+
+/// Read character mentions and attributed dialogue lines without events or relations.
+#[napi]
+pub fn analyze_names_and_dialogue_napi(
+    text: String,
+    opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
+) -> napi::Result<NapiNamesDialogueAnalysis> {
+    let options = to_options(opts)?;
+    let context = to_context(&text, evidence)?;
+    let result = analyze_names_and_dialogue_in(&text, &options, &context).map_err(failure)?;
+    let offsets = Utf16Offsets::new(&text)?;
+    Ok(to_napi_names_dialogue(result, &offsets))
 }
 
 /// A source token with a UTF-16 range and an index into the same token array.
@@ -96,6 +110,12 @@ pub struct NapiDocumentAnalysis {
     pub attributes: Vec<NapiAttributeEvidence>,
     pub propositions: Vec<NapiProposition>,
     pub proposition_links: Vec<NapiPropositionLink>,
+}
+
+#[napi(object)]
+pub struct NapiNamesDialogueAnalysis {
+    pub mentions: Vec<NapiCharacterMention>,
+    pub dialogue: NapiDialogue,
 }
 
 #[napi(object)]
@@ -356,15 +376,7 @@ pub(super) fn to_napi_document(
     NapiDocumentAnalysis {
         analysis: convert_analysis(analysis, offsets),
         characters: characters.into_iter().map(to_napi_profile).collect(),
-        mentions: mentions
-            .into_iter()
-            .map(|m| NapiCharacterMention {
-                id: m.id,
-                kind: m.kind.as_str().to_string(),
-                span: offsets.span(m.span),
-                confidence: m.confidence.map(f64::from),
-            })
-            .collect(),
+        mentions: to_napi_mentions(mentions, offsets),
         timeline: timeline
             .into_iter()
             .map(|f| to_napi_fact(f, offsets))
@@ -391,39 +403,7 @@ pub(super) fn to_napi_document(
                 content: offsets.span(k.content),
             })
             .collect(),
-        dialogue: NapiDialogue {
-            responses: dialogue
-                .responses
-                .into_iter()
-                .map(|r| NapiDialogueResponse {
-                    kind: r.kind.as_str().into(),
-                    utterance: offsets.span(r.utterance),
-                    antecedent: offsets.span(r.antecedent),
-                    cue: offsets.span(r.cue),
-                    argument: r.argument.map(|a| to_napi_argument(a, offsets)),
-                    replacement: r.replacement.map(|span| offsets.span(span)),
-                })
-                .collect(),
-            unattributed: dialogue.unattributed as u32,
-            lines: dialogue
-                .lines
-                .into_iter()
-                .map(|line| NapiDialogueLine {
-                    span: offsets.span(line.span),
-                    spoken_spans: line
-                        .spoken_spans
-                        .into_iter()
-                        .map(|span| offsets.span(span))
-                        .collect(),
-                    speaker: line.speaker,
-                    listener: line.listener,
-                    tag_span: line.tag_span.map(|span| offsets.span(span)),
-                    supplied: line.supplied,
-                    confidence: line.confidence.map(f64::from),
-                    listener_confidence: line.listener_confidence.map(f64::from),
-                })
-                .collect(),
-        },
+        dialogue: to_napi_dialogue(dialogue, offsets),
         locks: locks
             .into_iter()
             .map(|l| NapiLockEvidence {
@@ -467,6 +447,67 @@ pub(super) fn to_napi_document(
                 from: offsets.span(l.from),
                 to: offsets.span(l.to),
                 cue: offsets.span(l.cue),
+            })
+            .collect(),
+    }
+}
+
+fn to_napi_names_dialogue(
+    result: NamesDialogueAnalysis,
+    offsets: &Utf16Offsets,
+) -> NapiNamesDialogueAnalysis {
+    NapiNamesDialogueAnalysis {
+        mentions: to_napi_mentions(result.mentions, offsets),
+        dialogue: to_napi_dialogue(result.dialogue, offsets),
+    }
+}
+
+fn to_napi_mentions(
+    mentions: Vec<CharacterMention>,
+    offsets: &Utf16Offsets,
+) -> Vec<NapiCharacterMention> {
+    mentions
+        .into_iter()
+        .map(|m| NapiCharacterMention {
+            id: m.id,
+            kind: m.kind.as_str().to_string(),
+            span: offsets.span(m.span),
+            confidence: m.confidence.map(f64::from),
+        })
+        .collect()
+}
+
+fn to_napi_dialogue(dialogue: Dialogue, offsets: &Utf16Offsets) -> NapiDialogue {
+    NapiDialogue {
+        responses: dialogue
+            .responses
+            .into_iter()
+            .map(|r| NapiDialogueResponse {
+                kind: r.kind.as_str().into(),
+                utterance: offsets.span(r.utterance),
+                antecedent: offsets.span(r.antecedent),
+                cue: offsets.span(r.cue),
+                argument: r.argument.map(|a| to_napi_argument(a, offsets)),
+                replacement: r.replacement.map(|span| offsets.span(span)),
+            })
+            .collect(),
+        unattributed: dialogue.unattributed as u32,
+        lines: dialogue
+            .lines
+            .into_iter()
+            .map(|line| NapiDialogueLine {
+                span: offsets.span(line.span),
+                spoken_spans: line
+                    .spoken_spans
+                    .into_iter()
+                    .map(|span| offsets.span(span))
+                    .collect(),
+                speaker: line.speaker,
+                listener: line.listener,
+                tag_span: line.tag_span.map(|span| offsets.span(span)),
+                supplied: line.supplied,
+                confidence: line.confidence.map(f64::from),
+                listener_confidence: line.listener_confidence.map(f64::from),
             })
             .collect(),
     }

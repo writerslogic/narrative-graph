@@ -248,6 +248,16 @@ pub struct DocumentAnalysis {
     pub proposition_links: Vec<PropositionLink>,
 }
 
+/// Character mentions and attributed dialogue lines without relation or event extraction.
+/// `dialogue.responses` is empty because response inference needs propositions.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct NamesDialogueAnalysis {
+    pub mentions: Vec<CharacterMention>,
+    pub dialogue: Dialogue,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]

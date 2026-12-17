@@ -9,6 +9,9 @@ export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | u
 
 export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
+/** Read character mentions and attributed dialogue lines without events or relations. */
+export declare function analyzeNamesAndDialogueNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiNamesDialogueAnalysis
+
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
 
 /** Returns the analysis as JSON with UTF-16 offsets into `text`. */
@@ -233,6 +236,11 @@ export interface NapiMentionEvidence {
   kind: import('./bindings/MentionKind.js').MentionKind
   /** The caller's confidence when its evidence identified this mention. */
   supplied?: number
+}
+
+export interface NapiNamesDialogueAnalysis {
+  mentions: Array<NapiCharacterMention>
+  dialogue: NapiDialogue
 }
 
 export interface NapiOptions {

@@ -35,6 +35,18 @@ test('document analysis exposes profiles, calibrated facts, and positioned event
   assert.equal(text.slice(...learned.content), 'Nora left')
 })
 
+test('names and dialogue mode preserves linked mentions and spoken spans', async () => {
+  const { analyzeDocumentNapi, analyzeNamesAndDialogueNapi } = await import('../../index.mjs')
+  const text = '😀 Nora asked, “Where do you work?” Dev answered, “At the Archive.”'
+  const full = analyzeDocumentNapi(text)
+  const focused = analyzeNamesAndDialogueNapi(text)
+  assert.deepEqual(focused.mentions, full.mentions)
+  assert.deepEqual(focused.dialogue.lines, full.dialogue.lines)
+  assert.equal(focused.dialogue.unattributed, full.dialogue.unattributed)
+  assert.deepEqual(focused.dialogue.responses, [])
+  assert.deepEqual(Object.keys(focused).sort(), ['dialogue', 'mentions'])
+})
+
 test('series replacement keeps stable IDs and chapter-relative UTF-16 spans', () => {
   const series = new NarrativeSeries({ aliases: { 'Mr Hale': 'hale', 'Arthur Hale': 'hale' } })
   const text = '😀. Mr. Hale met Nora.'

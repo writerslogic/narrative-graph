@@ -1,5 +1,6 @@
 import binding, {
   analyzeDocumentNapi,
+  analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
   NarrativeSeries,
@@ -12,6 +13,7 @@ import binding, {
   type SpeakerCharacter,
   type SpeakerQuote,
   type NapiOptions,
+  type NapiNamesDialogueAnalysis,
   type NapiDialogueResponse,
   type NapiPropositionQualifier,
   type NapiProposition,
@@ -60,6 +62,9 @@ const badOpts: NapiOptions = { minConfidence: 'high' }
 void badOpts
 
 const document = analyzeDocumentNapi('Cass met Nora.')
+const namesDialogue: NapiNamesDialogueAnalysis = analyzeNamesAndDialogueNapi('Cass met Nora.')
+const narrowedLines: typeof document.dialogue.lines = namesDialogue.dialogue.lines
+void narrowedLines
 const syntax: NapiSyntaxToken[] = [{ span: [5, 8], head: 0, kind: 'verb', dependency: 'root' }]
 const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.', syntax, undefined, { narrator: 'cass' })
 void decoded
