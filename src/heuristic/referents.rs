@@ -11,7 +11,7 @@ use super::forest::{choose, REFERENTS};
 use super::pack::{lists, LanguagePack};
 use crate::types::{CharacterProfile, DialogueLine, Gender};
 use crate::Result;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) mod listeners;
 
@@ -54,6 +54,7 @@ impl Referent {
 
 /// What the text has established before anyone's pronouns are weighed.
 pub(super) struct Setting<'a> {
+    pub text: &'a str,
     pub document: &'a Document<'a>,
     pub mentions: &'a [Vec<EntityCandidate>],
     pub characters: &'a [CharacterProfile],
@@ -93,6 +94,7 @@ struct Occurrence {
     nominal: bool,
     quoted: bool,
     possessive: bool,
+    toward: bool,
     /// What kind of word follows.
     next: f32,
 }
@@ -425,6 +427,7 @@ impl<'a> People<'a> {
             people[at].shown = people[at].shown.or(profile.gender);
         }
         let mut described = BTreeMap::<&str, usize>::new();
+        let given: BTreeSet<&str> = setting.given.values().map(String::as_str).collect();
         let mut occurrences = Vec::new();
         for (i, (sentence, mentions)) in setting
             .document
@@ -438,7 +441,7 @@ impl<'a> People<'a> {
             for mention in mentions.iter().chain(sentence.descriptions()) {
                 if mention.pronoun
                     || !known.contains_key(kept(&mention.normalized))
-                        && !setting.given.values().any(|id| *id == mention.normalized)
+                        && !given.contains(mention.normalized.as_str())
                         && !is_character_profile_candidate(
                             text,
                             mention,
@@ -494,8 +497,13 @@ impl<'a> People<'a> {
             }
             occurrences[first..].sort_by_key(|o| o.start);
         }
-        for occurrence in &occurrences {
+        for occurrence in &mut occurrences {
             people[occurrence.who].mentions += 1;
+            occurrence.toward = setting.text[..occurrence.start]
+                .trim_end()
+                .rsplit(|c: char| !c.is_alphabetic())
+                .next()
+                .is_some_and(|word| lists(listeners::TOWARD, word));
         }
         let mut paragraph = 0;
         let paragraphs = setting
@@ -546,6 +554,7 @@ impl<'a> People<'a> {
             nominal,
             quoted: sentence.quotes.inside(start),
             possessive: ["'s", "’s"].iter().any(|s| rest.starts_with(s)),
+            toward: false,
             next: if rest.starts_with(' ') {
                 word_class(rest.split_whitespace().next())
             } else {

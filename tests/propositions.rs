@@ -156,6 +156,120 @@ fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
 }
 
 #[test]
+fn distinguishes_enabling_and_prevention_from_an_asserted_result() {
+    let text = "The storm struck, enabling Nora to escape. The guard locked the gate, preventing Dev from leaving.";
+    let doc = read(text);
+    for (kind, from, to, cue) in [
+        (PropositionLinkKind::Enables, "struck", "escape", "enabling"),
+        (
+            PropositionLinkKind::Prevents,
+            "locked",
+            "leaving",
+            "preventing",
+        ),
+    ] {
+        let link = doc
+            .proposition_links
+            .iter()
+            .find(|link| link.kind == kind)
+            .unwrap();
+        assert_eq!(source(text, link.from), from);
+        assert_eq!(source(text, link.to), to);
+        assert_eq!(source(text, link.cue), cue);
+        assert_eq!(predicate(&doc, text, to).factuality, Factuality::Embedded);
+    }
+    assert_eq!(
+        predicate(&doc, text, "struck").factuality,
+        Factuality::Asserted
+    );
+    assert!(
+        read("The guard did not lock the gate, preventing Dev from leaving.")
+            .proposition_links
+            .iter()
+            .all(|link| link.kind != PropositionLinkKind::Prevents)
+    );
+    let finite = "The storm enabled Nora to escape. The guard prevented Dev from leaving.";
+    let doc = read(finite);
+    for (kind, from, to) in [
+        (PropositionLinkKind::Enables, "enabled", "escape"),
+        (PropositionLinkKind::Prevents, "prevented", "leaving"),
+    ] {
+        let link = doc
+            .proposition_links
+            .iter()
+            .find(|link| link.kind == kind)
+            .unwrap();
+        assert_eq!(source(finite, link.from), from);
+        assert_eq!(source(finite, link.to), to);
+        assert_eq!(source(finite, link.cue), from);
+        assert_eq!(predicate(&doc, finite, to).factuality, Factuality::Embedded);
+    }
+    assert!(read("The gate did not prevent Dev from leaving.")
+        .proposition_links
+        .iter()
+        .all(|link| link.kind != PropositionLinkKind::Prevents));
+}
+
+#[test]
+fn marks_past_conditional_constructions_without_inverting_their_truth() {
+    let counterfactual = "If Nora had opened the gate, Dev would have escaped.";
+    let doc = read(counterfactual);
+    for word in ["opened", "escaped"] {
+        assert_eq!(
+            predicate(&doc, counterfactual, word).factuality,
+            Factuality::Counterfactual
+        );
+    }
+    let hypothetical = "If Nora had a key, Dev would open the gate.";
+    let doc = read(hypothetical);
+    for word in ["had", "open"] {
+        assert_eq!(
+            predicate(&doc, hypothetical, word).factuality,
+            Factuality::Hypothetical
+        );
+    }
+    let possessive = "If Nora had opened the gate, Dev would have a key.";
+    let doc = read(possessive);
+    assert_eq!(
+        predicate(&doc, possessive, "opened").factuality,
+        Factuality::Hypothetical
+    );
+}
+
+#[test]
+fn records_stated_time_bounds_on_the_predicate_they_qualify() {
+    let text = "Since 1902, Nora was queen. Nora was queen until 1910. Nora was queen after 1910.";
+    let doc = read(text);
+    let bounds: Vec<_> = doc
+        .propositions
+        .iter()
+        .flat_map(|p| {
+            p.qualifiers.iter().filter_map(|q| {
+                matches!(
+                    q.kind,
+                    narrative_graph::PropositionQualifierKind::AppliesFrom
+                        | narrative_graph::PropositionQualifierKind::AppliesUntil
+                )
+                .then_some((q.kind, source(text, q.cue)))
+            })
+        })
+        .collect();
+    assert_eq!(
+        bounds,
+        [
+            (
+                narrative_graph::PropositionQualifierKind::AppliesFrom,
+                "Since 1902"
+            ),
+            (
+                narrative_graph::PropositionQualifierKind::AppliesUntil,
+                "until 1910"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn attributes_quoted_propositions_and_preserves_revision_local_spans() {
     let text = "🦊. “I will reknurl it,” said Selma.";
     let options = Options {

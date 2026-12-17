@@ -419,6 +419,20 @@ impl Parser<'_> {
             }
         }
         for (i, token) in tokens.iter().enumerate().skip(1) {
+            if inherited.is_none() && depth + 1 < MAX_DEPTH {
+                let kind = if token.in_set(&["enable", "enables", "enabled"]) {
+                    Some((PropositionLinkKind::Enables, "to"))
+                } else if token.in_set(&["prevent", "prevents", "prevented"]) {
+                    Some((PropositionLinkKind::Prevents, "from"))
+                } else {
+                    None
+                };
+                if let Some((kind, preposition)) = kind {
+                    if let Some(head) = self.enabling(tokens, i, kind, preposition, mode, depth) {
+                        return Some(head);
+                    }
+                }
+            }
             if complement_marker(*token, &tokens[..i]) && predicate_form(&tokens[i + 1..]) {
                 break;
             }
@@ -438,7 +452,11 @@ impl Parser<'_> {
                     return Some(main);
                 }
             }
-            if token.is(",") && tokens.get(i + 1).is_some_and(|t| t.is("causing")) {
+            if token.is(",")
+                && tokens
+                    .get(i + 1)
+                    .is_some_and(|t| t.in_set(&["causing", "enabling", "preventing"]))
+            {
                 if let Some(first) = self.causative(&tokens[..i], &tokens[i + 1..], mode, depth) {
                     return Some(first);
                 }
@@ -496,7 +514,14 @@ impl Parser<'_> {
         mode: Factuality,
         depth: usize,
     ) -> Option<Head<'a>> {
-        let to = result.iter().take(10).position(|t| t.is("to"))?;
+        let (kind, separator) = if result.first()?.is("enabling") {
+            (PropositionLinkKind::Enables, "to")
+        } else if result.first()?.is("preventing") {
+            (PropositionLinkKind::Prevents, "from")
+        } else {
+            (PropositionLinkKind::Cause, "to")
+        };
+        let to = result.iter().take(10).position(|t| t.is(separator))?;
         let subject = result
             .get(1..to)
             .filter(|tokens| !tokens.is_empty() && tokens.iter().all(|t| t.lexical()))?;
@@ -504,7 +529,11 @@ impl Parser<'_> {
         let checkpoint = self.checkpoint();
         let first = self.parse(left, mode, None, depth + 1)?;
         let cause = &self.propositions[first.index];
-        let result_mode = if cause.polarity == Polarity::Denied || cause.modality != Actual {
+        let positive = cause.polarity == Polarity::Asserted;
+        let result_mode = if kind != PropositionLinkKind::Cause
+            || cause.polarity == Polarity::Denied
+            || cause.modality != Actual
+        {
             Embedded
         } else {
             mode
@@ -521,7 +550,53 @@ impl Parser<'_> {
         };
         self.propositions[second.index].rule = Complement;
         self.propositions[second.index].span[0] = subject[0].span[0];
-        self.link(PropositionLinkKind::Cause, first, second, result[0].span);
+        if kind == PropositionLinkKind::Cause || positive {
+            self.link(kind, first, second, result[0].span);
+        }
+        Some(first)
+    }
+
+    fn enabling<'a>(
+        &mut self,
+        tokens: &'a [Token<'a>],
+        verb: usize,
+        kind: PropositionLinkKind,
+        preposition: &str,
+        mode: Factuality,
+        depth: usize,
+    ) -> Option<Head<'a>> {
+        let to = tokens
+            .iter()
+            .enumerate()
+            .skip(verb + 2)
+            .take(10)
+            .find(|(_, token)| token.is(preposition))?
+            .0;
+        let subject = tokens
+            .get(verb + 1..to)
+            .filter(|part| !part.is_empty() && part.iter().all(|token| token.lexical()))?;
+        bare_predicate(&tokens[to + 1..])?;
+        let checkpoint = self.checkpoint();
+        let first = self.atom(tokens, mode, None, depth + 1)?;
+        if self.propositions[first.index].predicate != tokens[verb].span {
+            self.restore(checkpoint);
+            return None;
+        }
+        let positive = self.propositions[first.index].polarity == Polarity::Asserted;
+        let scope = Shared {
+            head: Head { subject, ..first },
+            force_bare: true,
+            negated: false,
+        };
+        let Some(second) = self.parse(&tokens[to + 1..], Embedded, Some(scope), depth + 1) else {
+            self.restore(checkpoint);
+            return None;
+        };
+        self.propositions[second.index].rule = Complement;
+        self.propositions[second.index].span[0] = subject[0].span[0];
+        if positive {
+            self.link(kind, first, second, tokens[verb].span);
+        }
         Some(first)
     }
 

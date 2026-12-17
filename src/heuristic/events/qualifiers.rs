@@ -1,10 +1,13 @@
 use super::syntax::{adverb, participle, tokenize, Token};
 use crate::{
-    DocumentAnalysis, Factuality, Proposition, PropositionQualifier, PropositionQualifierKind,
+    DocumentAnalysis, Factuality, Proposition, PropositionLinkKind, PropositionQualifier,
+    PropositionQualifierKind, SemanticRole,
 };
+use std::collections::BTreeSet;
 
 use PropositionQualifierKind::{
-    Habitual, PastPerfect, Prospective, Retrospective, UnresolvedPerspective,
+    AppliesFrom, AppliesUntil, Habitual, PastPerfect, Prospective, Retrospective,
+    UnresolvedPerspective,
 };
 
 const CONTEXT_BYTES: usize = 384;
@@ -16,11 +19,64 @@ pub(super) fn qualify(text: &str, document: &mut DocumentAnalysis, threads: usiz
     crate::parallel::pieces(&mut document.propositions, threads, |propositions| {
         qualify_each(text, &anchors, propositions);
     });
+    let prior: BTreeSet<_> = document
+        .propositions
+        .iter()
+        .filter(|p| p.factuality == Factuality::Hypothetical)
+        .filter(|p| p.qualifiers.iter().any(|q| q.kind == PastPerfect))
+        .map(|p| p.predicate)
+        .collect();
+    let consequence: BTreeSet<_> = document
+        .propositions
+        .iter()
+        .filter(|p| p.factuality == Factuality::Hypothetical)
+        .filter(|p| {
+            let mut tokens = Vec::new();
+            tokenize(&text[p.span[0]..p.span[1]], p.span[0], &[], &mut tokens);
+            tokens
+                .windows(3)
+                .any(|words| words[0].is("would") && words[1].is("have") && participle(words[2]))
+        })
+        .map(|p| p.predicate)
+        .collect();
+    let counterfactual: BTreeSet<_> = document
+        .proposition_links
+        .iter()
+        .filter(|l| l.kind == PropositionLinkKind::Condition)
+        .filter(|l| prior.contains(&l.from) && consequence.contains(&l.to))
+        .flat_map(|l| [l.from, l.to])
+        .collect();
+    for p in &mut document.propositions {
+        if counterfactual.contains(&p.predicate) {
+            p.factuality = Factuality::Counterfactual;
+        }
+    }
 }
 
 fn qualify_each(text: &str, anchors: &[[usize; 2]], propositions: &mut [Proposition]) {
     let mut tokens = Vec::new();
     for p in propositions {
+        let boundaries: Vec<_> = p
+            .arguments
+            .iter()
+            .filter(|a| a.role == SemanticRole::Time)
+            .filter_map(|a| {
+                let phrase = text.get(a.span[0]..a.span[1])?;
+                let first = phrase.split_whitespace().next()?;
+                let kind =
+                    if first.eq_ignore_ascii_case("since") || first.eq_ignore_ascii_case("from") {
+                        AppliesFrom
+                    } else if first.eq_ignore_ascii_case("until") {
+                        AppliesUntil
+                    } else {
+                        return None;
+                    };
+                Some((kind, a.span))
+            })
+            .collect();
+        for (kind, span) in boundaries {
+            add(p, kind, span);
+        }
         let [start, end] = p.predicate;
         let mut lo = start
             .saturating_sub(CONTEXT_BYTES)

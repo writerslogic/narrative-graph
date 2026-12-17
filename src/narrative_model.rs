@@ -109,6 +109,18 @@ pub struct NarrativeWindow {
 }
 
 pub use crate::error::TEXT_LIMIT;
+#[cfg(feature = "model")]
+pub(crate) const MANIFEST_BYTES_LIMIT: usize = 16 * 1024;
+#[cfg(feature = "model")]
+pub(crate) const MODEL_BYTES_LIMIT: usize = 1024 * 1024 * 1024;
+#[cfg(feature = "model")]
+pub(crate) const TOKENIZER_BYTES_LIMIT: usize = 64 * 1024 * 1024;
+
+#[cfg(feature = "model")]
+pub(crate) fn valid_artifact_lengths(model: usize, tokenizer: usize) -> bool {
+    model > 0 && model <= MODEL_BYTES_LIMIT && tokenizer > 0 && tokenizer <= TOKENIZER_BYTES_LIMIT
+}
+
 /// Most mention candidates or quotations one call accepts: one per eight bytes
 /// of a maximal text.
 pub const SPAN_LIMIT: usize = TEXT_LIMIT / 8;

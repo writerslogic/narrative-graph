@@ -2,7 +2,7 @@
 //! binds the model and tokenizer bytes to it. Verification establishes which
 //! artifact runs, not how accurate it is.
 
-use super::NarrativeModelError;
+use super::{valid_artifact_lengths, NarrativeModelError, MANIFEST_BYTES_LIMIT};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -29,9 +29,6 @@ pub(super) const OUTPUT_NAMES: [&str; 4] = [
 /// Content tokens per window when the manifest carries no `windowTokens`: the
 /// window the first exports trained with.
 pub const DEFAULT_WINDOW_TOKENS: usize = 400;
-const MODEL_BYTES_LIMIT: usize = 1024 * 1024 * 1024;
-const TOKENIZER_BYTES_LIMIT: usize = 64 * 1024 * 1024;
-const MANIFEST_BYTES_LIMIT: usize = 16 * 1024;
 
 /// `manifest.json` of a `narrative_multitask_v1` export. The model has six int64
 /// inputs and four float outputs over one window wrapped in `[CLS]`/`[SEP]`
@@ -122,11 +119,7 @@ impl NarrativeManifest {
 
     pub(super) fn verify(&self, model: &[u8], tokenizer: &[u8]) -> Result<(), NarrativeModelError> {
         self.validate()?;
-        if model.is_empty()
-            || model.len() > MODEL_BYTES_LIMIT
-            || tokenizer.is_empty()
-            || tokenizer.len() > TOKENIZER_BYTES_LIMIT
-        {
+        if !valid_artifact_lengths(model.len(), tokenizer.len()) {
             return Err(NarrativeModelError::incompatible("model_file_size_or_type"));
         }
         if sha256_hex(model) != self.model_sha256 {
@@ -196,6 +189,21 @@ pub(super) fn test_manifest() -> NarrativeManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::narrative_model::{MODEL_BYTES_LIMIT, TOKENIZER_BYTES_LIMIT};
+
+    #[test]
+    fn artifact_lengths_obey_shared_boundaries() {
+        assert!(valid_artifact_lengths(MODEL_BYTES_LIMIT - 1, 1));
+        assert!(valid_artifact_lengths(1, TOKENIZER_BYTES_LIMIT - 1));
+        assert!(valid_artifact_lengths(
+            MODEL_BYTES_LIMIT,
+            TOKENIZER_BYTES_LIMIT
+        ));
+        assert!(!valid_artifact_lengths(MODEL_BYTES_LIMIT + 1, 1));
+        assert!(!valid_artifact_lengths(1, TOKENIZER_BYTES_LIMIT + 1));
+        assert!(!valid_artifact_lengths(0, 1));
+        assert!(!valid_artifact_lengths(1, 0));
+    }
 
     #[test]
     fn manifests_reject_wrong_profiles_labels_digests_and_windows() {

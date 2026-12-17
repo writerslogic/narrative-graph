@@ -558,6 +558,8 @@ pub enum Factuality {
     Reported,
     Embedded,
     Hypothetical,
+    /// A past conditional construction; the opposite truth is not established by this label.
+    Counterfactual,
     Question,
     Directive,
 }
@@ -620,6 +622,10 @@ pub enum PropositionQualifierKind {
     Retrospective,
     Prospective,
     UnresolvedPerspective,
+    /// A stated lower bound on when this proposition applies, grounded in a time argument.
+    AppliesFrom,
+    /// A stated upper bound on when this proposition applies, grounded in a time argument.
+    AppliesUntil,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -662,6 +668,10 @@ pub struct Proposition {
 #[non_exhaustive]
 pub enum PropositionLinkKind {
     Cause,
+    /// The source event makes the target possible without asserting that it occurred.
+    Enables,
+    /// The source event blocks the target; the target remains an embedded proposition.
+    Prevents,
     Condition,
     Prerequisite,
     Before,
@@ -824,6 +834,8 @@ wire_names! {
     }
     PropositionLinkKind {
         Cause => "cause",
+        Enables => "enables",
+        Prevents => "prevents",
         Condition => "condition",
         Prerequisite => "prerequisite",
         Before => "before",
@@ -875,12 +887,15 @@ wire_names! {
         Retrospective => "retrospective",
         Prospective => "prospective",
         UnresolvedPerspective => "unresolved_perspective",
+        AppliesFrom => "applies_from",
+        AppliesUntil => "applies_until",
     }
     Factuality {
         Asserted => "asserted",
         Reported => "reported",
         Embedded => "embedded",
         Hypothetical => "hypothetical",
+        Counterfactual => "counterfactual",
         Question => "question",
         Directive => "directive",
     }

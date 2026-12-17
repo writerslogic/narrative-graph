@@ -82,11 +82,12 @@ const predicate: [number, number] | undefined = proposition?.predicate
 const argument: NapiPropositionArgument | undefined = proposition?.arguments[0]
 const link: NapiPropositionLink | undefined = document.propositionLinks[0]
 const cause: NapiPropositionLink['kind'] = 'cause'
+const prevents: NapiPropositionLink['kind'] = 'prevents'
 const qualifier: NapiPropositionQualifier | undefined = proposition?.qualifiers[0]
 const response: NapiDialogueResponse | undefined = document.dialogue.responses[0]
 const cue: [number, number] | undefined = qualifier?.cue
 const replacement: [number, number] | undefined = response?.replacement
-void [cue, replacement]
+void [cue, replacement, prevents]
 const cast: NapiOptions = { cast: [{ id: 'nora', aliases: ['Nora'] }], separate: [['Dev', 'Nora']] }
 void [tagSpan, lockState, receiver, value, predicate, argument, link, cause, cast]
 const series = new NarrativeSeries(opts)
@@ -101,7 +102,7 @@ const evidence: NapiResolvedEvidence = {
 }
 const resolved = analyzeDocumentNapi('Cass met Nora.', { selection: 'high_precision' }, evidence)
 const fact = resolved.timeline[0]
-const claim: 'asserted' | 'reported' | 'embedded' | 'hypothetical' | 'question' | 'directive' | undefined =
+const claim: 'asserted' | 'reported' | 'embedded' | 'hypothetical' | 'counterfactual' | 'question' | 'directive' | undefined =
   fact?.factuality
 const mentionKind: 'name' | 'pronoun' | 'description' | undefined = fact?.evidence?.subject.kind
 const delta: NapiSeriesDelta = series.refreshChapters([{ book: 1, chapter: 2, text: '', evidence }], 2)

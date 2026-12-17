@@ -6,7 +6,7 @@ use super::manifest::{
 use super::window::{self, LabelOrder, WindowOutputs};
 use super::{
     analyze_with, validate_spans, NarrativeAnalysis, NarrativeModelError, NarrativeWindow,
-    TEXT_LIMIT,
+    MANIFEST_BYTES_LIMIT, MODEL_BYTES_LIMIT, TEXT_LIMIT, TOKENIZER_BYTES_LIMIT,
 };
 use std::fs::File;
 use std::io::Read;
@@ -48,10 +48,16 @@ impl NarrativeModel {
     /// directory, checking both artifacts against the manifest's digests.
     pub fn load(directory: impl AsRef<Path>) -> Result<Self, Failure> {
         let directory = directory.as_ref();
-        let manifest = read_file(&directory.join("manifest.json"), 16 * 1024)?;
+        let manifest = read_file(
+            &directory.join("manifest.json"),
+            MANIFEST_BYTES_LIMIT as u64,
+        )?;
         let manifest = NarrativeManifest::from_json(&manifest)?;
-        let model = read_file(&directory.join("model.onnx"), 1024 * 1024 * 1024)?;
-        let tokenizer = read_file(&directory.join("tokenizer.json"), 64 * 1024 * 1024)?;
+        let model = read_file(&directory.join("model.onnx"), MODEL_BYTES_LIMIT as u64)?;
+        let tokenizer = read_file(
+            &directory.join("tokenizer.json"),
+            TOKENIZER_BYTES_LIMIT as u64,
+        )?;
         Self::from_bytes(manifest, &model, &tokenizer)
     }
 

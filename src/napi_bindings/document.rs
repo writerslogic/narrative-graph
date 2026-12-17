@@ -1,6 +1,6 @@
 use super::analysis::{convert_analysis, to_napi_candidate, NapiAnalysis, NapiTripleCandidate};
 use super::evidence::{to_context, NapiResolvedEvidence};
-use super::offsets::Utf16Offsets;
+use super::offsets::{Utf16Offsets, Utf16ToBytes};
 use super::{failure, to_options, NapiOptions};
 use crate::heuristic::analyze_document_in;
 use crate::types::{
@@ -52,29 +52,10 @@ pub fn analyze_document_with_syntax_napi(
 }
 
 fn syntax_from_utf16(text: &str, syntax: Vec<NapiSyntaxToken>) -> napi::Result<Vec<SyntaxToken>> {
-    let mut offsets = text
-        .char_indices()
-        .map(|(byte, ch)| (byte, ch.len_utf16()))
-        .chain(std::iter::once((text.len(), 0)))
-        .scan(0, |units, (byte, width)| {
-            let at = *units;
-            *units += width;
-            Some((at, byte))
-        })
-        .peekable();
+    let offsets = Utf16ToBytes::new(text);
     let index = |value: f64| {
         (value >= 0.0 && value <= f64::from(u32::MAX) && value.fract() == 0.0)
             .then_some(value as usize)
-    };
-    let mut byte_at = |units| {
-        let units = index(units)?;
-        while offsets.peek().is_some_and(|&(at, _)| at < units) {
-            offsets.next();
-        }
-        offsets
-            .peek()
-            .filter(|&&(at, _)| at == units)
-            .map(|&(_, byte)| byte)
     };
     syntax
         .into_iter()
@@ -86,14 +67,8 @@ fn syntax_from_utf16(text: &str, syntax: Vec<NapiSyntaxToken>) -> napi::Result<V
                     format!("Invalid syntax token at index {i}"),
                 )
             };
-            let [start, end] = token.span.as_slice() else {
-                return Err(invalid());
-            };
             Ok(SyntaxToken {
-                span: [
-                    byte_at(*start).ok_or_else(invalid)?,
-                    byte_at(*end).ok_or_else(invalid)?,
-                ],
+                span: offsets.span(&token.span).ok_or_else(invalid)?,
                 head: index(token.head).ok_or_else(invalid)?,
                 kind: serde_json::from_value(serde_json::Value::String(token.kind))
                     .map_err(|_| invalid())?,

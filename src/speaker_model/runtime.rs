@@ -15,7 +15,10 @@ use crate::joint::runtime::{
     pick, scorable, select, MultiHead, UnexpectedGraph, WindowChoice, WindowInputs,
 };
 use crate::joint::scene::{canonical_name, hull, tokenizer_from_bytes, Scene, Source, LONG_TOKENS};
-use crate::narrative_model::{read_file, NarrativeModelError, TEXT_LIMIT};
+use crate::narrative_model::{
+    read_file, NarrativeModelError, MANIFEST_BYTES_LIMIT, MODEL_BYTES_LIMIT, TEXT_LIMIT,
+    TOKENIZER_BYTES_LIMIT,
+};
 use crate::{DocumentAnalysis, Options};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -188,9 +191,15 @@ impl SpeakerModel {
     /// `incompatible`.
     pub fn load(directory: impl AsRef<Path>) -> Result<Self, NarrativeModelError> {
         let directory = directory.as_ref();
-        let manifest = read_file(&directory.join("manifest.json"), 16 * 1024)?;
-        let model = read_file(&directory.join("model.onnx"), 1024 * 1024 * 1024)?;
-        let tokenizer = read_file(&directory.join("tokenizer.json"), 64 * 1024 * 1024)?;
+        let manifest = read_file(
+            &directory.join("manifest.json"),
+            MANIFEST_BYTES_LIMIT as u64,
+        )?;
+        let model = read_file(&directory.join("model.onnx"), MODEL_BYTES_LIMIT as u64)?;
+        let tokenizer = read_file(
+            &directory.join("tokenizer.json"),
+            TOKENIZER_BYTES_LIMIT as u64,
+        )?;
         Self::from_bytes(&manifest, &model, &tokenizer)
     }
 

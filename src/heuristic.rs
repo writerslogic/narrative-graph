@@ -252,7 +252,7 @@ fn analyze_document_inner(
         transfers: evidence.transfers,
         attributes: evidence.attributes,
     };
-    let renames = join_names(&words, opts, &mut document);
+    let renames = join_names(&words, opts, &mut document, None);
     if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
         for id in hypotheses
             .quotes
@@ -366,6 +366,7 @@ fn join_names(
     words: &WordTable<'_>,
     opts: &Options,
     document: &mut DocumentAnalysis,
+    lines: Option<&[crate::DialogueLine]>,
 ) -> BTreeMap<String, String> {
     let text = words.text();
     for character in &mut document.characters {
@@ -380,7 +381,11 @@ fn join_names(
     let mut forced = entities::names::prefixed_variants(words, document);
     forced.extend(entities::names::unmentioned_variants(text, document));
     if opts.language == Language::English {
-        forced.extend(entities::variants::of_one_person(text, document));
+        forced.extend(entities::variants::of_one_person(
+            text,
+            document,
+            lines.unwrap_or(&document.dialogue.lines),
+        ));
     }
     entities::identities::join_forcing(document, opts, &forced)
 }
@@ -420,12 +425,12 @@ fn names_to_join(
         propositions: Vec::new(),
         proposition_links: Vec::new(),
         knowledge: Vec::new(),
-        dialogue: dialogue.clone(),
+        dialogue: Dialogue::default(),
         locks: Vec::new(),
         transfers: Vec::new(),
         attributes: Vec::new(),
     };
-    join_names(words, opts, &mut known)
+    join_names(words, opts, &mut known, Some(&dialogue.lines))
 }
 
 /// The distinct triples among the claims that are asserted.
@@ -956,6 +961,7 @@ fn read_people(
     threads: usize,
 ) -> Result<()> {
     let people = referents::People::gather(referents::Setting {
+        text,
         document,
         mentions,
         characters: &evidence.characters,

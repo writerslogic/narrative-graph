@@ -1,6 +1,7 @@
 //! What the caller already knows about a text, with ranges in UTF-16 code units.
 
 use super::confidence_from_js;
+use super::offsets::Utf16ToBytes;
 use crate::heuristic::Context;
 use crate::types::{ResolvedMention, ResolvedSpeaker};
 use napi_derive::napi;
@@ -56,26 +57,9 @@ pub(super) fn to_context(
     if mentions.is_empty() && speakers.is_empty() {
         return Ok(context);
     }
-    // The byte offset of each UTF-16 unit that starts a character.
-    let mut bytes = Vec::with_capacity(text.len() + 1);
-    for (byte, c) in text.char_indices() {
-        bytes.push(Some(byte));
-        if c.len_utf16() == 2 {
-            bytes.push(None);
-        }
-    }
-    bytes.push(Some(text.len()));
+    let bytes = Utf16ToBytes::new(text);
     let span = |units: &[f64]| {
-        let byte = |unit: f64| {
-            (unit >= 0.0 && unit.fract() == 0.0)
-                .then(|| bytes.get(unit as usize).copied().flatten())
-                .flatten()
-        };
-        match units {
-            &[start, end] => byte(start).zip(byte(end)).map(|(start, end)| [start, end]),
-            _ => None,
-        }
-        .ok_or_else(|| {
+        bytes.span(units).ok_or_else(|| {
             napi::Error::new(
                 napi::Status::InvalidArg,
                 format!("Invalid evidence span {units:?}"),

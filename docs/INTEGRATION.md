@@ -225,6 +225,12 @@ separate passages require shared date evidence to be comparable.
 
 `cause` runs cause to effect. `condition` runs an if-clause to its dependent
 clause. `prerequisite` records necessity expressed with `only if`.
+`enables` and `prevents` run from the stated enabling or blocking event to its
+possible or blocked result. They require an explicit cue and do not establish
+that the result occurred; the result proposition remains `embedded`. A
+`counterfactual` factuality labels both sides of an explicit past conditional
+construction such as “If she had opened it, he would have escaped.” It does not
+assert the opposite of either clause as fact.
 `before` runs earlier to later. `overlap` records a temporal association
 licensed by a connective such as `when` or `while`.
 `content` and `purpose` run from the governing clause to its complement.
@@ -232,6 +238,11 @@ Keep the status of both endpoints when projecting links, including causes
 expressed inside quotations or questions. Cross-sentence causal continuations
 require an overt cue and an unambiguous preceding assertion. This can span
 a paragraph boundary.
+`applies_from` and `applies_until` qualifiers attach an explicit `since`/`from` or
+`until` time phrase to the proposition it bounds. The qualifier's `cue` is the
+original time-argument span. These are unary applicability bounds: a time phrase
+does not provide a second predicate for `proposition_links`. A bound does not
+by itself establish a separate state-change event.
 Chinese continues to produce the established evidence arrays.
 
 ### Spanish

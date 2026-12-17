@@ -1332,7 +1332,7 @@ fn shortlist(
             candidate.reply = (if count >= 2 { 1.7 } else { 0.65 }) / steps as f32;
         }
     }
-    let mut shortlist = Vec::with_capacity(candidates.len().min(MAX_CANDIDATES) + 1);
+    let mut shortlist = Vec::with_capacity(candidates.len() + 1);
     for (id, c) in candidates {
         // A person merely talked about has no evidence of participating in this exchange.
         if scope != Reading::Baseline
@@ -1442,9 +1442,18 @@ fn shortlist(
             features,
         });
     }
-    shortlist.sort_unstable_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
-    shortlist.truncate(2 * MAX_CANDIDATES);
-    for candidate in &mut shortlist {
+    rank_candidates(&mut shortlist, scope);
+    shortlist.push(Candidate {
+        id: None,
+        source: None,
+        score: 0.0,
+        features: [0.0; FEATURE_COUNT],
+    });
+    shortlist
+}
+
+fn rank_candidates(shortlist: &mut Vec<Candidate>, scope: Reading) {
+    for candidate in shortlist.iter_mut() {
         let learned = super::model::score(&candidate.features);
         candidate.score = 0.48 * candidate.score + learned + 1.0;
     }
@@ -1461,13 +1470,6 @@ fn shortlist(
             keep
         });
     }
-    shortlist.push(Candidate {
-        id: None,
-        source: None,
-        score: 0.0,
-        features: [0.0; FEATURE_COUNT],
-    });
-    shortlist
 }
 
 fn flag(value: bool) -> f32 {
@@ -1533,9 +1535,43 @@ fn action_word(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{source_listener, DialogueLine, Occurrence, People};
+    use super::{
+        rank_candidates, source_listener, Candidate, DialogueLine, Occurrence, People, Reading,
+        FEATURE_COUNT, MAX_CANDIDATES,
+    };
     use crate::CharacterProfile;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn learned_score_can_recover_a_candidate_below_the_heuristic_cutoff() {
+        let mut candidates: Vec<_> = (0..2 * MAX_CANDIDATES)
+            .map(|id| {
+                let mut features = [0.0; FEATURE_COUNT];
+                features[2] = 1.0;
+                features[27] = 1.1;
+                Candidate {
+                    id: Some(id),
+                    source: Some([0, 1]),
+                    score: 1.1,
+                    features,
+                }
+            })
+            .collect();
+        let mut features = [0.0; FEATURE_COUNT];
+        features[4] = 1.0;
+        features[27] = 1.0;
+        candidates.push(Candidate {
+            id: Some(2 * MAX_CANDIDATES),
+            source: Some([0, 1]),
+            score: 1.0,
+            features,
+        });
+
+        rank_candidates(&mut candidates, Reading::Baseline);
+
+        assert_eq!(candidates.len(), MAX_CANDIDATES);
+        assert_eq!(candidates[0].id, Some(2 * MAX_CANDIDATES));
+    }
 
     #[test]
     fn listener_evidence_distinguishes_a_report_interrupted_subject() {

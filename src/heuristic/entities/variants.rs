@@ -145,7 +145,11 @@ impl Person<'_> {
 }
 
 /// Pairs `[less used, more used]` of character IDs that name one person.
-pub(crate) fn of_one_person(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
+pub(crate) fn of_one_person(
+    text: &str,
+    document: &DocumentAnalysis,
+    lines: &[crate::DialogueLine],
+) -> Vec<[String; 2]> {
     let mut uses: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for mention in &document.mentions {
         let (all, spelled) = uses.entry(&mention.id).or_default();
@@ -185,7 +189,7 @@ pub(crate) fn of_one_person(text: &str, document: &DocumentAnalysis) -> Vec<[Str
         .collect();
     let beside = side_by_side(text, document, &people);
     let mut pairs = shared_names(&people, &beside);
-    pairs.extend(narrator_names(text, document, &people));
+    pairs.extend(narrator_names(text, document, lines, &people));
     pairs
         .into_iter()
         .map(|[from, to]| [people[from].id.to_string(), people[to].id.to_string()])
@@ -424,9 +428,9 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
 fn narrator_names(
     text: &str,
     document: &DocumentAnalysis,
+    lines: &[crate::DialogueLine],
     people: &[Person<'_>],
 ) -> Option<[usize; 2]> {
-    let lines = &document.dialogue.lines;
     let mut tagged: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
     for line in lines {
         if let (Some(speaker), Some([start, end])) = (&line.speaker, line.tag_span) {

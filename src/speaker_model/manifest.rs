@@ -4,10 +4,11 @@
 
 use crate::joint::runtime::{INPUTS, MAX_ROSTER, PAD_ID};
 use crate::joint::scene::LONG_TOKENS;
-use crate::narrative_model::{is_digest, sha256_hex, NarrativeModelError};
+use crate::narrative_model::{
+    is_digest, sha256_hex, valid_artifact_lengths, NarrativeModelError, MANIFEST_BYTES_LIMIT,
+};
 use serde::{Deserialize, Serialize};
 
-const MANIFEST_BYTES_LIMIT: usize = 16 * 1024;
 const KIND: &str = "speaker_multihead";
 const PROFILE: &str = "speaker_multihead_v1";
 const MAX_TOKENS: usize = LONG_TOKENS;
@@ -125,6 +126,9 @@ impl SpeakerManifest {
 
     /// Checks the model and tokenizer bytes against the recorded digests.
     pub fn verify(&self, model: &[u8], tokenizer: &[u8]) -> Result<(), NarrativeModelError> {
+        if !valid_artifact_lengths(model.len(), tokenizer.len()) {
+            return Err(NarrativeModelError::incompatible("model_file_size_or_type"));
+        }
         if sha256_hex(model) != self.model_sha256 {
             return Err(NarrativeModelError::incompatible("speaker_model_digest"));
         }
@@ -185,6 +189,14 @@ mod tests {
         assert_eq!(
             manifest.verify(MODEL, b"other").unwrap_err().code,
             "speaker_tokenizer_digest"
+        );
+        assert_eq!(
+            manifest.verify(b"", TOKENIZER).unwrap_err().code,
+            "model_file_size_or_type"
+        );
+        assert_eq!(
+            manifest.verify(MODEL, b"").unwrap_err().code,
+            "model_file_size_or_type"
         );
     }
 

@@ -1,6 +1,46 @@
 use crate::types::{AggregateTriple, DocumentAnalysis};
 use std::collections::BTreeMap;
 
+pub(super) enum Utf16ToBytes {
+    Identity(usize),
+    Table(Vec<Option<usize>>),
+}
+
+impl Utf16ToBytes {
+    pub(super) fn new(text: &str) -> Self {
+        if text.is_ascii() {
+            return Self::Identity(text.len());
+        }
+        let mut bytes = Vec::with_capacity(text.len() + 1);
+        for (byte, c) in text.char_indices() {
+            bytes.push(Some(byte));
+            if c.len_utf16() == 2 {
+                bytes.push(None);
+            }
+        }
+        bytes.push(Some(text.len()));
+        Self::Table(bytes)
+    }
+
+    pub(super) fn byte(&self, unit: f64) -> Option<usize> {
+        (unit >= 0.0 && unit.fract() == 0.0)
+            .then(|| match self {
+                Self::Identity(len) => (unit <= *len as f64).then_some(unit as usize),
+                Self::Table(bytes) => bytes.get(unit as usize).copied().flatten(),
+            })
+            .flatten()
+    }
+
+    pub(super) fn span(&self, units: &[f64]) -> Option<[usize; 2]> {
+        let &[start, end] = units else {
+            return None;
+        };
+        self.byte(start)
+            .zip(self.byte(end))
+            .map(|(start, end)| [start, end])
+    }
+}
+
 pub(super) enum Utf16Offsets {
     Identity,
     /// Only character-boundary offsets have usable entries.
@@ -142,6 +182,20 @@ mod tests {
     use crate::heuristic::analyze_document;
     use crate::napi_bindings::analysis::convert_analysis;
     use crate::types::{Conflict, ConflictKind, Options, Polarity};
+
+    #[test]
+    fn utf16_to_bytes_accepts_character_boundaries_only() {
+        let offsets = Utf16ToBytes::new("A😀é");
+        assert_eq!(offsets.span(&[0.0, 1.0]), Some([0, 1]));
+        assert_eq!(offsets.span(&[1.0, 3.0]), Some([1, 5]));
+        assert_eq!(offsets.span(&[3.0, 4.0]), Some([5, 7]));
+        for span in [&[1.0, 2.0][..], &[4.0, 5.0], &[0.5, 1.0], &[-1.0, 1.0]] {
+            assert_eq!(offsets.span(span), None);
+        }
+        let ascii = Utf16ToBytes::new("abcd");
+        assert_eq!(ascii.span(&[1.0, 4.0]), Some([1, 4]));
+        assert_eq!(ascii.span(&[1.0, 5.0]), None);
+    }
 
     #[test]
     fn sparse_offsets_cover_analysis_spans_absent_from_timeline() {

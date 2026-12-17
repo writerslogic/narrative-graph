@@ -43,7 +43,7 @@ const TO_WOMEN: &[&str] = &[
     "aunt", "girl", "lady", "lass", "ma'am", "madam", "madame", "mamma", "miss", "mother",
 ];
 /// Words before a name that make it the one spoken to: “she said to Nora”, “he asked Nora”.
-const TOWARD: &[&str] = &[
+pub(super) const TOWARD: &[&str] = &[
     "addressed",
     "addressing",
     "answered",
@@ -240,12 +240,7 @@ impl People<'_> {
                 .copied()
                 .find(|&[a, b]| a <= o.start && o.end <= b);
             let near = !o.quoted && self.paragraphs[o.sentence] == paragraph;
-            let toward = near
-                && text[..o.start]
-                    .trim_end()
-                    .rsplit(|c: char| !c.is_alphabetic())
-                    .next()
-                    .is_some_and(|word| lists(TOWARD, word));
+            let toward = near && o.toward;
             let called = inside.map_or(0.0, |span| calling(text, span, [o.start, o.end]));
             if described {
                 continue;

@@ -16,8 +16,43 @@ struct Node {
     value: f32,
 }
 
-/// One split. A row above the split point cannot end in any leaf on the split's left.
+trait Leaves:
+    Copy + std::ops::BitAnd<Output = Self> + std::ops::BitOr<Output = Self> + std::ops::BitAndAssign
+{
+    const ALL: Self;
+    fn narrowed(keeps: u32) -> Self;
+    fn all_if(passes: bool) -> Self;
+    fn leftmost(self) -> usize;
+}
+
+impl Leaves for u32 {
+    const ALL: Self = Self::MAX;
+    fn narrowed(keeps: u32) -> Self {
+        keeps
+    }
+    fn all_if(passes: bool) -> Self {
+        Self::from(passes).wrapping_neg()
+    }
+    fn leftmost(self) -> usize {
+        self.trailing_zeros() as usize
+    }
+}
+
+impl Leaves for u16 {
+    const ALL: Self = Self::MAX;
+    fn narrowed(keeps: u32) -> Self {
+        keeps as Self
+    }
+    fn all_if(passes: bool) -> Self {
+        Self::from(passes).wrapping_neg()
+    }
+    fn leftmost(self) -> usize {
+        self.trailing_zeros() as usize
+    }
+}
+
 struct Split {
+    feature: u8,
     point: f32,
     tree: u16,
     /// The leaves that stay possible, the leftmost leaf of the tree in the lowest bit.
@@ -27,14 +62,19 @@ struct Split {
 /// The trees turned inside out: every split on a feature together, in rising order, so a row meets
 /// each split at most once and stops at the first split point it does not pass. Where several leaves
 /// of a tree stay possible, the leftmost is the one the tree would have reached.
-struct Scorer {
-    splits: Vec<Split>,
-    /// Where each feature's splits end.
+struct Table<M> {
+    keeps: Vec<(u16, M)>,
+    points: Vec<(f32, usize)>,
     ends: Vec<usize>,
     /// Every leaf, tree by tree.
     leaves: Vec<f32>,
     /// Where each tree's leaves start.
     starts: Vec<usize>,
+}
+
+enum Scorer {
+    Narrow(Table<u16>),
+    Wide(Table<u32>),
 }
 
 pub(super) struct Forest {
@@ -79,8 +119,9 @@ impl Forest {
 
     fn scorer(&self) -> &Scorer {
         self.scorer.get_or_init(|| {
-            let mut splits: Vec<(u8, Split)> = Vec::new();
+            let mut splits: Vec<Split> = Vec::new();
             let (mut leaves, mut starts) = (Vec::new(), Vec::new());
+            let mut widest = 0;
             for (index, tree) in self.trees().enumerate() {
                 starts.push(leaves.len());
                 // Children follow their parent, so the nodes stand in the order of their leaves.
@@ -91,6 +132,7 @@ impl Forest {
                     seen += u32::from(node.feature == LEAF);
                 }
                 debug_assert!(seen <= u32::BITS);
+                widest = widest.max(seen);
                 for (at, node) in tree.iter().enumerate() {
                     if node.feature == LEAF {
                         leaves.push(node.value);
@@ -98,26 +140,19 @@ impl Forest {
                     }
                     let (first, end) = (before[at], before[at + usize::from(node.right)]);
                     let left = (u32::MAX >> (u32::BITS - (end - first))) << first;
-                    splits.push((
-                        node.feature,
-                        Split {
-                            point: node.value,
-                            tree: index as u16,
-                            keeps: !left,
-                        },
-                    ));
+                    splits.push(Split {
+                        feature: node.feature,
+                        point: node.value,
+                        tree: index as u16,
+                        keeps: !left,
+                    });
                 }
             }
-            splits.sort_by(|(f, a), (g, b)| f.cmp(g).then(a.point.total_cmp(&b.point)));
-            let features = splits.last().map_or(0, |(f, _)| usize::from(*f) + 1);
-            let ends = (0..features)
-                .map(|f| splits.partition_point(|(g, _)| usize::from(*g) <= f))
-                .collect();
-            Scorer {
-                splits: splits.into_iter().map(|(_, split)| split).collect(),
-                ends,
-                leaves,
-                starts,
+            splits.sort_by(|a, b| a.feature.cmp(&b.feature).then(a.point.total_cmp(&b.point)));
+            if widest <= u16::BITS {
+                Scorer::Narrow(Table::new(&splits, leaves, starts))
+            } else {
+                Scorer::Wide(Table::new(&splits, leaves, starts))
             }
         })
     }
@@ -125,16 +160,57 @@ impl Forest {
     /// The fitted score of each row's evidence. [`choose`] turns the scores of competing answers
     /// into chances.
     pub(super) fn scores<const N: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
-        let scorer = self.scorer();
+        match self.scorer() {
+            Scorer::Narrow(table) => table.scores(rows),
+            Scorer::Wide(table) => table.scores(rows),
+        }
+    }
+}
+
+impl<M: Leaves> Table<M> {
+    fn new(splits: &[Split], leaves: Vec<f32>, starts: Vec<usize>) -> Self {
+        let features = splits.last().map_or(0, |s| usize::from(s.feature) + 1);
+        let mut points: Vec<(f32, usize)> = Vec::new();
+        let mut ends = Vec::with_capacity(features);
+        let mut at = 0;
+        for feature in 0..features {
+            let first = points.len();
+            while let Some(split) = splits.get(at).filter(|s| usize::from(s.feature) == feature) {
+                at += 1;
+                match points[first..].last_mut() {
+                    Some(last) if last.0.to_bits() == split.point.to_bits() => last.1 = at,
+                    _ => points.push((split.point, at)),
+                }
+            }
+            ends.push(points.len());
+        }
+        Self {
+            keeps: splits
+                .iter()
+                .map(|s| (s.tree, M::narrowed(s.keeps)))
+                .collect(),
+            points,
+            ends,
+            leaves,
+            starts,
+        }
+    }
+
+    fn scores<const N: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
         let mut sums = vec![0.0f32; rows.len()];
         // What each tree's leaves still allow: for all the rows alike, and row by row.
-        let mut common = vec![u32::MAX; scorer.starts.len()];
-        let mut possible = vec![[u32::MAX; LANES]; scorer.starts.len()];
+        let mut common = vec![M::ALL; self.starts.len()];
+        let mut possible = vec![[M::ALL; LANES]; self.starts.len()];
         for (sums, rows) in sums.chunks_mut(LANES).zip(rows.chunks(LANES)) {
-            common.fill(u32::MAX);
-            possible.fill([u32::MAX; LANES]);
-            let mut from = 0;
-            for (feature, &end) in scorer.ends.iter().enumerate() {
+            common.fill(M::ALL);
+            possible.fill([M::ALL; LANES]);
+            let (mut from, mut split) = (0, 0);
+            for (feature, &end) in self.ends.iter().enumerate() {
+                let points = &self.points[from..end];
+                from = end;
+                let Some(&(_, last)) = points.last() else {
+                    continue;
+                };
                 let mut values = [rows[0][feature]; LANES];
                 for (value, row) in values.iter_mut().zip(rows) {
                     *value = row[feature];
@@ -148,27 +224,32 @@ impl Forest {
                     low = low.min(*value);
                     high = high.max(*value);
                 }
-                let splits = &scorer.splits[from..end];
-                let (passed, rest) = splits.split_at(splits.partition_point(|s| s.point < low));
-                for split in passed {
-                    common[usize::from(split.tree)] &= split.keeps;
+                let (passed, rest) = points.split_at(points.partition_point(|p| p.0 < low));
+                let passed = passed.last().map_or(split, |p| p.1);
+                for &(tree, keeps) in &self.keeps[split..passed] {
+                    common[usize::from(tree)] &= keeps;
                 }
-                for split in &rest[..rest.partition_point(|s| s.point < high)] {
-                    let leaves = &mut possible[usize::from(split.tree)];
-                    // Worked out in full before it is written back, or the compiler takes the
-                    // lanes one at a time.
-                    let (point, keeps) = (split.point, split.keeps);
-                    let mut left = *leaves;
+                split = passed;
+                for &(point, stop) in &rest[..rest.partition_point(|p| p.0 < high)] {
+                    let mut passes = [M::ALL; LANES];
                     for lane in 0..LANES {
-                        left[lane] &= keeps | u32::from(values[lane] <= point).wrapping_neg();
+                        passes[lane] = M::all_if(values[lane] <= point);
                     }
-                    *leaves = left;
+                    for &(tree, keeps) in &self.keeps[split..stop] {
+                        let leaves = &mut possible[usize::from(tree)];
+                        let mut left = *leaves;
+                        for lane in 0..LANES {
+                            left[lane] &= keeps | passes[lane];
+                        }
+                        *leaves = left;
+                    }
+                    split = stop;
                 }
-                from = end;
+                split = last;
             }
-            for ((&start, common), leaves) in scorer.starts.iter().zip(&common).zip(&possible) {
-                for (sum, leaves) in sums.iter_mut().zip(leaves) {
-                    *sum += scorer.leaves[start + (leaves & common).trailing_zeros() as usize];
+            for ((&start, &common), leaves) in self.starts.iter().zip(&common).zip(&possible) {
+                for (sum, &leaves) in sums.iter_mut().zip(leaves) {
+                    *sum += self.leaves[start + (leaves & common).leftmost()];
                 }
             }
         }
@@ -230,7 +311,7 @@ mod tests {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 (seed >> 8) as usize
             };
-            let rows: Vec<[f32; WIDTH]> = (0..61)
+            let mut rows: Vec<[f32; WIDTH]> = (0..61)
                 .map(|_| {
                     std::array::from_fn(|f| {
                         let point = match points[f].len() {
@@ -247,6 +328,13 @@ mod tests {
                     })
                 })
                 .collect();
+            rows.extend([
+                [0.0; WIDTH],
+                [-0.0; WIDTH],
+                [f32::INFINITY; WIDTH],
+                [f32::NEG_INFINITY; WIDTH],
+                [f32::NAN; WIDTH],
+            ]);
             let walked = |row: &[f32; WIDTH]| {
                 trees.iter().fold(0.0f32, |sum, tree| {
                     let mut at = 0;
