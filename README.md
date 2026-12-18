@@ -5,8 +5,6 @@ Extract source-grounded propositions, identities and relationship evidence from 
 
 <br clear="left"/>
 
-<div align="center">
-
 [![CI](https://img.shields.io/github/actions/workflow/status/writerslogic/narrative-graph/ci.yml?branch=main&label=CI)](https://github.com/writerslogic/narrative-graph/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/writerslogic/narrative-graph/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/writerslogic/narrative-graph)](https://securityscorecards.dev/viewer/?uri=github.com/writerslogic/narrative-graph)
@@ -15,8 +13,6 @@ Extract source-grounded propositions, identities and relationship evidence from 
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](https://github.com/writerslogic/narrative-graph/blob/main/LICENSE)
 
 [Install](#install) • [What It Extracts](#what-it-extracts) • [API](#api) • [Guides](#guides) • [Contributing](#contributing)
-
-</div>
 
 ---
 
