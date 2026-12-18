@@ -109,13 +109,14 @@ Size (measured 2026-12-17): the `ud` code adds 155 KB to the stripped Lens CLI (
 and 89 KB of source to the crate. Models are not bundled; zstd -10 download / on disk (v2): it
 15/31 MB, fr 23/44, de 23/42, es 42/72, pt 46/78 (v1: it 11/25, fr 18/37, de 20/37, es 33/59, pt 37/65). English needs no model.
 
-Hosting (decided 2026-12-17): public Hugging Face repo `Writerslogic/narrative-graph-ud`, revision
+Hosting (decided 2026-12-17): Hugging Face repo `Writerslogic/narrative-graph-ud`, revision
 `b0dc2dc9cb0b67d789c6b96b24b43642c0914ed8` (v2, format `VERSION` 2; `46596d8` holds the v1 files,
 which current builds reject), files `{de,es,fr,it,pt}.ngud` (sizes and SHA-256 in its
 model card; license CC BY-SA 4.0, French also
-trained on LGPL-LR Sequoia). Pin downloads to
-`https://huggingface.co/Writerslogic/narrative-graph-ud/resolve/<revision>/<language>.ngud`; an
-anonymous download of v2 `it.ngud` matched its SHA-256 and scored Valico LAS 74.03 as trained.
+trained on LGPL-LR Sequoia). The repo is gated: sign in to Hugging Face and accept its conditions,
+and access is granted at once. Then `hf auth login` and pin downloads to a revision with
+`hf download Writerslogic/narrative-graph-ud <language>.ngud --revision <revision>`. A download of v2
+`it.ngud` matched its SHA-256 and scored Valico LAS 74.03 as trained.
 
 
 Training treebanks (UD `README.md` metadata, read 2026-12-17; sentences in brackets):
