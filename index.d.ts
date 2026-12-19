@@ -21,11 +21,14 @@ export {
   findConflictsNapi,
   speakerAnswers,
   speakerQuestions,
+  tagPartsOfSpeech,
 } from './native.js'
 
 export type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 export type { SpeakerCharacter } from './bindings/SpeakerCharacter'
 export type { SpeakerQuote } from './bindings/SpeakerQuote'
+export type { Upos } from './bindings/Upos'
+export type { PosQuality } from './bindings/PosQuality'
 
 export type {
   NapiAggregateTriple,
@@ -58,6 +61,8 @@ export type {
   NapiPropositionArgument,
   NapiPropositionLink,
   NapiPropositionQualifier,
+  NapiPosSpan,
+  NapiPosTagging,
   NapiRejection,
   NapiResolvedEvidence,
   NapiResolvedMention,

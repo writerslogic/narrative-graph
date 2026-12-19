@@ -8,6 +8,7 @@ export const extractAggregatesNapi = binding.extractAggregatesNapi
 export const findConflictsNapi = binding.findConflictsNapi
 export const speakerAnswers = binding.speakerAnswers
 export const speakerQuestions = binding.speakerQuestions
+export const tagPartsOfSpeech = binding.tagPartsOfSpeech
 export const analyzeNapi = binding.analyzeNapi
 export const analyzeAsyncNapi = binding.analyzeAsyncNapi
 export const analyzeDocumentNapi = binding.analyzeDocumentNapi

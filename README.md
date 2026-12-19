@@ -291,6 +291,9 @@ The sentence-level pipeline, whole-document aggregation, cross-sentence pronoun 
 
 Found a vulnerability? Please report it privately — see [SECURITY.md](./SECURITY.md).
 
+The `pos` feature's English lexicon, rules and test sentences were written for this crate and use
+no third-party word list or corpus.
+
 ## License
 
 AGPL-3.0-only, or a commercial license for software not released under the AGPL: see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or write to licensing@writerslogic.com. Versions up to 0.7.0 were released under Apache-2.0.

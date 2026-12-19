@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- The `pos` feature (off by default): `narrative_graph::pos::tag(text, language)` returns
+  `PosTagging::Tagged { quality, spans }`, one `PosSpan { start, end, upos, feats }` per token with
+  UTF-8 byte offsets, a Universal Dependencies UPOS tag (`Upos`, all 17 tags) and UD features
+  (`Number`, `Degree`, `VerbForm`, `Tense`, `Mood`, `Person`) where the form shows them.
+  `pos::support(language)` reports the quality without tagging. English is rule-based
+  (`PosQuality::Approximate`): a lexicon written for this crate with suffix and context rules,
+  98.7% on a held-out set of original sentences (see `docs/ARCHITECTURE.md`). Every other
+  language, including the ones the extractor reads, is `PosTagging::Unsupported`. Text over
+  `TEXT_LIMIT` is `TextTooLong`. Serde and TypeScript types (`Upos`, `PosSpan`, `PosQuality`,
+  `PosTagging`), Node `tagPartsOfSpeech(text, language)` with UTF-16 ranges, and wasm
+  `tag_parts_of_speech` returning JSON. The npm build scripts enable the feature.
+- With `pos` and `ud`, `pos::tag_with_model(text, &UdModel)` tags German, Spanish, French, Italian
+  and Portuguese from a separately downloaded model; a multiword token (`du`, `dele`) is one span
+  tagged with its head word. Held-out UPOS F1 with the model's own tokenization: de 93.0, es
+  95.3-97.7, fr 96.3-96.9, it 92.8-93.7, pt 94.8-96.4. Rust only; `pos::tag` still returns
+  `Unsupported` for these languages.
+
 ### Changed
 
 - Licensed under the GNU Affero General Public License 3.0 only (`AGPL-3.0-only`), or under a commercial license from WritersLogic, Inc. for software not released under the AGPL (see `COMMERCIAL-LICENSE.md`). Versions 0.7.0 and earlier stay under Apache-2.0. Contributions are accepted under Apache-2.0 to WritersLogic, Inc. so both licenses can be offered.

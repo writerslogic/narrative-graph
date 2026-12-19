@@ -7,6 +7,7 @@ import binding, {
   SpeakerModel,
   speakerAnswers,
   speakerQuestions,
+  tagPartsOfSpeech,
   type NapiResolvedSpeaker,
   type NapiSpeakerQuestion,
   type SpeakerAnalysis,
@@ -15,6 +16,8 @@ import binding, {
   type NapiOptions,
   type NapiNamesDialogueAnalysis,
   type NapiDialogueResponse,
+  type NapiPosSpan,
+  type NapiPosTagging,
   type NapiPropositionQualifier,
   type NapiProposition,
   type NapiPropositionArgument,
@@ -23,6 +26,8 @@ import binding, {
   type NapiSeriesDelta,
   type NapiSyntaxToken,
   type NapiTripleCandidate,
+  type PosQuality,
+  type Upos,
 } from 'narrative-graph'
 
 const defaultExport: typeof analyzeDocumentNapi = binding.analyzeDocumentNapi
@@ -122,3 +127,13 @@ const firstQuote: SpeakerQuote | undefined = analysis.quotes[0]
 const firstCharacter: SpeakerCharacter | undefined = analysis.characters[0]
 const chosen: number | null | undefined = firstQuote?.speaker
 void [firstCharacter, chosen]
+
+const tagging: NapiPosTagging = tagPartsOfSpeech('Zoë ran.', 'en')
+const quality: PosQuality | undefined = tagging.quality
+const posSpan: NapiPosSpan | undefined = tagging.spans[0]
+const upos: Upos | undefined = posSpan?.upos
+const symbol: Upos = 'SYM'
+void [quality, upos, symbol, posSpan?.feats]
+// @ts-expect-error UPOS tags are the uppercase UD names.
+const lowerTag: Upos = 'noun'
+void lowerTag

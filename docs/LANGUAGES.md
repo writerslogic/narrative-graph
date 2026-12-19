@@ -33,6 +33,16 @@ Script handling shared by every language:
 - Narrative Graph closes « only with », ‹ with ›, 「 with 」, 『 with 』, and ‚ with ‘ or ’.
 - Offsets stay in logical order; Node and LSP surfaces report UTF-16 units.
 
+## Part-of-speech tags
+
+The `pos` feature tags English only (rule-based, `Approximate`; conventions and accuracy in
+`docs/ARCHITECTURE.md`). Spanish, Portuguese, Italian, German, French, Chinese and every other
+language return `Unsupported`, never English tags: a built-in tagger needs a lexicon the crate can
+embed, and the treebanks above are CC BY-SA or LGPL-LR, or ship as separate `ud` models by the
+2026-12-17 decision. With the `ud` feature, `pos::tag_with_model(text, &model)` tags German,
+Spanish, French, Italian and Portuguese from a downloaded model (UPOS F1 92.8 to 97.7 on held-out
+test sets with the model's own tokenization; table in `docs/ARCHITECTURE.md`). Chinese has no model.
+
 ## Dialogue rules
 
 - A dash turn's tag may follow a comma ("— Non voglio, disse Elena."). It is a tag when the verb is

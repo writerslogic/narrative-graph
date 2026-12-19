@@ -24,6 +24,16 @@ pub fn analyze(text: &str, options_json: Option<String>) -> Result<String, JsErr
     run(text, options_json.as_deref()).map_err(|e| JsError::new(&e))
 }
 
+/// Tags every token of `text` with a Universal Dependencies part of speech and returns the
+/// `PosTagging` as a JSON string: `{"status":"tagged","quality":"approximate","spans":[...]}` with
+/// UTF-8 byte offsets, or `{"status":"unsupported"}` for any language but English.
+#[cfg(feature = "pos")]
+#[wasm_bindgen]
+pub fn tag_parts_of_speech(text: &str, language: &str) -> Result<String, JsError> {
+    let tagging = crate::pos::tag(text, language).map_err(|e| JsError::new(&e.to_string()))?;
+    serde_json::to_string(&tagging).map_err(|e| JsError::new(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::run;

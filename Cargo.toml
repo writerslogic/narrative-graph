@@ -1,6 +1,6 @@
 [package]
 name = "narrative-graph"
-version = "0.7.4"
+version = "0.8.0"
 edition = "2021"
 autobins = false
 rust-version = "1.77"
@@ -26,7 +26,7 @@ exclude = [
 ]
 
 [package.metadata.docs.rs]
-features = ["json", "bindings", "model"]
+features = ["json", "bindings", "model", "pos"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -62,6 +62,8 @@ wasm = ["json", "dep:wasm-bindgen"]
 cli = ["dep:clap", "dep:anyhow", "json"]
 # Universal Dependencies tagging, lemmatization and parsing with separately shipped models.
 ud = []
+# Built-in rule-based part-of-speech tags (`narrative_graph::pos`); English only.
+pos = []
 model = [
     "json",
     "dep:anyhow",

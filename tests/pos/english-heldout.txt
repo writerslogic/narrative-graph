@@ -1,0 +1,235 @@
+# Held-out English part-of-speech fixture for `pos::tag`.
+#
+# Original sentences written for this repository (same license as the crate). Frozen before the
+# English rules were written and never used to tune them; `tests/pos.rs` measures the accuracy floor
+# on it. Tags follow the conventions in docs/ARCHITECTURE.md ("Part-of-speech tagging").
+#
+# Changed after freezing only once, when SYM joined the tag set: `$` went from X to SYM.
+#
+# Each item is the raw text on one line, then its tokens as `form/TAG` separated by spaces. Items
+# are separated by blank lines.
+
+Mara set the kettle on the stove and waited for the water to boil.
+Mara/PROPN set/VERB the/DET kettle/NOUN on/ADP the/DET stove/NOUN and/CCONJ waited/VERB for/ADP the/DET water/NOUN to/PART boil/VERB ./PUNCT
+
+“You’re late,” her brother said without looking up.
+“/PUNCT You/PRON ’re/AUX late/ADJ ,/PUNCT ”/PUNCT her/PRON brother/NOUN said/VERB without/SCONJ looking/VERB up/ADP ./PUNCT
+
+I didn't think you'd come back.
+I/PRON did/AUX n't/PART think/VERB you/PRON 'd/AUX come/VERB back/ADV ./PUNCT
+
+There was nothing in the drawer except an old photograph of a woman she had never met.
+There/PRON was/VERB nothing/PRON in/ADP the/DET drawer/NOUN except/ADP an/DET old/ADJ photograph/NOUN of/ADP a/DET woman/NOUN she/PRON had/AUX never/ADV met/VERB ./PUNCT
+
+The rain had stopped, but the streets were still wet and shining under the lamps.
+The/DET rain/NOUN had/AUX stopped/VERB ,/PUNCT but/CCONJ the/DET streets/NOUN were/AUX still/ADV wet/ADJ and/CCONJ shining/VERB under/ADP the/DET lamps/NOUN ./PUNCT
+
+Can you hear that?
+Can/AUX you/PRON hear/VERB that/PRON ?/PUNCT
+
+He opened the letter slowly, as if it might bite him.
+He/PRON opened/VERB the/DET letter/NOUN slowly/ADV ,/PUNCT as/SCONJ if/SCONJ it/PRON might/AUX bite/VERB him/PRON ./PUNCT
+
+José and Zoë walked to the market on Saturday morning.
+José/PROPN and/CCONJ Zoë/PROPN walked/VERB to/ADP the/DET market/NOUN on/ADP Saturday/PROPN morning/NOUN ./PUNCT
+
+“Don’t touch anything,” she whispered. “We aren’t supposed to be here.”
+“/PUNCT Do/AUX n’t/PART touch/VERB anything/PRON ,/PUNCT ”/PUNCT she/PRON whispered/VERB ./PUNCT “/PUNCT We/PRON are/AUX n’t/PART supposed/VERB to/PART be/AUX here/ADV ./PUNCT ”/PUNCT
+
+The old man laughed until his eyes filled with tears.
+The/DET old/ADJ man/NOUN laughed/VERB until/SCONJ his/PRON eyes/NOUN filled/VERB with/ADP tears/NOUN ./PUNCT
+
+She keeps a small notebook in her coat pocket.
+She/PRON keeps/VERB a/DET small/ADJ notebook/NOUN in/ADP her/PRON coat/NOUN pocket/NOUN ./PUNCT
+
+Nobody knew where the boy had gone.
+Nobody/PRON knew/VERB where/ADV the/DET boy/NOUN had/AUX gone/VERB ./PUNCT
+
+It was the coldest winter anyone could remember.
+It/PRON was/AUX the/DET coldest/ADJ winter/NOUN anyone/PRON could/AUX remember/VERB ./PUNCT
+
+They sold the farm in 1987 for less than half of what it was worth.
+They/PRON sold/VERB the/DET farm/NOUN in/ADP 1987/NUM for/ADP less/ADJ than/ADP half/NOUN of/ADP what/PRON it/PRON was/AUX worth/ADJ ./PUNCT
+
+um so I was thinking we could maybe meet on Tuesday instead
+um/INTJ so/ADV I/PRON was/AUX thinking/VERB we/PRON could/AUX maybe/ADV meet/VERB on/ADP Tuesday/PROPN instead/ADV
+
+uh let me check my calendar first
+uh/INTJ let/VERB me/PRON check/VERB my/PRON calendar/NOUN first/ADV
+
+The children ran across the field, shouting and waving their arms.
+The/DET children/NOUN ran/VERB across/ADP the/DET field/NOUN ,/PUNCT shouting/VERB and/CCONJ waving/VERB their/PRON arms/NOUN ./PUNCT
+
+Is this the house where you grew up?
+Is/AUX this/PRON the/DET house/NOUN where/ADV you/PRON grew/VERB up/ADP ?/PUNCT
+
+Her voice was quiet but very clear.
+Her/PRON voice/NOUN was/AUX quiet/ADJ but/CCONJ very/ADV clear/ADJ ./PUNCT
+
+He'd been waiting at the station for almost three hours.
+He/PRON 'd/AUX been/AUX waiting/VERB at/ADP the/DET station/NOUN for/ADP almost/ADV three/NUM hours/NOUN ./PUNCT
+
+If the bridge falls, we will have to swim.
+If/SCONJ the/DET bridge/NOUN falls/VERB ,/PUNCT we/PRON will/AUX have/VERB to/PART swim/VERB ./PUNCT
+
+A dog barked somewhere in the distance.
+A/DET dog/NOUN barked/VERB somewhere/ADV in/ADP the/DET distance/NOUN ./PUNCT
+
+Mrs. Okafor handed each student a sheet of paper.
+Mrs./PROPN Okafor/PROPN handed/VERB each/DET student/NOUN a/DET sheet/NOUN of/ADP paper/NOUN ./PUNCT
+
+“Where are you going?” “Home.”
+“/PUNCT Where/ADV are/AUX you/PRON going/VERB ?/PUNCT ”/PUNCT “/PUNCT Home/ADV ./PUNCT ”/PUNCT
+
+The doctor examined the wound carefully and frowned.
+The/DET doctor/NOUN examined/VERB the/DET wound/NOUN carefully/ADV and/CCONJ frowned/VERB ./PUNCT
+
+We should leave before it gets dark.
+We/PRON should/AUX leave/VERB before/SCONJ it/PRON gets/VERB dark/ADJ ./PUNCT
+
+After dinner, the guests moved into the library.
+After/ADP dinner/NOUN ,/PUNCT the/DET guests/NOUN moved/VERB into/ADP the/DET library/NOUN ./PUNCT
+
+I can’t find my keys anywhere.
+I/PRON ca/AUX n’t/PART find/VERB my/PRON keys/NOUN anywhere/ADV ./PUNCT
+
+The light from the window fell across her face.
+The/DET light/NOUN from/ADP the/DET window/NOUN fell/VERB across/ADP her/PRON face/NOUN ./PUNCT
+
+He was too tired to argue.
+He/PRON was/AUX too/ADV tired/ADJ to/PART argue/VERB ./PUNCT
+
+Those boots belong to my sister.
+Those/DET boots/NOUN belong/VERB to/ADP my/PRON sister/NOUN ./PUNCT
+
+The train leaves at 6:45 tomorrow.
+The/DET train/NOUN leaves/VERB at/ADP 6:45/NUM tomorrow/NOUN ./PUNCT
+
+Oh, I almost forgot — Sam called while you were asleep.
+Oh/INTJ ,/PUNCT I/PRON almost/ADV forgot/VERB —/PUNCT Sam/PROPN called/VERB while/SCONJ you/PRON were/AUX asleep/ADJ ./PUNCT
+
+What did the letter say?
+What/PRON did/AUX the/DET letter/NOUN say/VERB ?/PUNCT
+
+The house smelled of smoke and wet wool.
+The/DET house/NOUN smelled/VERB of/ADP smoke/NOUN and/CCONJ wet/ADJ wool/NOUN ./PUNCT
+
+Every morning she runs along the river before work.
+Every/DET morning/NOUN she/PRON runs/VERB along/ADP the/DET river/NOUN before/ADP work/NOUN ./PUNCT
+
+It's Anna's turn to choose a film.
+It/PRON 's/AUX Anna/PROPN 's/PART turn/NOUN to/PART choose/VERB a/DET film/NOUN ./PUNCT
+
+The soldiers marched through the gate without a word.
+The/DET soldiers/NOUN marched/VERB through/ADP the/DET gate/NOUN without/ADP a/DET word/NOUN ./PUNCT
+
+My grandmother used to sing that song.
+My/PRON grandmother/NOUN used/VERB to/PART sing/VERB that/DET song/NOUN ./PUNCT
+
+“Please,” he said softly, “just listen to me.”
+“/PUNCT Please/INTJ ,/PUNCT ”/PUNCT he/PRON said/VERB softly/ADV ,/PUNCT “/PUNCT just/ADV listen/VERB to/ADP me/PRON ./PUNCT ”/PUNCT
+
+They had two cats and a parrot that swore in French.
+They/PRON had/VERB two/NUM cats/NOUN and/CCONJ a/DET parrot/NOUN that/PRON swore/VERB in/ADP French/PROPN ./PUNCT
+
+The meeting ran late, so I missed the last bus.
+The/DET meeting/NOUN ran/VERB late/ADV ,/PUNCT so/ADV I/PRON missed/VERB the/DET last/ADJ bus/NOUN ./PUNCT
+
+Nothing moved in the garden except the wind.
+Nothing/PRON moved/VERB in/ADP the/DET garden/NOUN except/ADP the/DET wind/NOUN ./PUNCT
+
+She smiled at him, and for a moment neither of them spoke.
+She/PRON smiled/VERB at/ADP him/PRON ,/PUNCT and/CCONJ for/ADP a/DET moment/NOUN neither/DET of/ADP them/PRON spoke/VERB ./PUNCT
+
+Have you ever seen snow?
+Have/AUX you/PRON ever/ADV seen/VERB snow/NOUN ?/PUNCT
+
+The captain's orders were clear: nobody leaves the ship.
+The/DET captain/NOUN 's/PART orders/NOUN were/AUX clear/ADJ :/PUNCT nobody/PRON leaves/VERB the/DET ship/NOUN ./PUNCT
+
+I'm not sure that this is a good idea.
+I/PRON 'm/AUX not/PART sure/ADJ that/SCONJ this/PRON is/AUX a/DET good/ADJ idea/NOUN ./PUNCT
+
+She poured herself a glass of cold water and sat down by the fire.
+She/PRON poured/VERB herself/PRON a/DET glass/NOUN of/ADP cold/ADJ water/NOUN and/CCONJ sat/VERB down/ADP by/ADP the/DET fire/NOUN ./PUNCT
+
+Twenty years later, the village looked exactly the same.
+Twenty/NUM years/NOUN later/ADV ,/PUNCT the/DET village/NOUN looked/VERB exactly/ADV the/DET same/ADJ ./PUNCT
+
+Why would anyone build a house so far from the road?
+Why/ADV would/AUX anyone/PRON build/VERB a/DET house/NOUN so/ADV far/ADV from/ADP the/DET road/NOUN ?/PUNCT
+
+okay so the plan is we meet at noon and drive straight to the coast
+okay/INTJ so/ADV the/DET plan/NOUN is/AUX we/PRON meet/VERB at/ADP noon/NOUN and/CCONJ drive/VERB straight/ADV to/ADP the/DET coast/NOUN
+
+The museum costs $12 for adults and is free on Sundays.
+The/DET museum/NOUN costs/VERB $/SYM 12/NUM for/ADP adults/NOUN and/CCONJ is/AUX free/ADJ on/ADP Sundays/PROPN ./PUNCT
+
+He couldn't remember the last time he had laughed like that.
+He/PRON could/AUX n't/PART remember/VERB the/DET last/ADJ time/NOUN he/PRON had/AUX laughed/VERB like/ADP that/PRON ./PUNCT
+
+A thin layer of ice covered the pond.
+A/DET thin/ADJ layer/NOUN of/ADP ice/NOUN covered/VERB the/DET pond/NOUN ./PUNCT
+
+Somebody knocked twice, then waited.
+Somebody/PRON knocked/VERB twice/ADV ,/PUNCT then/ADV waited/VERB ./PUNCT
+
+The broken clock on the wall still showed a quarter past nine.
+The/DET broken/ADJ clock/NOUN on/ADP the/DET wall/NOUN still/ADV showed/VERB a/DET quarter/NOUN past/ADP nine/NUM ./PUNCT
+
+Let's go before the shops close.
+Let/VERB 's/PRON go/VERB before/SCONJ the/DET shops/NOUN close/VERB ./PUNCT
+
+Her hands were shaking, and she could barely hold the cup.
+Her/PRON hands/NOUN were/AUX shaking/VERB ,/PUNCT and/CCONJ she/PRON could/AUX barely/ADV hold/VERB the/DET cup/NOUN ./PUNCT
+
+The street was empty… or so it seemed.
+The/DET street/NOUN was/AUX empty/ADJ …/PUNCT or/CCONJ so/ADV it/PRON seemed/VERB ./PUNCT
+
+Outside, snow was falling on the dark hills.
+Outside/ADV ,/PUNCT snow/NOUN was/AUX falling/VERB on/ADP the/DET dark/ADJ hills/NOUN ./PUNCT
+
+The well-known author signed forty-two copies of her first novel.
+The/DET well-known/ADJ author/NOUN signed/VERB forty-two/NUM copies/NOUN of/ADP her/PRON first/ADJ novel/NOUN ./PUNCT
+
+“STOP!” the guard shouted.
+“/PUNCT STOP/VERB !/PUNCT ”/PUNCT the/DET guard/NOUN shouted/VERB ./PUNCT
+
+Dr. Reyes doesn't usually work on weekends.
+Dr./PROPN Reyes/PROPN does/AUX n't/PART usually/ADV work/VERB on/ADP weekends/NOUN ./PUNCT
+
+The wind howled all night, and by dawn the tent had vanished.
+The/DET wind/NOUN howled/VERB all/DET night/NOUN ,/PUNCT and/CCONJ by/ADP dawn/NOUN the/DET tent/NOUN had/AUX vanished/VERB ./PUNCT
+
+They were both laughing so hard that they could not speak.
+They/PRON were/AUX both/DET laughing/VERB so/ADV hard/ADV that/SCONJ they/PRON could/AUX not/PART speak/VERB ./PUNCT
+
+Which road leads to the lake?
+Which/DET road/NOUN leads/VERB to/ADP the/DET lake/NOUN ?/PUNCT
+
+I gave him my word.
+I/PRON gave/VERB him/PRON my/PRON word/NOUN ./PUNCT
+
+The fisherman pulled his boat onto the sand and lit a cigarette.
+The/DET fisherman/NOUN pulled/VERB his/PRON boat/NOUN onto/ADP the/DET sand/NOUN and/CCONJ lit/VERB a/DET cigarette/NOUN ./PUNCT
+
+Perhaps she was right about the weather.
+Perhaps/ADV she/PRON was/AUX right/ADJ about/ADP the/DET weather/NOUN ./PUNCT
+
+We watched the sun disappear behind the mountains.
+We/PRON watched/VERB the/DET sun/NOUN disappear/VERB behind/ADP the/DET mountains/NOUN ./PUNCT
+
+the meeting is at three and uh bring the slides
+the/DET meeting/NOUN is/AUX at/ADP three/NUM and/CCONJ uh/INTJ bring/VERB the/DET slides/NOUN
+
+She has a sharp tongue and a kind heart.
+She/PRON has/VERB a/DET sharp/ADJ tongue/NOUN and/CCONJ a/DET kind/ADJ heart/NOUN ./PUNCT
+
+The boys have been fishing since dawn.
+The/DET boys/NOUN have/AUX been/AUX fishing/VERB since/ADP dawn/NOUN ./PUNCT
+
+He turned off the lamp and lay awake in the dark.
+He/PRON turned/VERB off/ADP the/DET lamp/NOUN and/CCONJ lay/VERB awake/ADJ in/ADP the/DET dark/NOUN ./PUNCT
+
+Some of the letters were never sent.
+Some/DET of/ADP the/DET letters/NOUN were/AUX never/ADV sent/VERB ./PUNCT

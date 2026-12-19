@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "license": "AGPL-3.0-only",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
   "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",
@@ -45,9 +45,9 @@
     ]
   },
   "scripts": {
-    "build": "napi build --platform --release --no-js --dts native.d.ts --features node-api,model",
-    "build:lean": "napi build --platform --release --no-js --dts native.lean.d.ts --features node-api",
-    "build:debug": "napi build --platform --no-js --dts native.d.ts --features node-api,model",
+    "build": "napi build --platform --release --no-js --dts native.d.ts --features node-api,model,pos",
+    "build:lean": "napi build --platform --release --no-js --dts native.lean.d.ts --features node-api,pos",
+    "build:debug": "napi build --platform --no-js --dts native.d.ts --features node-api,model,pos",
     "test": "node --test tests/node/*.test.cjs",
     "test:types": "tsc --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --target es2022 --module nodenext --moduleResolution nodenext --types node tests/node/types.test.cts tests/node/types.test.mts"
   },
@@ -88,6 +88,8 @@
     "bindings/SpeakerCharacter.ts",
     "bindings/SpeakerQuote.ts",
     "bindings/SyntaxKind.ts",
+    "bindings/Upos.ts",
+    "bindings/PosQuality.ts",
     "*.node",
     "README.md",
     "LICENSE",

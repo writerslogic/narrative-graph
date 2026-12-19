@@ -507,3 +507,31 @@ test('a refresh reads changed chapters and returns the graph difference', () => 
   assert.deepEqual(spans, ['Nora loved Victor', 'Nora loved Victor'])
   assert.throws(() => series.refreshChapters(chapters, 1.5), /workers/)
 })
+
+test('part-of-speech tags carry UTF-16 ranges and refuse unsupported languages', async () => {
+  const { tagPartsOfSpeech } = require('../../index.js')
+  const { tagPartsOfSpeech: esmTag } = await import('../../index.mjs')
+  const text = '🙂 Zoë’s café isn’t open.'
+  const tagged = tagPartsOfSpeech(text, 'en')
+  assert.equal(tagged.status, 'tagged')
+  assert.equal(tagged.quality, 'approximate')
+  assert.deepEqual(
+    tagged.spans.map(({ start, end, upos }) => [text.slice(start, end), upos]),
+    [
+      ['🙂', 'SYM'],
+      ['Zoë', 'PROPN'],
+      ['’s', 'PART'],
+      ['café', 'NOUN'],
+      ['is', 'AUX'],
+      ['n’t', 'PART'],
+      ['open', 'ADJ'],
+      ['.', 'PUNCT'],
+    ],
+  )
+  assert.equal(tagged.spans[3].feats, 'Number=Sing')
+  assert.deepEqual(esmTag(text, 'en'), tagged)
+  const unsupported = tagPartsOfSpeech(text, 'fr')
+  assert.equal(unsupported.status, 'unsupported')
+  assert.equal(unsupported.quality ?? undefined, undefined)
+  assert.deepEqual(unsupported.spans, [])
+})

@@ -258,6 +258,24 @@ export interface NapiOptions {
   selection?: import('./bindings/Selection.js').Selection
 }
 
+export interface NapiPosSpan {
+  /** UTF-16 code units: `text.slice(start, end)` is the token. */
+  start: number
+  end: number
+  /** A Universal Dependencies tag such as `NOUN`, `PROPN` or `SYM`. */
+  upos: import('./bindings/Upos.js').Upos
+  /** Universal Dependencies features such as `Number=Plur`, or `_` for none. */
+  feats: string
+}
+
+export interface NapiPosTagging {
+  status: 'tagged' | 'unsupported'
+  /** `"approximate"` when tagged; absent when unsupported. */
+  quality?: import('./bindings/PosQuality.js').PosQuality
+  /** Every token in order; empty when unsupported. */
+  spans: Array<NapiPosSpan>
+}
+
 export interface NapiProposition {
   kind: import('./bindings/PropositionKind.js').PropositionKind
   rule: import('./bindings/PropositionRule.js').PropositionRule
@@ -422,5 +440,12 @@ export declare function speakerModelFromBytes(manifest: Buffer, model: Buffer, t
  * which is 0.85 by default. Answer in any order, or only in part.
  */
 export declare function speakerQuestions(text: string, opts?: NapiOptions | undefined | null, certain?: number | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Array<NapiSpeakerQuestion>
+
+/**
+ * Tags every token of `text` with a Universal Dependencies part of speech. `language` is a BCP 47
+ * tag such as `"en-GB"`; only English is tagged, and every other language, including the ones the
+ * extractor reads, is `{ status: "unsupported" }` rather than read with English rules.
+ */
+export declare function tagPartsOfSpeech(text: string, language: string): NapiPosTagging
 
 export declare function updateSeriesChapter(binding: unknown, book: number, chapter: number, revision: number, text: string): boolean

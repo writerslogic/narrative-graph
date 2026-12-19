@@ -12,6 +12,8 @@ pub mod narrative_model;
 #[cfg(all(test, feature = "model"))]
 mod onnx_test;
 mod parallel;
+#[cfg(feature = "pos")]
+pub mod pos;
 mod propositions;
 mod questions;
 mod series;

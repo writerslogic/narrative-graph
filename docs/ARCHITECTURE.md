@@ -527,14 +527,97 @@ units. Supplied evidence is converted the other way, and a span that splits a
 character throws. Cached series chapters keep only the offsets their evidence
 uses.
 
+## Part-of-speech tagging (`src/pos.rs`, `pos` feature)
+
+`pos::tag(text, language) -> Result<PosTagging>` returns `PosTagging::Tagged { quality, spans }`
+with one `PosSpan { start, end, upos, feats }` per token (UTF-8 byte offsets on character boundaries,
+spans in order, together covering every non-whitespace character), or `PosTagging::Unsupported`.
+`pos::support(language)` answers without tagging. Text over `TEXT_LIMIT` bytes is
+`TextTooLong` in every language. The tagger is not used by the extractor.
+
+Languages: English only, `PosQuality::Approximate`. `language` is a BCP 47 tag or a name
+`Language::from_tag` reads; anything else, and Spanish, Portuguese, Italian, German, French and
+Chinese, is `Unsupported` rather than read with English rules. No reviewed, license-compatible
+data source exists in the repository for a built-in tagger in those languages: the UD treebanks
+they have are CC BY-SA or LGPL-LR (not embeddable under the commercial license) or, for the CC BY
+ones, were decided on 2026-12-17 to ship as separate model files (`ud` feature, `UdModel`), not in
+the crate.
+
+Model-backed tags (`pos` and `ud` features): `pos::tag_with_model(text, &UdModel) -> Result<PosTagging>`
+tags in the model's language with the model's tokenizer, tagger and parser, `PosQuality::Approximate`.
+A multiword token (`du` = `de` + `le`, `dele` = `de` + `ele`, `dámelo`) is one span carrying the tag
+and features of its syntactic head: the first of its words whose governor lies outside the token
+(`du` ADP, `dele` PRON, `dámelo` VERB). Measured 2026-12-18 (`tests/pos.rs`, ignored test
+`model_tags_on_held_out_treebanks`) with the published v2 models (`hf/SHA256SUMS` verified) on UD
+r2.19 test sets the models were not trained on, each sentence's raw text tagged, a token right only
+when its span and tag both match the gold token (head word for multiword tokens); UPOS F1:
+
+| Model | Test set | UPOS F1 | Gold tokens |
+| --- | --- | --- | --- |
+| de | GSD | 93.0 | 16,225 |
+| es | AnCora | 97.7 | 52,454 |
+| es | GSD | 95.3 | 11,735 |
+| fr | GSD | 96.3 | 9,738 |
+| fr | Sequoia | 96.9 | 9,734 |
+| it | MarkIT | 93.7 | 9,654 |
+| it | Valico (no training data) | 92.8 | 6,508 |
+| pt | Bosque | 94.8 | 25,589 |
+| pt | Porttinari | 96.4 | 31,451 |
+
+Sentence boundaries are the treebank's; tokenization errors count against the score, chiefly why
+these sit 0.2 to 1.8 points under the gold-tokenization UPOS in `docs/LANGUAGES.md`. Chinese has no
+model: `UD_Chinese-GSDSimp` (CC BY-SA 4.0) is available but no model is trained, and unspaced text
+through the learned tokenizer is untested.
+
+English pipeline (`src/pos/english.rs`): sentences from `segment::split_sentences` with the English
+pack; tokens split as UD English splits them (`do|n't`, `ca|n't`, `wo|n't`, `can|not`, `gon|na`,
+`it|'s`, `Anna|'s`, `I|'m`, `let|'s`); abbreviations from the English pack, initials and
+initialisms (`U.S.`) keep their period; hyphenated words, `6:45`, `3.5` and `1,000` are one
+token; combining marks, joiners, variation selectors and emoji sequences stay with the character
+before them. Each word gets candidate tags from the lexicon (`src/pos/english.lex`, about 2,200
+words written for this crate), from the stem of a regular inflection (`-s`, `-ed`, `-ing`, `-er`,
+`-est`, `-ly`), or from its ending; capitalized words away from a sentence start are names unless
+the lexicon marks them (nationalities), and a capitalized opener the lexicon lacks is a name
+unless the document writes it in lowercase elsewhere or its ending is a common-noun ending. Two
+left-to-right passes of context rules then choose among the candidates; no rule reads past the
+sentence.
+
+Tag conventions (the fixtures follow them): possessive determiners (`my`, `her`) are PRON;
+demonstratives are DET before a noun and PRON alone; relative `that` is PRON and complementizer
+`that` SCONJ; infinitive `to` is PART; `be` is AUX except existential `there is` (VERB); `have` and
+`do` are AUX only as auxiliaries; modals AUX; `not`, `n't` and possessive `'s` PART; gerunds and
+participles VERB, but ADJ directly before a noun or as a lexical adjective (`tired`); phrasal-verb
+particles such as `up`, `down`, `off` ADP; `when`, `where`, `why`, `how` ADV; quantifiers `all`,
+`each`, `both`, `some`, `no` DET and `many`, `much`, `few`, `more` ADJ (ADV before an adjective or
+adverb); ordinals ADJ; titles (`Mr.`, `Dr.`), days and months PROPN; nationality words ADJ before a
+noun, PROPN elsewhere; a preposition opening a clause or a gerund (`before it gets dark`, `without
+looking`) SCONJ; fillers (`um`, `uh`), `please`, `yes` and `okay` INTJ; `today`, `tomorrow`
+NOUN; symbols (`$`, `%`, emoji) SYM, except `&` (CCONJ); `etc.` X.
+
+Features (`feats`, UD `FEATS` syntax, `_` for none) follow from the tag and the word's form and are
+not separately scored: `Number` on nouns and names; `Degree=Pos|Cmp|Sup` on adjectives and
+`Cmp|Sup` on adverbs; on verbs and auxiliaries `VerbForm` (`Fin`, `Inf`, `Part`, `Ger`) with
+`Tense`, `Mood`, `Number` and `Person` where the form shows them. A bare verb that could be an
+imperative or a present tense (`Run!`, `you run`) has no features unless a subject, `to`, a modal
+or `do` decides it.
+
+Accuracy (`tests/pos.rs`), measured 2026-12-18 on original sentences written for the repository:
+development set (tuned on) 1,266 of 1,273 tokens, 99.5%; held-out set (75 items, frozen before any
+rule was written, SHA-256 `a4d5b2da...f39d`, never tuned on; its one `$` was relabeled X to SYM when SYM was added)
+783 of 793 tokens, 98.7%. The test
+floors are 97% and 95%. Both sets were written by the author of the lexicon and rules, so they
+share its vocabulary and register; expect lower accuracy on unfamiliar prose, chiefly from words
+the lexicon lacks, capitalized sentence openers (`Ivy crept`), noun-verb ambiguity and noun
+compounds (`fishing boats`). No independent treebank has scored it.
+
 ## Known limitations
 
 These are heuristic-coverage limits, not bugs — the pipeline behaves as
 designed, but the design is narrow:
 
 - **Entity precision**: any capitalized word not on the sentence-opener list
-  is a candidate entity, including a title-cased common noun. There is no
-  part-of-speech or named-entity model backing this. `sentence_openers` in
+  is a candidate entity, including a title-cased common noun. No
+  part-of-speech or named-entity model backs this (the `pos` tagger is separate and unused here). `sentence_openers` in
   `src/heuristic/pack.rs` drops a closed class of function words when they
   open a sentence, because a capitalized run becomes one mention and "But
   Elena" normalizes to `but_elena`, splitting a character into two graph

@@ -10,7 +10,7 @@ pub mod model;
 pub mod pack;
 mod referents;
 mod relations;
-mod segment;
+pub(crate) mod segment;
 mod words;
 
 use crate::types::{

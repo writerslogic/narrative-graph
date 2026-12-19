@@ -69,6 +69,16 @@ function requireSpeakerModel() {
   }
 }
 
+function tagPartsOfSpeech(text, language) {
+  if (typeof binding.tagPartsOfSpeech !== 'function') {
+    throw new Error(
+      'this build of narrative-graph has no part-of-speech tagger; it was built without the ' +
+        '`pos` feature'
+    )
+  }
+  return binding.tagPartsOfSpeech(text, language)
+}
+
 module.exports.NarrativeSeries = NarrativeSeries
 module.exports.SpeakerModel = SpeakerModel
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
@@ -81,3 +91,4 @@ module.exports.extractCandidateTriplesNapi = binding.extractCandidateTriplesNapi
 module.exports.findConflictsNapi = binding.findConflictsNapi
 module.exports.speakerAnswers = binding.speakerAnswers
 module.exports.speakerQuestions = binding.speakerQuestions
+module.exports.tagPartsOfSpeech = tagPartsOfSpeech
