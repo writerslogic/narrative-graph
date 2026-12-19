@@ -252,6 +252,47 @@ mod tests {
         }
     }
 
+    /// The tag of the token spelled `word`, the first time it occurs in `text`.
+    fn tag_of_word(text: &str, word: &str) -> Upos {
+        let at = text.find(word).expect("the word is in the text");
+        spans(text)
+            .into_iter()
+            .find(|s| s.start == at && s.end == at + word.len())
+            .expect("the word is one token")
+            .upos
+    }
+
+    #[test]
+    fn clause_openers_in_ly_are_adverbs_unless_a_verb_follows() {
+        for (text, word, expected) in [
+            ("Gravely the men turn in at a house.", "Gravely", Upos::Adv),
+            (
+                "\u{201c}Frankly, now!\u{201d} she repeated.",
+                "Frankly",
+                Upos::Adv,
+            ),
+            ("Truly it was impossible.", "Truly", Upos::Adv),
+            (
+                "Fully assured by these words, I breathed.",
+                "Fully",
+                Upos::Adv,
+            ),
+            ("Partly to show the need of it.", "Partly", Upos::Adv),
+            (
+                "Dreadful!\u{2014}Extremely disagreeable!",
+                "Extremely",
+                Upos::Adv,
+            ),
+            ("It was kindly meant.", "kindly", Upos::Adv),
+            ("It was kindly meant.", "meant", Upos::Verb),
+            ("Emily ran home.", "Emily", Upos::Propn),
+            ("Molly, come here.", "Molly", Upos::Propn),
+            ("Lilly sat by Mr. Fernly.", "Fernly", Upos::Propn),
+        ] {
+            assert_eq!(tag_of_word(text, word), expected, "{word} in {text}");
+        }
+    }
+
     #[test]
     fn tags_round_trip_through_their_names() {
         for upos in Upos::ALL {

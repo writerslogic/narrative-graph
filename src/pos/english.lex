@@ -178,6 +178,16 @@ right
 @ VERB ADJ NOUN :PN
 left
 
+@ ADJ
+frank utter extreme immediate absolute definite desperate ultimate accurate adequate proper
+severe bright distinct formal slight sole
+
+@ ADJ NOUN
+grave
+
+@ ADJ VERB
+deliberate moderate
+
 @ ADJ :C
 english french german spanish italian portuguese chinese japanese russian american british irish
 scottish welsh greek roman dutch swedish norwegian danish polish indian african european asian

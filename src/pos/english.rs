@@ -250,11 +250,14 @@ fn analyze(word: &str) -> Option<Entry> {
         }
     }
     if word.ends_with("ly") {
+        // `quickly`, `happily`, `gently`, `basically`, `truly`, `fully`.
         let found = [
             stem("ly", ""),
             stem("ily", "y"),
             stem("ly", "le"),
             stem("ally", ""),
+            stem("ly", "e"),
+            stem("ly", "l"),
         ];
         if found
             .into_iter()
@@ -590,6 +593,7 @@ fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
             || previous.is_some_and(|p| {
                 p.chars().next().is_some_and(opens)
                     || p == ":"
+                    || p.ends_with(['—', '–'])
                     || (p == "\"" || p == "'") && opens_straight(sentence, spans[index - 1].0)
             });
         out.push(Token {
@@ -828,6 +832,15 @@ fn lexical(token: &Token, uses: &HashMap<String, Uses>) -> Entry {
                 None if seen.lowercase > 0 => guess(word),
                 None if seen.capitalized == 0 && (common_ending(word) || plural(word)) => {
                     guess(word)
+                }
+                // `Gravely the men turned`, `Frankly, no`: an adverb or a name, by what follows.
+                // Names in `-lly` (`Molly`) are never adverbs here.
+                None if seen.capitalized == 0
+                    && word.ends_with("ly")
+                    && !word.ends_with("lly")
+                    && word.chars().count() > 4 =>
+                {
+                    Entry::new(Upos::Propn, &[Upos::Adv], 0)
                 }
                 None => Entry::only(Upos::Propn),
             }
@@ -1088,6 +1101,24 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
         } else {
             Upos::Propn
         });
+    }
+    if token.tags.has(Upos::Propn) && token.tags.has(Upos::Adv) && token.case == Case::Title {
+        // An unknown opener in `-ly` is an adverb before a comma or the start of a phrase, and a
+        // name before a verb: `Gravely the men`, `Frankly, no`, `Partly to`, but `Emily ran`.
+        let adverb = next.is_some_and(|n| {
+            n.lower == ","
+                || matches!(
+                    n.tag,
+                    Upos::Det
+                        | Upos::Pron
+                        | Upos::Adj
+                        | Upos::Adv
+                        | Upos::Part
+                        | Upos::Adp
+                        | Upos::Sconj
+                )
+        });
+        return Some(if adverb { Upos::Adv } else { Upos::Propn });
     }
     if token.default == Upos::Propn && token.tags.single() {
         return Some(Upos::Propn);
@@ -1651,6 +1682,12 @@ fn open_class(t: &[Token], i: usize) -> Upos {
                 } else {
                     Upos::Verb
                 };
+            }
+            // `was kindly meant`: an adverb before the participle.
+            let participle_next =
+                next.is_some_and(|n| n.forms & (PARTICIPLE | PAST) != 0 && n.tags.has(Upos::Verb));
+            if tags.has(Upos::Adv) && participle_next {
+                return Upos::Adv;
             }
             if tags.has(Upos::Adj) {
                 return Upos::Adj;

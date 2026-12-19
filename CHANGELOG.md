@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-18
+
+### Fixed
+
+- English part-of-speech tags: an `-ly` word that opens a clause is an adverb when a comma, a determiner, a
+  pronoun, a modifier, `to` or a preposition follows (`Gravely the men turned`, `Frankly, no`), and a name
+  before a verb (`Emily ran`); names in `-lly` stay names. `truly`, `fully` and `wholly` find their
+  adjectives, a capital after a dash opens a clause, and an adverb between `be` and a participle is an
+  adverb (`was kindly meant`). Accuracy on the English dev and held-out sets is unchanged.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added
