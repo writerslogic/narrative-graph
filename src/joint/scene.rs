@@ -998,11 +998,7 @@ impl<'a> Passage<'a> {
                 quotes.push(tokens);
                 turns.push(index);
                 for id in &roster {
-                    cue.extend([
-                        false,
-                        false,
-                        anchors[index] == Some(id),
-                    ]);
+                    cue.extend([false, false, anchors[index] == Some(id)]);
                 }
                 speech.extend(line.spoken_spans.iter().copied());
             }
