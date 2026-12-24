@@ -19,7 +19,7 @@ const UNGENDERED_USES: usize = 5;
 /// Fewest mentions for a short name, or for the full name that claims a given name.
 const MIN_USES: usize = 3;
 /// How many times more often one name is used than another that cannot dispute it.
-const PROMINENT: usize = 20;
+pub(super) const PROMINENT: usize = 20;
 const MALE_RANKS: &[&str] = &[
     "sir",
     "lord",

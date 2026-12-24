@@ -11,6 +11,7 @@ pub mod pack;
 mod referents;
 mod relations;
 pub(crate) mod segment;
+mod story;
 mod words;
 
 use crate::types::{
@@ -356,6 +357,7 @@ fn analyze_document_with_scope(
         events: evidence.events,
         propositions: evidence.propositions,
         proposition_links: evidence.proposition_links,
+        story: Default::default(),
         knowledge: evidence.knowledge,
         dialogue: evidence.dialogue,
         locks: evidence.locks,
@@ -416,6 +418,7 @@ fn analyze_document_with_scope(
     }
     context.proceed()?;
     if scope == DocumentScope::NamesAndDialogue {
+        context.attribute_addressees(&mut document, opts);
         return Ok(document);
     }
     let joint_syntax = syntax
@@ -424,6 +427,7 @@ fn analyze_document_with_scope(
     if let Some((forest, inference)) = syntax {
         forest.decode(&mut document, inference);
     }
+    let supplied_addressees = context.attribute_addressees(&mut document, opts);
     document.propositions.sort_by_key(|p| p.predicate);
     document.propositions.dedup_by_key(|p| p.predicate);
     events::attribute(
@@ -458,6 +462,7 @@ fn analyze_document_with_scope(
     context.proceed()?;
     if opts.language == Language::English {
         events::qualify_turns_and_propositions(text, &mut document, context.threads(text));
+        document.story = story::read(text, &document, &supplied_addressees);
     }
     // Joining identities above can rename either participant.
     if !renames.is_empty() {
@@ -541,6 +546,7 @@ fn names_to_join(
         events: Vec::new(),
         propositions: Vec::new(),
         proposition_links: Vec::new(),
+        story: Default::default(),
         knowledge: Vec::new(),
         dialogue: Dialogue::default(),
         locks: Vec::new(),

@@ -73,12 +73,16 @@ impl Turn {
         open: bool,
         pack: &LanguagePack,
     ) {
-        if !open && !quotes.turn && !sentence.chars().any(is_speech_mark) {
+        let straight = !open && quotes.opens_straight(sentence);
+        if !open && !quotes.turn && !straight && !sentence.chars().any(is_speech_mark) {
             return;
         }
         let para = &mut self.current;
         if para.speech.is_empty() {
-            para.opens_quoted = quotes.turn || sentence.trim_start().starts_with(is_speech_mark);
+            para.opens_quoted = quotes.turn
+                || sentence
+                    .trim_start()
+                    .starts_with(|c| is_speech_mark(c) || straight && c == '\'');
         }
         para.speech.push([start, start + sentence.len()]);
         para.open_end = quotes.open_at_end;
@@ -903,6 +907,37 @@ pub(super) fn names_addressed_participant(
         || (before.trim_end().ends_with(',') && words(before).any(|(word, _)| you(word)))
 }
 
+/// The narration up to the verb of a tag that qualifies the name after it: `” said the burly`,
+/// `” said old`. The verb has to follow the quotation, because `asked about old` has another subject.
+fn qualified_name<'a>(head: &'a str, pack: &LanguagePack) -> Option<&'a str> {
+    const ALONE: [&str; 9] = [
+        "old", "poor", "young", "little", "big", "dear", "good", "honest", "worthy",
+    ];
+    let mut rest = head;
+    let mut nearest = None;
+    for _ in 0..4 {
+        let start = rest
+            .rfind(|c: char| !c.is_alphabetic() && c != '-')
+            .map_or(0, |at| {
+                at + rest[at..].chars().next().map_or(0, char::len_utf8)
+            });
+        let word = &rest[start..];
+        if word.is_empty() || !word.starts_with(char::is_lowercase) {
+            return None;
+        }
+        if lists(pack.speech_verbs, word) {
+            let qualified = nearest.is_some_and(|w| ALONE.contains(&w) || w == "the");
+            let after_quote = rest[..start]
+                .trim_end()
+                .ends_with(['”', '"', '’', '\'', '»']);
+            return (qualified && after_quote).then_some(rest);
+        }
+        nearest = Some(word);
+        rest = rest[..start].trim_end();
+    }
+    None
+}
+
 fn speech_tag_span(
     sentence: &str,
     [start, end]: [usize; 2],
@@ -916,7 +951,7 @@ fn speech_tag_span(
         let joined = head.strip_suffix('-').unwrap_or(head);
         joined.strip_suffix("-t").unwrap_or(joined)
     } else if pack.is_english() {
-        head
+        qualified_name(head, pack).unwrap_or(head)
     } else {
         // An enclitic pronoun follows its verb: “respondeu-lhe Helena”.
         match head.rsplit_once('-') {

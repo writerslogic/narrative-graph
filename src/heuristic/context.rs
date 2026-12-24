@@ -3,7 +3,10 @@ use super::entities::register::Register;
 use super::entities::{self, identities, EntityCandidate};
 use super::pack::{lists, LanguagePack};
 use super::segment;
-use crate::types::{CharacterProfile, DialogueLine, Options, ResolvedMention, ResolvedSpeaker};
+use crate::types::{
+    CharacterProfile, DialogueLine, DocumentAnalysis, Options, ResolvedAddressee, ResolvedMention,
+    ResolvedSpeaker,
+};
 use crate::{NarrativeGraphError, Result};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +33,7 @@ pub struct Context {
     narrator: Option<String>,
     mentions: Vec<ResolvedMention>,
     speakers: Vec<ResolvedSpeaker>,
+    addressees: Vec<ResolvedAddressee>,
     cancelled: Option<Arc<AtomicBool>>,
     threads: Option<usize>,
 }
@@ -64,6 +68,79 @@ impl Context {
     pub fn with_resolved_speakers(mut self, speakers: Vec<ResolvedSpeaker>) -> Self {
         self.speakers = speakers;
         self
+    }
+
+    /// Offer a known addressee for an unresolved spoken range in this source.
+    pub fn with_resolved_addressees(mut self, addressees: Vec<ResolvedAddressee>) -> Self {
+        self.addressees = addressees;
+        self
+    }
+
+    pub(super) fn attribute_addressees(
+        &self,
+        document: &mut DocumentAnalysis,
+        opts: &Options,
+    ) -> BTreeSet<[usize; 2]> {
+        let mut applied = BTreeSet::new();
+        if self.addressees.is_empty() {
+            return applied;
+        }
+        let known = Known::new(&document.characters, std::iter::empty(), opts);
+        let floor = opts.min_confidence.unwrap_or(0.0);
+        let mut by_quote = BTreeMap::<_, Vec<_>>::new();
+        for item in &self.addressees {
+            if item.confidence >= floor && item.confidence > 0.0 {
+                if let Some(id) = known.id(&item.addressee) {
+                    by_quote
+                        .entry(item.quote)
+                        .or_default()
+                        .push((id, item.confidence));
+                }
+            }
+        }
+        for line in document
+            .dialogue
+            .lines
+            .iter_mut()
+            .filter(|line| line.listener.is_none())
+        {
+            let mut candidates = line
+                .spoken_spans
+                .iter()
+                .filter_map(|quote| by_quote.get(quote))
+                .flatten()
+                .filter(|(id, _)| line.speaker.as_ref() != Some(id))
+                .peekable();
+            let Some((id, chance)) = candidates.peek().copied() else {
+                continue;
+            };
+            let mut best = (id, chance);
+            let mut tied = false;
+            for (id, chance) in candidates {
+                match chance.total_cmp(best.1) {
+                    std::cmp::Ordering::Greater => {
+                        best = (id, chance);
+                        tied = false;
+                    }
+                    std::cmp::Ordering::Equal if id != best.0 => tied = true,
+                    _ => {}
+                }
+            }
+            if !tied {
+                line.listener = Some(best.0.clone());
+                line.listener_confidence = Some(*best.1);
+                applied.insert(line.span);
+            }
+        }
+        if !applied.is_empty() {
+            document.dialogue.unattributed = document
+                .dialogue
+                .lines
+                .iter()
+                .filter(|line| line.speaker.is_none() || line.listener.is_none())
+                .count();
+        }
+        applied
     }
 
     /// Stop extraction with [`NarrativeGraphError::Cancelled`] soon after `flag` becomes true.
@@ -113,7 +190,8 @@ impl Context {
     pub(super) fn validate(&self, text: &str) -> Result<()> {
         let spans = self.mentions.iter().map(|m| (m.span, m.confidence));
         let quotes = self.speakers.iter().map(|s| (s.quote, s.confidence));
-        for (span, confidence) in spans.chain(quotes) {
+        let addressees = self.addressees.iter().map(|s| (s.quote, s.confidence));
+        for (span, confidence) in spans.chain(quotes).chain(addressees) {
             if span[0] >= span[1] || text.get(span[0]..span[1]).is_none() {
                 return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
             }
@@ -163,6 +241,10 @@ impl Context {
             (m.span, &m.name, m.confidence.to_bits()).hash(hasher);
         }
         self.mentions.len().hash(hasher);
+        for a in &self.addressees {
+            (a.quote, &a.addressee, a.confidence.to_bits()).hash(hasher);
+        }
+        self.addressees.len().hash(hasher);
         for s in &self.speakers {
             (s.quote, &s.speaker, s.confidence.to_bits()).hash(hasher);
         }

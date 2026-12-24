@@ -292,6 +292,9 @@ pub struct DocumentAnalysis {
     pub propositions: Vec<Proposition>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub proposition_links: Vec<PropositionLink>,
+    /// What turns and scenes show beyond who speaks. English only.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub story: crate::Story,
 }
 
 /// Character mentions and attributed dialogue lines without relation or event extraction.
@@ -460,6 +463,16 @@ pub struct ResolvedSpeaker {
     /// A canonical ID, or any name the text or options give to exactly one character.
     pub speaker: String,
     /// The caller's confidence, from 0 to 1.
+    pub confidence: f32,
+}
+
+/// An externally resolved addressee for an exact spoken range.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct ResolvedAddressee {
+    pub quote: [usize; 2],
+    pub addressee: String,
     pub confidence: f32,
 }
 

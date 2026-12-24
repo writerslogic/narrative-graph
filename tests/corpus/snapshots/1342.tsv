@@ -15,6 +15,7 @@ lydia	speaks_to	mrs_bennet	Asserted	5	81903	dialogue-turn
 mrs_bennet	speaks_to	jane	Asserted	6	83177	dialogue-turn
 mrs_bennet	speaks_to	mr_bennet	Asserted	10	85306	dialogue-turn
 mr_bennet	speaks_to	mrs_bennet	Asserted	1	86103	dialogue-turn
+catherine	speaks_to	lydia	Asserted	1	87431	dialogue-turn
 lydia	speaks_to	catherine	Asserted	1	87582	dialogue-turn
 miss_bingley	speaks_to	mr_darcy	Asserted	4	93247	dialogue-vocative,dialogue-turn
 bingley	speaks_to	miss_bingley	Asserted	7	93685	dialogue-turn

@@ -1324,15 +1324,15 @@ fn a_tagged_speaker_speaks_to_the_name_they_address() {
 
     assert_eq!(
         speaks("\u{201C}Cathy, are you busy this afternoon?\u{201D} asked Heathcliff.\n\u{201C}No,\u{201D} said Cathy.\n\u{201C}Why?\u{201D} asked Heathcliff."),
-        pair("heathcliff", "cathy")
+        [pair("cathy", "heathcliff"), pair("heathcliff", "cathy")].concat()
     );
     assert_eq!(
         speaks("\"Well, Emma,\" Knightley said. \"I am going.\"\n\"Go,\" said Emma.\n\"I will,\" Knightley said."),
-        pair("knightley", "emma")
+        [pair("emma", "knightley"), pair("knightley", "emma")].concat()
     );
     assert_eq!(
         speaks("\"I am tired,\" said Nora. \"Are you coming, Marco?\"\n\"Yes,\" said Marco.\n\"Good,\" said Nora."),
-        pair("nora", "marco")
+        [pair("marco", "nora"), pair("nora", "marco")].concat()
     );
     assert!(speaks("\"I saw Marco at the dock,\" said Nora.").is_empty());
     assert!(speaks("\"Marco!\" said Nora, and Elena said, \"Hush, Dev.\"").is_empty());

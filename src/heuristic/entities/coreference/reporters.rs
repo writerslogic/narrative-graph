@@ -23,6 +23,40 @@ const ADVERBIAL_PREPOSITIONS: &[&str] = &[
     "after", "at", "before", "by", "for", "from", "in", "on", "through", "under", "upon", "with",
 ];
 
+/// People named by what they are to somebody else: `said his visitor`.
+const COMPANIONS: &[&str] = &[
+    "man",
+    "maid",
+    "friend",
+    "companion",
+    "visitor",
+    "host",
+    "hostess",
+    "guest",
+    "master",
+    "mistress",
+    "partner",
+    "neighbor",
+    "neighbour",
+    "servant",
+    "guide",
+    "captor",
+    "employer",
+    "assistant",
+    "teacher",
+    "nurse",
+    "valet",
+    "rival",
+    "lover",
+    "colleague",
+    "comrade",
+    "patient",
+    "client",
+    "secretary",
+    "landlady",
+    "landlord",
+];
+
 const DEGREES: &[&str] = &["almost", "quite", "rather", "somewhat", "very"];
 
 const BARE_STOPWORDS: &[&str] = &[
@@ -65,6 +99,245 @@ const ACTOR_VERBS: &[&str] = &[
     "beckoned",
     "whispered",
     "grinned",
+];
+
+/// Callings that name a person as well as “man” does.
+const CALLINGS: &[&str] = &[
+    "actor",
+    "actress",
+    "agent",
+    "apprentice",
+    "artist",
+    "attendant",
+    "baker",
+    "barber",
+    "bartender",
+    "beggar",
+    "bishop",
+    "blacksmith",
+    "boatswain",
+    "bride",
+    "bridegroom",
+    "burglar",
+    "butcher",
+    "butler",
+    "cabby",
+    "captive",
+    "carpenter",
+    "carrier",
+    "cashier",
+    "chauffeur",
+    "chef",
+    "clerk",
+    "clown",
+    "coachman",
+    "colonel",
+    "commander",
+    "conductor",
+    "constable",
+    "cook",
+    "corporal",
+    "courier",
+    "cowboy",
+    "dealer",
+    "deputy",
+    "driver",
+    "duchess",
+    "duke",
+    "dwarf",
+    "editor",
+    "emperor",
+    "engineer",
+    "farmer",
+    "ferryman",
+    "fisherman",
+    "gardener",
+    "gatekeeper",
+    "giant",
+    "governor",
+    "groom",
+    "guard",
+    "gunner",
+    "hermit",
+    "host",
+    "hostess",
+    "housekeeper",
+    "hunter",
+    "innkeeper",
+    "inspector",
+    "intruder",
+    "invalid",
+    "jailer",
+    "janitor",
+    "jeweler",
+    "jeweller",
+    "jockey",
+    "journalist",
+    "judge",
+    "king",
+    "knight",
+    "landlady",
+    "landlord",
+    "lawyer",
+    "lieutenant",
+    "magician",
+    "magistrate",
+    "maid",
+    "marshal",
+    "mayor",
+    "mechanic",
+    "merchant",
+    "messenger",
+    "miller",
+    "miner",
+    "minister",
+    "monk",
+    "newcomer",
+    "nun",
+    "officer",
+    "operator",
+    "orderly",
+    "parson",
+    "passenger",
+    "patient",
+    "peasant",
+    "peddler",
+    "physician",
+    "pilot",
+    "pirate",
+    "planter",
+    "plumber",
+    "poet",
+    "porter",
+    "postmaster",
+    "priest",
+    "prince",
+    "princess",
+    "prisoner",
+    "professor",
+    "proprietor",
+    "queen",
+    "receptionist",
+    "reporter",
+    "robber",
+    "sailor",
+    "salesgirl",
+    "sculptor",
+    "secretary",
+    "sentinel",
+    "sentry",
+    "sergeant",
+    "servant",
+    "shepherd",
+    "sheriff",
+    "shopkeeper",
+    "skipper",
+    "squire",
+    "steward",
+    "stewardess",
+    "surgeon",
+    "tailor",
+    "teller",
+    "thief",
+    "trader",
+    "tramp",
+    "traveler",
+    "traveller",
+    "trooper",
+    "vicar",
+    "villager",
+    "visitor",
+    "waiter",
+    "waitress",
+    "warden",
+    "warrior",
+    "watchman",
+    "widow",
+    "widower",
+    "witch",
+    "wizard",
+    "workman",
+    "youngster",
+    "youth",
+];
+
+/// What somebody in a scene does. With a noun for a person these introduce a participant, as in
+/// “An old woman came and opened it.”
+const SCENE_VERBS: &[&str] = &[
+    "answered",
+    "appeared",
+    "approached",
+    "bent",
+    "blushed",
+    "bowed",
+    "brought",
+    "came",
+    "caught",
+    "chuckled",
+    "crossed",
+    "drew",
+    "entered",
+    "gazed",
+    "gave",
+    "glanced",
+    "glared",
+    "got",
+    "grunted",
+    "handed",
+    "held",
+    "hesitated",
+    "hurried",
+    "jumped",
+    "leaned",
+    "led",
+    "lifted",
+    "listened",
+    "looked",
+    "motioned",
+    "moved",
+    "opened",
+    "paused",
+    "picked",
+    "placed",
+    "pointed",
+    "pulled",
+    "pushed",
+    "put",
+    "raised",
+    "ran",
+    "reached",
+    "returned",
+    "rose",
+    "rubbed",
+    "sat",
+    "scratched",
+    "scowled",
+    "seemed",
+    "seized",
+    "set",
+    "shook",
+    "sighed",
+    "sprang",
+    "squinted",
+    "stared",
+    "started",
+    "stepped",
+    "stood",
+    "stooped",
+    "stopped",
+    "straightened",
+    "strode",
+    "threw",
+    "took",
+    "tossed",
+    "touched",
+    "turned",
+    "waited",
+    "walked",
+    "watched",
+    "waved",
+    "went",
+    "winked",
 ];
 
 struct Nominal {
@@ -157,7 +430,11 @@ impl Document<'_> {
                     continue;
                 }
                 let head_start = possessive.map_or(det_end, |rest| s.text.len() - rest.len());
-                let Some((head, end, grounded)) = participant_phrase(s, a, head_start, kin, pack)
+                let title = definite
+                    .then(|| reported_title(s, a, head_start, pack))
+                    .flatten();
+                let Some((head, end, grounded)) =
+                    title.or_else(|| participant_phrase(s, a, head_start, kin, pack))
                 else {
                     continue;
                 };
@@ -165,7 +442,14 @@ impl Document<'_> {
                     continue;
                 }
                 if row.iter().any(|m| {
-                    m.start < end && a < m.end && !(kin && m.start == a && m.end == det_end)
+                    let unresolved = title.is_some()
+                        && a <= m.start
+                        && m.end <= end
+                        && !self.aliases.contains_key(&m.normalized);
+                    m.start < end
+                        && a < m.end
+                        && !unresolved
+                        && !(kin && m.start == a && m.end == det_end)
                 }) {
                     continue;
                 }
@@ -206,10 +490,7 @@ impl Document<'_> {
                 });
                 let Some(participant) = group else { continue };
                 // A second indefinite introduces another possible bearer of the same role.
-                if !kin
-                    && !participant.mentions.is_empty()
-                    && (!definite || participant.mentions.last().is_some_and(|(j, _)| i - j > 16))
-                {
+                if !kin && !participant.mentions.is_empty() && !definite {
                     *group = None;
                     continue;
                 }
@@ -264,6 +545,29 @@ impl Document<'_> {
     }
 }
 
+/// A speaker the narration reports by a capitalized title alone: `asked the Professor`.
+fn reported_title<'a>(
+    s: &Sentence<'a>,
+    start: usize,
+    det_end: usize,
+    pack: &LanguagePack,
+) -> Option<(&'a str, usize, bool)> {
+    let mut previous = det_end;
+    let mut title = None;
+    for (offset, word) in words(&s.text[det_end..]).take(4) {
+        let a = det_end + offset;
+        let spaced = a > previous && s.text[previous..a].chars().all(char::is_whitespace);
+        if !spaced || !word.starts_with(char::is_uppercase) {
+            break;
+        }
+        previous = a + word.len();
+        title = Some(word);
+    }
+    let head = title?;
+    dialogue::names_quoted_speaker(s.text, [start, previous], &s.quotes, pack)
+        .then_some((head, previous, true))
+}
+
 fn participant_phrase<'a>(
     s: &Sentence<'a>,
     start: usize,
@@ -310,16 +614,14 @@ fn participant_phrase<'a>(
         let direct = dialogue::names_quoted_speaker(text, [start, end], &s.quotes, pack);
         let acting = ACTOR_VERBS.contains(&next);
         if kin {
-            return (i == 0 && (is_family_role(word) || matches!(word, "man" | "maid"))).then_some(
-                (
-                    word,
-                    end,
-                    direct
-                        || acting
-                        || pack.speech_verbs.contains(&next)
-                        || matches!(next, "looked" | "told" | "handed" | "invited"),
-                ),
-            );
+            return (i == 0 && (is_family_role(word) || COMPANIONS.contains(&word))).then_some((
+                word,
+                end,
+                direct
+                    || acting
+                    || pack.speech_verbs.contains(&next)
+                    || matches!(next, "looked" | "told" | "handed" | "invited"),
+            ));
         }
         let known = known_end == Some(end);
         let role =
@@ -351,9 +653,14 @@ fn participant_phrase<'a>(
                     )
                     || next.ends_with("ing")
             });
+            let present = (role || CALLINGS.contains(&word))
+                && !inverted
+                && !governed
+                && SCENE_VERBS.contains(&next);
             if adverb_report
+                || present
                 || (direct
-                    && !known
+                    && (!known || inverted)
                     && (!inverted || (next.is_empty() && clause) || next.ends_with("ly")))
                 || acting
                 || role && addressed

@@ -258,6 +258,63 @@ calibration error was 0.051.
 
 [BookNLP](https://github.com/booknlp/booknlp) · [LitBank events](https://aclanthology.org/P19-1353/) · [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) · [CaTeRS](https://aclanthology.org/W16-1007/)
 
+### Raw fiction quotation attribution, development only (2026-12-23)
+
+The raw English fiction development set has 70 works with predictions from
+both systems, 58 authors and 2,867 quotes with a known speaker. It includes
+automatic quotation detection and automatic casts. Correct and wrong count
+speaker attribution separately from abstention; false detections are predicted
+quote spans outside the annotated speech. The 95% intervals resample authors
+in pairs and report the difference in correct attribution points from Joint.
+
+| Tier | Correct | Difference from Joint | Wrong | Unnamed | Abstained | Missed | False detections |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ModernBookNLP Joint, evaluation only | 2,477 (86.40%) | Reference | 372 | 1 | 0 | 17 | 350 |
+| Frozen Graph r16 | 2,191 (76.42%) | −9.98 [−14.53, −6.02] | 432 | 0 | 180 | 64 | 85 |
+| Ettin 17m Arm A plus Graph | 2,176 (75.90%) | −10.50 [−14.63, −6.54] | 503 | 0 | 124 | 64 | 85 |
+| Ettin 17m Arm B plus Graph | 2,173 (75.79%) | −10.60 [−14.90, −6.54] | 469 | 0 | 161 | 64 | 85 |
+| Frozen Graph r16 plus optional local Qwen3.5-9B reader | 2,578 (89.92%) | +3.52 [+0.08, +7.57] | 227 | 0 | 46 | 16 | 339 |
+
+The five-fold pilot trained on authors excluded from each validation fold.
+The reader intervals use 10,000 paired resamples with a fixed Python hash seed.
+Its preregistered fusion gate required more correct attributions than Graph,
+no more wrong ones, and a positive paired author interval. Both arms gained
+correct answers on that pilot but increased wrong answers, so the larger
+training run was cancelled. The optional reader uses a fixed rule: keep a
+Graph speaker at confidence at least 0.85 and use the local reader for the
+remaining detected quotes. Its quote prompts were rerun against the frozen
+Graph r16 spans. The optional pipeline passes exact source spans from the
+local reader to the same reconciliation API in Rust, Node and the CLI.
+These development figures establish the candidate for the untouched
+evaluation.
+The [Ettin pretraining card](https://huggingface.co/datasets/jhu-clsp/ettin-pretraining-data)
+lists DCLM among its sources; the [DCLM-Baseline card](https://huggingface.co/datasets/mlfoundations/dclm-baseline-1.0)
+marks that dataset intended for research use only. No Ettin checkpoint is
+distributed with Narrative Graph.
+
+### Blind raw-fiction speaker attribution (2026-12-23)
+
+Each system read the same 72 unseen passages by 72 authors, beginning
+with raw prose and assembling its own cast and quotations. The primary
+endpoint was correct speaker attribution on 1,095 turns that established
+a speaker. Unmatched identities were reviewed independently on-device,
+with the same anonymous worksheets and rules for each system. The
+interval uses 10,000 paired author resamples.
+
+| Tier | Correct | Wrong | Unnamed | Abstained | Missed | False detections | Quote-turn CoNLL F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ModernBookNLP Joint | 893 (81.55%) | 168 | 28 | 0 | 6 | 103 | 86.92 |
+| Graph | 790 (72.15%) | 174 | 0 | 106 | 25 | 34 | 74.16 |
+| Graph with the optional local reader | 962 (87.85%) | 107 | 0 | 22 | 4 | 100 | 76.58 |
+
+The optional tier gained 6.30 percentage points over Joint
+(95% interval 1.89 to 11.23) and reduced wrong attributions by 61.
+With automatic identity alignment alone the optional tier scored
+953 correct, versus 875 for Joint. Joint led on quote-turn clustering,
+which uses predicted speaker identities prior to name adjudication.
+The optional tier used the shipped reconciliation path with a pinned
+local model. [Run the local reader](INTEGRATION.md#using-a-reader-that-detects-its-own-quotations)
+
 The archived raw PDNC comparison covers all 27,758 grouped utterances
 across five novel-held-out folds. Graph identified 7,137 speakers with
 its automatic cast and assigned a speaker to 9,108 aligned gold turns.

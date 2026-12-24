@@ -103,6 +103,45 @@ fn reduce<'a>(forms: impl Iterator<Item = &'a str>) -> Option<Reduced> {
     (!reduced.name.is_empty()).then_some(reduced)
 }
 
+/// How often a full name must be used before it stands for the shorter one the text prefers.
+const FULL_NAME_USES: usize = 3;
+
+/// The given and family name that spells out the group's usual name: Harriet Smith for Harriet.
+fn fullest(
+    characters: &[crate::CharacterProfile],
+    members: &[usize],
+    head: usize,
+    mentions: &BTreeMap<&str, usize>,
+    cast: &BTreeSet<&str>,
+) -> usize {
+    let words = |i: usize| -> Vec<&str> {
+        characters[i]
+            .id
+            .split('_')
+            .filter(|word| !super::given::is_title(word))
+            .collect()
+    };
+    let uses = |i: usize| {
+        mentions
+            .get(characters[i].id.as_str())
+            .copied()
+            .unwrap_or(0)
+    };
+    let short = words(head);
+    if cast.contains(characters[head].id.as_str()) || short.len() != 1 {
+        return head;
+    }
+    members
+        .iter()
+        .copied()
+        .filter(|&i| {
+            let full = words(i);
+            full.len() > 1 && full.contains(&short[0]) && uses(i) >= FULL_NAME_USES
+        })
+        .max_by_key(|&i| (uses(i), std::cmp::Reverse(&characters[i].id)))
+        .unwrap_or(head)
+}
+
 pub(crate) fn form(name: &str) -> String {
     name.to_lowercase()
         .split(|c: char| c.is_whitespace() || c == '.' || c == '_')
@@ -435,6 +474,7 @@ pub(crate) fn join_forcing(
                 )
             })
             .expect("a group has members");
+        let head = fullest(characters, members, head, &mentions, &cast);
         for &m in members {
             if m != head {
                 rename.insert(characters[m].id.clone(), characters[head].id.clone());
@@ -485,9 +525,10 @@ pub(crate) fn attribute_within_cast(document: &mut DocumentAnalysis, cast: &[Cas
 
 #[cfg(test)]
 mod tests {
-    use super::{constrain_redirects, join_identities};
+    use super::{constrain_redirects, join_forcing, join_identities};
     use crate::types::{
-        CastMember, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis, Options,
+        CastMember, CharacterMention, CharacterProfile, Dialogue, DialogueLine, DocumentAnalysis,
+        MentionKind, Options,
     };
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -585,6 +626,36 @@ mod tests {
         let mut doc = document(profiles(), &["ned", "anselm"]);
         join_identities(&mut doc, &Options::default());
         assert_eq!(doc.characters, profiles());
+    }
+
+    #[test]
+    fn a_full_name_heads_its_group_once_the_text_has_used_it_enough() {
+        let named = |full_uses: usize| {
+            let mut doc = document(
+                vec![
+                    profile("mira", &["Mira"]),
+                    profile("mira_voss", &["Mira Voss"]),
+                ],
+                &[],
+            );
+            let used = [("mira", 9), ("mira_voss", full_uses)];
+            doc.mentions = used
+                .iter()
+                .flat_map(|&(id, uses)| std::iter::repeat_n(id, uses))
+                .enumerate()
+                .map(|(i, id)| CharacterMention {
+                    id: id.to_string(),
+                    kind: MentionKind::Name,
+                    span: [i * 10, i * 10 + 5],
+                    confidence: None,
+                })
+                .collect();
+            let pair = ["mira_voss".to_string(), "mira".to_string()];
+            join_forcing(&mut doc, &Options::default(), &[pair]);
+            ids(&doc).join(" ")
+        };
+        assert_eq!(named(2), "mira");
+        assert_eq!(named(3), "mira_voss");
     }
 
     #[test]

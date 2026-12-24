@@ -8,12 +8,15 @@ use super::{Identity, Occurrence, People};
 use crate::heuristic::entities::{coreference::role_gender, given};
 use crate::heuristic::forest;
 use crate::heuristic::pack::{among, lists};
-use crate::text::{ceil_char_boundary, paragraph_break};
+use crate::text::{
+    ceil_char_boundary, first_paragraph_mark, last_paragraph_mark, marked_paragraphs,
+    paragraph_break,
+};
 use crate::{DialogueLine, Gender, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Evidence for one possible speaker before the neighbouring lines are scored.
-pub(in crate::heuristic) const LOCAL: usize = 2 * FEATURE_COUNT + 38;
+pub(in crate::heuristic) const LOCAL: usize = 2 * FEATURE_COUNT + 51;
 /// Evidence the neighbouring scores add.
 pub(in crate::heuristic) const NEARBY: usize = 33;
 
@@ -40,6 +43,8 @@ pub(super) struct Cast<'a> {
     /// The identity that stands for each identity.
     stands: Vec<Identity>,
     names: Vec<Occurrence>,
+    /// How many times each identity is named.
+    seen: Vec<usize>,
 }
 
 impl<'a> Cast<'a> {
@@ -59,11 +64,16 @@ impl<'a> Cast<'a> {
                 id: stands[m.id],
                 ..m
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let mut seen = vec![0; people.profiles.len()];
+        for m in &names {
+            seen[m.id] += 1;
+        }
         Self {
             people,
             stands,
             names,
+            seen,
         }
     }
 
@@ -274,6 +284,9 @@ fn scenes(
 
 /// Where the text after the last blank line of `gap` begins.
 fn last_break(gap: &str) -> Option<usize> {
+    if let Some(at) = last_paragraph_mark(gap) {
+        return Some(at);
+    }
     let mut at = None;
     let (mut start, mut blank) = (0, false);
     for (n, line) in gap.split_inclusive('\n').enumerate() {
@@ -294,6 +307,9 @@ fn last_break(gap: &str) -> Option<usize> {
 
 /// Where the first blank line of `gap` begins.
 fn first_break(gap: &str) -> Option<usize> {
+    if let Some(at) = first_paragraph_mark(gap) {
+        return Some(at);
+    }
     let mut start = 0;
     for (n, line) in gap.split_inclusive('\n').enumerate() {
         if n > 0 && line.trim().is_empty() && line.ends_with('\n') {
@@ -312,6 +328,7 @@ pub(super) fn evidence(
     cast: &Cast<'_>,
     threads: usize,
 ) -> Result<(Vec<Vec<Possible>>, Vec<Standing>)> {
+    let text = &*marked_paragraphs(text);
     let scenes = scenes(text, lines, cast, threads)?;
     let mut tags = vec![0usize; cast.stands.len()];
     for scene in scenes.iter().filter(|s| s.tagged) {
@@ -353,6 +370,125 @@ pub(super) struct Standing {
     pub exchange: usize,
     /// How the line is set off from the one before, as an index into [`TURNS`].
     break_before: usize,
+}
+
+/// How the narration beside a line reports it: `she said`, `said her mother`, `He rose and asked:`.
+#[derive(Default)]
+struct Report {
+    /// 1 when “he” reports the line, -1 when “she” does.
+    sex: i8,
+    first_person: bool,
+    /// A relative of somebody else speaks: `said his mother`.
+    related: bool,
+    /// `said the other`, `cried another`.
+    other: bool,
+    /// Somebody the narration only describes speaks: `said the lad`.
+    described: bool,
+    /// The sentence that reports it, outside the quotation.
+    clause: [usize; 2],
+}
+
+impl Report {
+    fn pronoun(&self) -> bool {
+        self.sex != 0 || self.first_person
+    }
+
+    fn read(&mut self, subject: &str) -> bool {
+        match subject.to_ascii_lowercase().as_str() {
+            "he" => self.sex = 1,
+            "she" => self.sex = -1,
+            "i" => self.first_person = true,
+            "his" | "her" | "my" | "their" => self.related = true,
+            _ => return false,
+        }
+        true
+    }
+}
+
+fn reported_by(text: &str, spoken: &[[usize; 2]], paragraph: [usize; 2], verbs: &[&str]) -> Report {
+    let verb = |word: &&str| verbs.contains(&word.to_ascii_lowercase().as_str());
+    let split = |part: &str| -> Vec<String> {
+        part.split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’')
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut report = Report::default();
+    for (n, span) in spoken.iter().enumerate() {
+        let close = spoken.get(n + 1).map_or(paragraph[1], |next| next[0]);
+        let after = &text[span[1]..close.max(span[1])];
+        let stop = after
+            .find(['.', '!', '?', ';', '“', '"'])
+            .unwrap_or(after.len());
+        let words = split(&after[..stop]);
+        let words: Vec<&str> = words.iter().map(String::as_str).take(4).collect();
+        let subject = match words[..] {
+            [first, second, ..] if verb(&first) => Some(second),
+            [first, second, ..] if verb(&second) => Some(first),
+            [first, second, third, ..] if second.ends_with("ly") && verb(&third) => Some(first),
+            _ => None,
+        };
+        if let Some(subject) = subject {
+            report.clause = [span[1], span[1] + stop];
+            report.read(subject);
+            let described = words
+                .iter()
+                .position(|w| matches!(*w, "the" | "a" | "an" | "The" | "A" | "An"));
+            report.described = described.is_some();
+            report.other = words.iter().any(|w| matches!(*w, "other" | "another"));
+            return report;
+        }
+    }
+    let Some(&[start, _]) = spoken.first() else {
+        return report;
+    };
+    let before = &text[paragraph[0].min(start)..start];
+    let lead = before.trim_end();
+    if !lead.ends_with([',', ':', '—', '–', '-']) {
+        return report;
+    }
+    let from = lead.rfind(['.', '!', '?', '”', '"']).map_or(0, |at| {
+        at + lead[at..].chars().next().map_or(0, char::len_utf8)
+    });
+    let words = split(&lead[from..]);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let Some(at) = words.iter().rposition(verb) else {
+        return report;
+    };
+    report.clause = [paragraph[0] + from, start];
+    let nearest = at.checked_sub(1).and_then(|j| words.get(j)).copied();
+    // “She kissed Edna, and whispered” shares the subject that opens the sentence.
+    if !nearest.is_some_and(|word| report.read(word)) {
+        let opener = words.iter().take(at).find(|w| {
+            !matches!(
+                w.to_ascii_lowercase().as_str(),
+                "then" | "but" | "and" | "so"
+            )
+        });
+        if let Some(opener) = opener.filter(|w| {
+            !matches!(
+                w.to_ascii_lowercase().as_str(),
+                "his" | "her" | "my" | "their"
+            )
+        }) {
+            report.read(opener);
+        }
+    }
+    report
+}
+
+fn opens_sentence(text: &str, at: usize) -> bool {
+    let head = text[..at].trim_end();
+    head.is_empty()
+        || head.ends_with(['.', '!', '?', '”', '"', '’', '—'])
+        || paragraph_break(&text[head.len()..at])
+}
+
+/// Whether the clause names somebody only as the owner of what follows: `Edna’s sister`.
+fn owns(text: &str, names: &[Occurrence], id: Identity) -> bool {
+    names.iter().any(|m| {
+        m.id == id && (text[m.span[1]..].starts_with("’s ") || text[m.span[1]..].starts_with("'s "))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -446,6 +582,39 @@ fn line_evidence(
         *close.entry(m.id).or_default() += 1;
     }
     let all_close = close.values().sum::<usize>().max(1);
+    let report = reported_by(
+        text,
+        &lines[i].spoken_spans,
+        scene.paragraph,
+        cast.people.speech_verbs,
+    );
+    // The names that open a sentence before the line, latest first.
+    let mut subjects: Vec<Identity> = Vec::new();
+    for m in gap.iter().rev().filter(|m| opens_sentence(text, m.span[0])) {
+        if !subjects.contains(&m.id) {
+            subjects.push(m.id);
+        }
+    }
+    let said = f32::from(report.sex);
+    let fits = |id: Identity| {
+        report.sex == 0
+            || cast
+                .gender(id)
+                .map_or(true, |own| (own == Gender::Masculine) == (report.sex > 0))
+    };
+    let mut recent: Vec<Identity> = Vec::new();
+    for m in gap.iter().rev().filter(|m| fits(m.id)) {
+        if !recent.contains(&m.id) {
+            recent.push(m.id);
+        }
+    }
+    let place = |row: &[Identity], id: Identity| {
+        count(
+            row.iter()
+                .position(|&other| other == id)
+                .map_or(9, |at| at.min(8)),
+        )
+    };
 
     found
         .iter()
@@ -505,6 +674,22 @@ fn line_evidence(
                 is(previous.and_then(|s| s.listener)),
                 is(next.and_then(|s| s.listener)),
                 is(scene.listener),
+                said * sex,
+                said,
+                flag(report.first_person),
+                flag(report.related),
+                flag(report.other),
+                flag(report.described),
+                flag(report.pronoun() && within(names, report.clause).iter().any(|m| m.id == id)),
+                flag(
+                    !report.pronoun()
+                        && within(names, report.clause).first().map(|m| m.id) == Some(id),
+                ),
+                place(&subjects, id),
+                place(&recent, id),
+                count(cast.seen[id]) / count(cast.names.len()),
+                flag(cast.people.id(id).contains(' ')),
+                flag(owns(text, within(names, report.clause), id)),
             ]);
             Possible { id, local }
         })

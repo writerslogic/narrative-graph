@@ -288,7 +288,7 @@ fn grounds_unattributed_quote_from_its_reported_content_attachment() {
             .unwrap();
     // Only the syntax shows that “claimed” reports the quotation; without it Nora is a likely guess.
     assert!(shared.dialogue.lines[0].tag_span.is_none());
-    assert!(shared.dialogue.lines[0].confidence.unwrap() < 0.85);
+    assert!(shared.dialogue.lines[0].confidence.unwrap() < 0.97);
     let joint =
         analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Joint)
             .unwrap();

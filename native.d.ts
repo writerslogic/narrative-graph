@@ -4,6 +4,8 @@
 /** Runs on the libuv worker pool. Text length and options are validated before queuing. */
 export declare function analyzeAsyncNapi(text: string, opts?: NapiOptions | undefined | null): Promise<NapiAnalysis>
 
+export declare function analyzeDocumentAsyncNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Promise<NapiDocumentAnalysis>
+
 /** `evidence` fills what the text leaves unresolved and never replaces what it states. */
 export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
@@ -13,6 +15,9 @@ export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Arra
 export declare function analyzeNamesAndDialogueNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiNamesDialogueAnalysis
 
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
+
+/** Reconcile an external reader's dialogue with Graph on the worker pool. All ranges use UTF-16. */
+export declare function analyzeReaderDialogueNapi(text: string, reader: NapiReaderEvidence, opts?: NapiOptions | undefined | null): Promise<NapiReaderDialogue>
 
 /** Returns the analysis as JSON with UTF-16 offsets into `text`. */
 export declare function analyzeSpeakersNapi(model: unknown, text: string): string
@@ -28,6 +33,14 @@ export declare function extractCandidateTriplesNapi(text: string, opts?: NapiOpt
 export declare function findConflictsNapi(text: string, opts?: NapiOptions | undefined | null): Array<NapiConflict>
 
 export declare function loadSpeakerModel(directory: string): unknown
+
+/** Words inside speech that call on the person spoken to. */
+export interface NapiAddressTerm {
+  span: Array<number>
+  character?: string
+  /** Whether the term itself names `character`; otherwise it is the line's listener. */
+  named: boolean
+}
 
 export interface NapiAggregateTriple {
   subject: string
@@ -116,6 +129,16 @@ export interface NapiCharacterProfile {
   family: Array<NapiFamilyLink>
 }
 
+/** A lasting quality of a character. */
+export interface NapiCharacterTrait {
+  character: string
+  /** "age", "looks", "job", "wealth", "health" or "character". */
+  kind: string
+  value: Array<number>
+  /** Somebody says so; otherwise the narration does. */
+  spoken: boolean
+}
+
 export interface NapiConflict {
   /** "denial" or "cardinality". */
   kind: string
@@ -169,6 +192,8 @@ export interface NapiDocumentAnalysis {
   attributes: Array<NapiAttributeEvidence>
   propositions: Array<NapiProposition>
   propositionLinks: Array<NapiPropositionLink>
+  /** What turns and scenes show beyond who speaks. English only. */
+  story: NapiStory
 }
 
 export interface NapiEventCandidate {
@@ -209,6 +234,27 @@ export interface NapiFamilyLink {
   relative: string
 }
 
+/** A feeling the text puts into words. */
+export interface NapiFeeling {
+  character: string
+  /** A common noun: "fear", "anger", "delight". */
+  emotion: string
+  trigger: Array<number>
+  toward?: string
+  /** Somebody says so; otherwise the narration does. */
+  spoken: boolean
+}
+
+/** A character learns, knows, lacks or hides a fact. */
+export interface NapiKnowledgeChange {
+  character: string
+  /** "learns", "knows", "unaware" or "hides". */
+  step: string
+  cue: Array<number>
+  /** The clause that states the fact. */
+  content: Array<number>
+}
+
 export interface NapiKnowledgeFact {
   kind: string
   actor: string
@@ -238,6 +284,15 @@ export interface NapiMentionEvidence {
   supplied?: number
 }
 
+/** Somebody comes into a scene or goes out of it. */
+export interface NapiMovement {
+  character: string
+  /** "enters" or "leaves". */
+  kind: string
+  trigger: Array<number>
+  span: Array<number>
+}
+
 export interface NapiNamesDialogueAnalysis {
   mentions: Array<NapiCharacterMention>
   dialogue: NapiDialogue
@@ -258,6 +313,16 @@ export interface NapiOptions {
   selection?: import('./bindings/Selection.js').Selection
 }
 
+/** A thing somebody has, gets or loses. */
+export interface NapiPossession {
+  thing: Array<number>
+  /** "has", "takes", "gives", "loses", "finds", "buys", "sells", "hides" or "breaks". */
+  kind: string
+  from?: string
+  to?: string
+  trigger: Array<number>
+}
+
 export interface NapiPosSpan {
   /** UTF-16 code units: `text.slice(start, end)` is the token. */
   start: number
@@ -274,6 +339,13 @@ export interface NapiPosTagging {
   quality?: import('./bindings/PosQuality.js').PosQuality
   /** Every token in order; empty when unsupported. */
   spans: Array<NapiPosSpan>
+}
+
+/** Somebody physically there in a scene. */
+export interface NapiPresence {
+  character: string
+  /** The first words that show it: a line spoken, a movement or an act. */
+  evidence: Array<number>
 }
 
 export interface NapiProposition {
@@ -317,10 +389,44 @@ export interface NapiPropositionQualifier {
   cue: [number, number]
 }
 
+export interface NapiReaderAttribution {
+  span: [number, number]
+  speaker?: string
+  confidence?: number
+  source: 'graph' | 'reader'
+}
+
+export interface NapiReaderDialogue {
+  identities: Array<NapiReaderIdentity>
+  lines: Array<NapiReaderAttribution>
+}
+
+export interface NapiReaderEvidence {
+  identities: Array<NapiReaderIdentity>
+  quotes: Array<NapiReaderQuote>
+}
+
+export interface NapiReaderIdentity {
+  id: string
+  aliases: Array<string>
+}
+
+export interface NapiReaderQuote {
+  span: [number, number]
+  quote: string
+  speaker?: string
+}
+
 export interface NapiRejection {
   subject: string
   relation: string
   object: string
+}
+
+export interface NapiResolvedAddressee {
+  quote: [number, number]
+  addressee: string
+  confidence: number
 }
 
 /** What the caller knows about one text, such as a coreference model's output. */
@@ -329,6 +435,7 @@ export interface NapiResolvedEvidence {
   narrator?: string
   mentions?: Array<NapiResolvedMention>
   speakers?: Array<NapiResolvedSpeaker>
+  addressees?: Array<NapiResolvedAddressee>
 }
 
 export interface NapiResolvedMention {
@@ -347,6 +454,18 @@ export interface NapiResolvedSpeaker {
   speaker: string
   /** From 0 to 1. */
   confidence: number
+}
+
+/** A run of paragraphs in one place and time. */
+export interface NapiScene {
+  span: Array<number>
+  /** The words that move the story to this time. */
+  time?: Array<number>
+  /** The first place its narration names. */
+  place?: Array<number>
+  /** The character whose mind the narration follows, where one stands out. */
+  viewpoint?: string
+  present: Array<NapiPresence>
 }
 
 export interface NapiSeriesAggregate {
@@ -383,12 +502,35 @@ export interface NapiSpeakerQuestion {
   people: Array<NapiAskedPerson>
 }
 
+/** What turns and scenes show beyond who speaks. */
+export interface NapiStory {
+  turns: Array<NapiTurnEvidence>
+  scenes: Array<NapiScene>
+  movements: Array<NapiMovement>
+  thoughts: Array<NapiThought>
+  feelings: Array<NapiFeeling>
+  knowledge: Array<NapiKnowledgeChange>
+  traits: Array<NapiCharacterTrait>
+  possessions: Array<NapiPossession>
+  untruths: Array<NapiUntruth>
+  voices: Array<import('./bindings/VoiceEvidence.js').VoiceEvidence>
+}
+
 /** A source token with a UTF-16 range and an index into the same token array. */
 export interface NapiSyntaxToken {
   span: [number, number]
   head: number
   kind: import('./bindings/SyntaxKind.js').SyntaxKind
   dependency: import('./bindings/Dependency.js').Dependency
+}
+
+/** Narration that gives what a character thinks, without quotation marks. */
+export interface NapiThought {
+  character: string
+  /** The thought itself. */
+  span: Array<number>
+  /** The verb that reports it ("wondered"). Absent when the narration speaks in the character's voice. */
+  cue?: Array<number>
 }
 
 export interface NapiTransferEvidence {
@@ -409,6 +551,31 @@ export interface NapiTripleCandidate {
   /** `[start, end)` in UTF-16 code units. */
   span: Array<number>
   rule: string
+}
+
+/** What one line of dialogue does and how it is said. */
+export interface NapiTurnEvidence {
+  /** The span of the dialogue line, in UTF-16 code units. */
+  utterance: Array<number>
+  /**
+   * "question", "request", "order", "offer", "promise", "threat", "refusal", "agreement", "denial",
+   * "accusation", "apology", "thanks", "greeting" or "farewell".
+   */
+  act?: string
+  actCue?: Array<number>
+  manner: Array<Array<number>>
+  addressed: Array<NapiAddressTerm>
+}
+
+/** Something the text itself marks as untrue. */
+export interface NapiUntruth {
+  character: string
+  /** "lie", "pretence" or "joke". */
+  kind: string
+  /** The word that marks it: "lied", "pretended". */
+  cue: Array<number>
+  /** What is said or pretended. */
+  content: Array<number>
 }
 
 /**

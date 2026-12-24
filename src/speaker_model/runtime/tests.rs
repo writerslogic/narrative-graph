@@ -749,8 +749,14 @@ fn analyze_writes_the_scored_prediction_format() {
             crate::heuristic::analyze_document_as_trained(text, &Options::default()).unwrap();
         let source = Source::new(text);
         let mut anchors = Vec::new();
-        let (passage, windows) =
-            document_windows(&source, &mut document, &mut anchors, &model.tokenizer).unwrap();
+        let (passage, windows) = document_windows(
+            &source,
+            &mut document,
+            &mut anchors,
+            &model.tokenizer,
+            crate::joint::WINDOW,
+        )
+        .unwrap();
         assert_eq!(windows.len(), analysis.windows, "{stem}");
         let mut turns = passage.lines.iter().enumerate();
         let mut rows = serde_json::Map::new();

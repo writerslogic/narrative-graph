@@ -6,8 +6,9 @@ use narrative_graph::heuristic::{
 };
 use narrative_graph::{
     analyze_document_in, analyze_document_with_syntax_in, analyze_names_and_dialogue_in,
-    extract_candidate_triples, DocumentAnalysis, Language, Options, ResolvedMention,
-    ResolvedSpeaker, Selection, SourcePassage, SyntaxInference, SyntaxToken,
+    extract_candidate_triples, DocumentAnalysis, Language, Options, ReaderEvidence,
+    ResolvedAddressee, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
+    SyntaxToken,
 };
 mod ask;
 mod export;
@@ -29,84 +30,7 @@ struct Args {
 #[derive(Parser, Debug)]
 enum Command {
     /// Analyze a document and write its source evidence as JSON
-    Document {
-        /// Input file (or - for stdin)
-        #[arg(value_name = "FILE")]
-        input: PathBuf,
-
-        /// Read only character mentions and attributed dialogue
-        #[arg(long, conflicts_with_all = ["ask", "syntax", "parse_local", "resolution", "speaker_candidates"])]
-        names_dialogue_only: bool,
-
-        /// Language of the text
-        #[arg(long, value_enum, default_value_t = Lang::English)]
-        language: Lang,
-
-        /// Which statements reach candidates, aggregates and conflicts
-        #[arg(long, value_enum, default_value_t = Level::Standard)]
-        selection: Level,
-
-        /// JSON identities resolved elsewhere, as {"narrator", "mentions", "speakers"} with
-        /// half-open UTF-8 byte offsets. Mentions fill what the text leaves unresolved; speakers are weighed against the reading
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["resolution", "speaker_candidates"])]
-        resolved: Option<PathBuf>,
-
-        /// Most threads to read a long text with. The default is the available cores, up to six
-        #[arg(long, conflicts_with_all = ["resolution", "speaker_candidates"])]
-        threads: Option<usize>,
-
-        /// Address of a model server with an OpenAI-style chat endpoint, such as
-        /// http://127.0.0.1:8080. Two results are written, one per line: the usual one at once, then
-        /// one refined by the model's answers about uncertain speakers. Those passages are sent to
-        /// this address. Without a server there, the second result is the first again
-        #[arg(long, value_name = "URL", conflicts_with_all = ["syntax", "parse_local", "resolution", "speaker_candidates"])]
-        ask: Option<String>,
-
-        /// Name of the model, for a server that holds several
-        #[arg(long, value_name = "NAME", requires = "ask")]
-        ask_model: Option<String>,
-
-        /// Most seconds to wait for answers. Lines not reached in time keep their first reading
-        #[arg(long, value_name = "SECONDS", default_value_t = 120, requires = "ask")]
-        ask_seconds: u64,
-
-        /// How often the model names the right speaker, from 0 to 1
-        #[arg(long, value_name = "SHARE", default_value_t = 0.6, requires = "ask")]
-        ask_trust: f32,
-
-        /// JSON dependency tokens with half-open UTF-8 byte offsets
-        #[arg(long, value_name = "FILE", conflicts_with = "parse_local")]
-        syntax: Option<PathBuf>,
-
-        /// Parse bounded English passages locally with an installed spaCy model
-        #[arg(long, conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
-        parse_local: bool,
-
-        /// Python interpreter with spaCy and the parser model installed
-        #[arg(long, default_value = "python3", requires = "parse_local")]
-        parser_python: String,
-
-        /// Locally installed spaCy model to use with --parse-local
-        #[arg(long, default_value = "en_core_web_sm", requires = "parse_local")]
-        parser_model: String,
-
-        /// Emit proposition evidence with owners from a JSON array of source passages
-        #[arg(long, value_name = "FILE")]
-        passages: Option<PathBuf>,
-
-        /// Dependency decoding strategy
-        #[arg(long, value_enum, default_value_t = SyntaxMode::Joint, requires = "syntax", hide = true)]
-        syntax_mode: SyntaxMode,
-
-        #[arg(long, value_enum, hide = true, conflicts_with_all = ["syntax", "parse_local"])]
-        resolution: Option<ResolutionMode>,
-
-        #[arg(long, value_enum, hide = true, requires = "resolution")]
-        quote_merge: Option<MergeMode>,
-
-        #[arg(long, hide = true, conflicts_with_all = ["syntax", "passages"])]
-        speaker_candidates: bool,
-    },
+    Document(Box<DocumentArgs>),
     /// Extract candidate triples from a file
     Extract {
         /// Input file (or - for stdin)
@@ -134,6 +58,90 @@ enum Command {
         #[arg(long, value_name = "DIRECTORY")]
         model: Option<PathBuf>,
     },
+}
+
+#[derive(clap::Args, Debug)]
+struct DocumentArgs {
+    /// Input file (or - for stdin)
+    #[arg(value_name = "FILE")]
+    input: PathBuf,
+
+    /// Read only character mentions and attributed dialogue
+    #[arg(long, conflicts_with_all = ["ask", "syntax", "parse_local", "resolution", "speaker_candidates"])]
+    names_dialogue_only: bool,
+
+    /// Language of the text
+    #[arg(long, value_enum, default_value_t = Lang::English)]
+    language: Lang,
+
+    /// Which statements reach candidates, aggregates and conflicts
+    #[arg(long, value_enum, default_value_t = Level::Standard)]
+    selection: Level,
+
+    /// JSON identities resolved elsewhere, as {"narrator", "mentions", "speakers"} with
+    /// half-open UTF-8 byte offsets. Mentions fill what the text leaves unresolved; speakers are weighed against the reading
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["resolution", "speaker_candidates"])]
+    resolved: Option<PathBuf>,
+
+    /// Most threads to read a long text with. The default is the available cores, up to six
+    #[arg(long, conflicts_with_all = ["resolution", "speaker_candidates"])]
+    threads: Option<usize>,
+
+    /// Address of a model server with an OpenAI-style chat endpoint, such as
+    /// http://127.0.0.1:8080. Two results are written, one per line: the usual one at once, then
+    /// one refined by the model's answers about uncertain speakers. Those passages are sent to
+    /// this address. Without a server there, the second result is the first again
+    #[arg(long, value_name = "URL", conflicts_with_all = ["syntax", "parse_local", "resolution", "speaker_candidates"])]
+    ask: Option<String>,
+
+    /// Name of the model, for a server that holds several
+    #[arg(long, value_name = "NAME", requires = "ask")]
+    ask_model: Option<String>,
+
+    /// Most seconds to wait for answers. Lines not reached in time keep their first reading
+    #[arg(long, value_name = "SECONDS", default_value_t = 120, requires = "ask")]
+    ask_seconds: u64,
+
+    /// How often the model names the right speaker, from 0 to 1
+    #[arg(long, value_name = "SHARE", default_value_t = 0.6, requires = "ask")]
+    ask_trust: f32,
+
+    /// Combine Graph's confident speakers with an external reader's source quotes and speakers
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["ask", "names_dialogue_only", "passages", "speaker_candidates"])]
+    reader_evidence: Option<PathBuf>,
+
+    /// JSON dependency tokens with half-open UTF-8 byte offsets
+    #[arg(long, value_name = "FILE", conflicts_with = "parse_local")]
+    syntax: Option<PathBuf>,
+
+    /// Parse bounded English passages locally with an installed spaCy model
+    #[arg(long, conflicts_with_all = ["syntax", "resolution", "speaker_candidates"])]
+    parse_local: bool,
+
+    /// Python interpreter with spaCy and the parser model installed
+    #[arg(long, default_value = "python3", requires = "parse_local")]
+    parser_python: String,
+
+    /// Locally installed spaCy model to use with --parse-local
+    #[arg(long, default_value = "en_core_web_sm", requires = "parse_local")]
+    parser_model: String,
+
+    /// Emit proposition evidence with owners from a JSON array of source passages
+    #[arg(long, value_name = "FILE")]
+    passages: Option<PathBuf>,
+
+    /// Dependency decoding strategy
+    #[arg(long, value_enum, default_value_t = SyntaxMode::Joint, requires = "syntax", hide = true)]
+    syntax_mode: SyntaxMode,
+
+    #[arg(long, value_enum, hide = true, conflicts_with_all = ["syntax", "parse_local"])]
+    resolution: Option<ResolutionMode>,
+
+    #[arg(long, value_enum, hide = true, requires = "resolution")]
+    quote_merge: Option<MergeMode>,
+
+    #[arg(long, hide = true, conflicts_with_all = ["syntax", "passages"])]
+    speaker_candidates: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -175,13 +183,16 @@ struct Resolved {
     mentions: Vec<ResolvedMention>,
     #[serde(default)]
     speakers: Vec<ResolvedSpeaker>,
+    #[serde(default)]
+    addressees: Vec<ResolvedAddressee>,
 }
 
 impl From<Resolved> for narrative_graph::Context {
     fn from(resolved: Resolved) -> Self {
         let context = Self::default()
             .with_resolved_mentions(resolved.mentions)
-            .with_resolved_speakers(resolved.speakers);
+            .with_resolved_speakers(resolved.speakers)
+            .with_resolved_addressees(resolved.addressees);
         match resolved.narrator {
             Some(narrator) => context.with_narrator(&narrator),
             None => context,
@@ -258,28 +269,29 @@ impl From<MergeMode> for QuoteMerging {
 
 fn main() -> anyhow::Result<()> {
     let command = Args::parse().command;
-    if let Command::Document {
-        input,
-        names_dialogue_only,
-        language,
-        selection,
-        resolved,
-        threads,
-        ask,
-        ask_model,
-        ask_seconds,
-        ask_trust,
-        syntax,
-        parse_local,
-        parser_python,
-        parser_model,
-        passages,
-        syntax_mode,
-        resolution,
-        quote_merge,
-        speaker_candidates,
-    } = command
-    {
+    if let Command::Document(args) = command {
+        let DocumentArgs {
+            input,
+            names_dialogue_only,
+            language,
+            selection,
+            resolved,
+            threads,
+            ask,
+            ask_model,
+            ask_seconds,
+            ask_trust,
+            reader_evidence,
+            syntax,
+            parse_local,
+            parser_python,
+            parser_model,
+            passages,
+            syntax_mode,
+            resolution,
+            quote_merge,
+            speaker_candidates,
+        } = *args;
         let text = read_input(&input)?;
         let options = Options {
             language: language.into(),
@@ -340,6 +352,16 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         };
+        if let Some(path) = reader_evidence {
+            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
+            let evidence: ReaderEvidence =
+                serde_json::from_reader(BufReader::new(file.take(16 * TEXT_LIMIT as u64)))
+                    .with_context(|| format!("Read reader evidence from {}", path.display()))?;
+            return write_json_line(
+                &mut out,
+                &document.reconcile_reader_dialogue(&text, &evidence)?,
+            );
+        }
         return write_document(&mut out, &text, &document, passages.as_deref());
     }
     let Command::Extract {

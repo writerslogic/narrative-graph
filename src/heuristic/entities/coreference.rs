@@ -1205,6 +1205,19 @@ impl NameForm {
                 .any(|i| other.sentences.binary_search(i).is_ok())
     }
 
+    /// Whether this bare name is short for `full`. “Harriet Smith's intimacy” and “Harriet” in one
+    /// sentence do not make two people when the full name mostly stands without the short one.
+    fn shortens(&self, full: &Self) -> bool {
+        let shared = self
+            .sentences
+            .iter()
+            .filter(|i| full.sentences.binary_search(i).is_ok())
+            .count();
+        let agrees = self.gender.zip(full.gender).map_or(true, |(a, b)| a == b);
+        self.could_be(full)
+            || agrees && full.full && self.first == full.first && shared * 4 < full.sentences.len()
+    }
+
     /// Whether prose that also calls this man by his given name keeps titling his full name.
     /// “Mr. John Knightley” is spelled out because “Mr. Knightley” is his brother.
     fn told_from_namesake(&self, given: Option<&Self>) -> bool {
@@ -1301,7 +1314,12 @@ fn name_aliases(
     let mut first_count = BTreeMap::<&str, usize>::new();
     for (&name, form) in forms
         .iter()
-        .filter(|(_, form)| form.full && (!form.compound || form.titled))
+        // “Monsieur Lorry” is a title and a surname, whether or not the pack lists the title.
+        .filter(|(_, form)| {
+            form.full
+                && (!form.compound || form.titled)
+                && !super::given::is_title(&form.first.to_lowercase())
+        })
     {
         full_by_last.entry(&form.last).or_default().push(name);
         if distinct_titles.is_some() {
@@ -1350,7 +1368,14 @@ fn name_aliases(
                         && !given.could_be(form)
                 });
             let namesake = full.told_from_namesake(forms.get(full.first.as_str()));
-            if distinct_given || namesake || !form.could_be(full) {
+            // “Miss Adela” is how a younger sister is told from Miss Orrin, unless the text spells
+            // out Adela Orrin often enough to be the principal one.
+            let younger = name.starts_with("miss_")
+                && forms
+                    .get(format!("miss_{}", full.first).as_str())
+                    .is_some_and(|sister| sister.uses[0] > 1)
+                && full.uses[0] * super::variants::PROMINENT < form.uses[0];
+            if distinct_given || namesake || younger || !form.could_be(full) {
                 if let Some(distinct) = distinct_titles.as_deref_mut() {
                     distinct
                         .entry(name.to_string())
@@ -1410,7 +1435,7 @@ fn name_aliases(
             {
                 return None;
             }
-            (name != target && form.could_be(&forms[target]))
+            (name != target && form.shortens(&forms[target]))
                 .then(|| (name.to_string(), target.to_string()))
         })
         .collect::<Vec<_>>();

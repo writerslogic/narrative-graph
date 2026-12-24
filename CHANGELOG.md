@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+### Added
+
+- Document evidence includes source-anchored turns, scenes, and voice roles for
+  speech, thought and writing. Voice roles can represent joint recipients,
+  alternatives, unknown identities, or an inapplicable role.
+- Rust, Node and the CLI reconcile source-checked quotation evidence from a local
+  reader. An example connects a llama.cpp server to that API.
+- The Node worker pool can analyze documents and reconcile reader attribution
+  asynchronously.
+
 ## [0.8.1] - 2026-12-18
 
 ### Fixed

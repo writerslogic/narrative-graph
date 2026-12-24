@@ -51,6 +51,7 @@ fn passage<'a>(
         attributes: Vec::new(),
         propositions: Vec::new(),
         proposition_links: Vec::new(),
+        story: Default::default(),
     };
     Passage::new(source, &document).unwrap()
 }
@@ -394,6 +395,7 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
         );
         for scene in scenes {
             assert!(scene.roster.len() <= 24);
+            assert!(scene.cue.chunks_exact(3).all(|cue| !cue[0] && !cue[1]));
             for (row, &turn) in scene.turns.iter().enumerate() {
                 let id = passage.anchor(turn).unwrap();
                 let col = scene

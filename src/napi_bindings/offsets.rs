@@ -70,13 +70,15 @@ impl Utf16Offsets {
     }
 
     pub(super) fn span(&self, span: [usize; 2]) -> Vec<u32> {
-        span.iter()
-            .map(|&offset| match self {
-                Self::Identity => offset as u32,
-                Self::Table(table) => table[offset],
-                Self::Sparse(table) => table[&offset],
-            })
-            .collect()
+        self.pair(span).to_vec()
+    }
+
+    pub(super) fn pair(&self, span: [usize; 2]) -> [u32; 2] {
+        span.map(|offset| match self {
+            Self::Identity => offset as u32,
+            Self::Table(table) => table[offset],
+            Self::Sparse(table) => table[&offset],
+        })
     }
 
     pub(super) fn for_document(self, document: &DocumentAnalysis) -> Self {
@@ -97,6 +99,7 @@ impl Utf16Offsets {
             attributes,
             propositions,
             proposition_links,
+            story,
         } = document;
         fn aggregate_spans(a: &AggregateTriple) -> impl Iterator<Item = usize> + '_ {
             a.spans.iter().flatten().copied()
@@ -171,7 +174,8 @@ impl Utf16Offsets {
                 proposition_links
                     .iter()
                     .flat_map(|l| [l.from, l.to, l.cue].into_iter().flatten()),
-            );
+            )
+            .chain(story.spans().flatten());
         Self::Sparse(offsets.map(|byte| (byte, table[byte])).collect())
     }
 }

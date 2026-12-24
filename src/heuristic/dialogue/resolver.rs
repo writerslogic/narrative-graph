@@ -301,6 +301,39 @@ impl<'a> People<'a> {
     }
 }
 
+/// The one person whose name carries the title that `description` uses alone: “the Professor” is
+/// Professor de Worms when nobody else in the text is a professor.
+fn titled_bearer(
+    description: &str,
+    profiles: &[CharacterProfile],
+    options: &Options,
+) -> Option<String> {
+    let title = description.strip_prefix("the ")?;
+    if options.aliases.contains_key(description) {
+        return None;
+    }
+    let same = |word: &str| {
+        let word = word.trim_end_matches('.');
+        word.eq_ignore_ascii_case(title)
+            || title == "doctor" && word.eq_ignore_ascii_case("dr")
+            || title == "professor" && word.eq_ignore_ascii_case("prof")
+    };
+    let mut bearers = profiles.iter().filter(|p| {
+        !p.id.contains(' ')
+            && p.aliases.iter().any(|alias| {
+                let mut words = alias.split_whitespace();
+                words
+                    .next()
+                    .is_some_and(|first| first.starts_with(char::is_uppercase) && same(first))
+                    && words.next().is_some_and(|name| {
+                        name.starts_with(char::is_uppercase) || name == "de" || name == "von"
+                    })
+            })
+    });
+    let bearer = bearers.next()?;
+    bearers.next().is_none().then(|| bearer.id.clone())
+}
+
 fn bind_report_names(
     document: &Document<'_>,
     mentions: &mut [Vec<EntityCandidate>],
@@ -581,7 +614,13 @@ pub(crate) fn resolve(
         if aliases_changed || !reporters.is_empty() {
             let nominal_start = profiles.len();
             drop(people);
-            for reporter in reporters {
+            for mut reporter in reporters {
+                if let Some(id) = titled_bearer(&reporter.profile.id, profiles, options) {
+                    for (_, mention) in &mut reporter.mentions {
+                        mention.normalized.clone_from(&id);
+                    }
+                    reporter.profile.id = id;
+                }
                 if let Some(p) = profiles.iter_mut().find(|p| p.id == reporter.profile.id) {
                     p.aliases.extend(reporter.profile.aliases);
                     p.aliases.sort();

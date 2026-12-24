@@ -82,7 +82,9 @@ function tagPartsOfSpeech(text, language) {
 module.exports.NarrativeSeries = NarrativeSeries
 module.exports.SpeakerModel = SpeakerModel
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
+module.exports.analyzeDocumentAsyncNapi = binding.analyzeDocumentAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi
+module.exports.analyzeReaderDialogueNapi = binding.analyzeReaderDialogueNapi
 module.exports.analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi
 module.exports.analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 module.exports.analyzeNapi = binding.analyzeNapi

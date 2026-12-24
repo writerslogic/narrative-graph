@@ -272,9 +272,14 @@ impl SpeakerModel {
             .map_err(|_| Failure::execution("speaker_text_analysis"))?;
         let source = Source::new(text);
         let mut anchors = Vec::new();
-        let (passage, windows) =
-            document_windows(&source, &mut document, &mut anchors, &self.tokenizer)
-                .map_err(|_| Failure::execution("speaker_window_preparation"))?;
+        let (passage, windows) = document_windows(
+            &source,
+            &mut document,
+            &mut anchors,
+            &self.tokenizer,
+            crate::joint::WINDOW,
+        )
+        .map_err(|_| Failure::execution("speaker_window_preparation"))?;
 
         let mut first_window = vec![None; passage.lines.len()];
         for (index, window) in windows.iter().enumerate() {

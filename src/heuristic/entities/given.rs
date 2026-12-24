@@ -50,6 +50,11 @@ const TITLES: &[&str] = &[
     "uncle",
 ];
 
+/// Whether a lowercase word is a title rather than a name.
+pub(crate) fn is_title(word: &str) -> bool {
+    TITLES.contains(&word)
+}
+
 /// Whether a lowercase word is a given name by itself, so one mention is enough to name someone.
 pub(crate) fn is_given_name(word: &str) -> bool {
     [MASCULINE, FEMININE]

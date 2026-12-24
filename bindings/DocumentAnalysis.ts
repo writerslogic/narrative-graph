@@ -10,9 +10,14 @@ import type { KnowledgeFact } from "./KnowledgeFact";
 import type { LockEvidence } from "./LockEvidence";
 import type { Proposition } from "./Proposition";
 import type { PropositionLink } from "./PropositionLink";
+import type { Story } from "./Story";
 import type { TransferEvidence } from "./TransferEvidence";
 
 /**
  * Document evidence in source order. Timeline entries include repeated observations.
  */
-export type DocumentAnalysis = { analysis: Analysis, characters: Array<CharacterProfile>, mentions: Array<CharacterMention>, timeline: Array<FactOccurrence>, events: Array<EventCandidate>, knowledge: Array<KnowledgeFact>, dialogue: Dialogue, locks: Array<LockEvidence>, transfers: Array<TransferEvidence>, attributes: Array<AttributeEvidence>, propositions: Array<Proposition>, proposition_links: Array<PropositionLink>, };
+export type DocumentAnalysis = { analysis: Analysis, characters: Array<CharacterProfile>, mentions: Array<CharacterMention>, timeline: Array<FactOccurrence>, events: Array<EventCandidate>, knowledge: Array<KnowledgeFact>, dialogue: Dialogue, locks: Array<LockEvidence>, transfers: Array<TransferEvidence>, attributes: Array<AttributeEvidence>, propositions: Array<Proposition>, proposition_links: Array<PropositionLink>,
+/**
+ * What turns and scenes show beyond who speaks. English only.
+ */
+story: Story, };

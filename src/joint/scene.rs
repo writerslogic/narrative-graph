@@ -17,7 +17,8 @@ const MIN_WINDOW: usize = 2500;
 const MARGIN: usize = 550;
 pub(super) const LEGACY_TOKENS: usize = 1536;
 pub(crate) const LONG_TOKENS: usize = 2000;
-const PASSAGE_TOKENS: usize = 1856;
+/// Tokens of a window kept free for the cast list; the rest is text around the window's stride.
+const CAST_TOKENS: usize = 144;
 const MAX_MENTIONS: usize = 96;
 
 pub(super) const REPORTING: &str = "said says asked asks cried cries replied replies answered answers exclaimed exclaims shouted shouts called calls whispered whispers continued continues interrupted interrupts inquired inquires demanded demands returned rejoined added adds repeated pronounced hallooed screamed muttered murmured observed remarked retorted sobbed snapped growled laughed began pleaded urged insisted declared resumed saying answering asking remarking responded uttered";
@@ -660,8 +661,9 @@ impl<'a> Passage<'a> {
         }
         let mut global: Vec<_> = appearances.into_iter().collect();
         global.sort_by_key(|&(id, count)| (std::cmp::Reverse(count), id));
-        if tokens == LONG_TOKENS {
-            return self.long_windows(tokenizer, &anchors, &mentions, &global, direct, stride);
+        if tokens != LEGACY_TOKENS {
+            let size = [tokens - CAST_TOKENS, stride];
+            return self.long_windows(tokenizer, &anchors, &mentions, &global, direct, size);
         }
         let mut scenes = Vec::new();
         let mut left = 0;
@@ -738,7 +740,7 @@ impl<'a> Passage<'a> {
         mentions: &[Mention],
         global: &[(&str, usize)],
         direct: bool,
-        stride: usize,
+        [text, stride]: [usize; 2],
     ) -> Result<Vec<Scene>> {
         let mut backend = tokenizer.clone();
         backend
@@ -760,7 +762,7 @@ impl<'a> Passage<'a> {
             by_window.entry(token / stride).or_default().push(index);
         }
         let count = tokens.len().div_ceil(stride);
-        let margin = (PASSAGE_TOKENS - stride) / 2;
+        let margin = (text - stride) / 2;
         let mut scenes = Vec::new();
         for index in 0..count {
             if !direct && !by_window.contains_key(&index) {
@@ -997,8 +999,8 @@ impl<'a> Passage<'a> {
                 turns.push(index);
                 for id in &roster {
                     cue.extend([
-                        line.speaker.as_ref() == Some(id),
-                        line.listener.as_ref() == Some(id),
+                        false,
+                        false,
                         anchors[index] == Some(id),
                     ]);
                 }

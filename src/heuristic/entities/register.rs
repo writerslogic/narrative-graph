@@ -19,6 +19,11 @@ struct Entry {
     feminine: u32,
     masculine_title: bool,
     feminine_title: bool,
+    /// How far the wording leans to a woman (above zero) or a man (below), in hundredths of a
+    /// logit. Only packs whose pronouns agree with the person they stand for fill it in.
+    leaning: Option<i32>,
+    /// What the pronouns alone say, for a woman and for a man, in the same unit.
+    pronouns: [i32; 2],
     neuter: u32,
     // Name-list class (place or temporal); yields to person evidence.
     listed: bool,
@@ -27,11 +32,23 @@ struct Entry {
     sightings: u32,
     /// Sightings as somewhere to be: “in Bath”, or “at Vevey” where nobody looks or laughs at it.
     inside: u32,
+    /// Quotations the narration reports the name as speaking: `“No,” said Clare`.
+    voiced: u32,
 }
 
 const CONTAINERS: &[&str] = &["in", "into", "within", "en"];
 const TITLE: u32 = 4;
 const SIGHTING: u32 = 1;
+/// A name seen more often than this for each “it” near it is not a thing on that evidence.
+const SIGHTINGS_PER_NEUTER: u32 = 8;
+
+/// What a given name or a stated role is worth beside pronouns.
+const GIVEN: i32 = 400;
+/// The least leaning that settles whether somebody is a man or a woman.
+const LEANS: i32 = 70;
+const NEG_LEANS: i32 = -LEANS;
+/// The most that pronouns can say together, when they all agree.
+const PRONOUNS_COUNT: i32 = 1_000;
 
 impl Entry {
     fn wins(for_it: u32, against: u32) -> bool {
@@ -42,8 +59,18 @@ impl Entry {
         self.masculine + self.feminine
     }
 
+    /// Evidence for a person of either gender or none known.
+    fn person(&self) -> u32 {
+        self.personal() + self.voiced * TITLE
+    }
+
     fn thing(&self) -> u32 {
-        self.neuter
+        let neuter = if self.neuter * SIGHTINGS_PER_NEUTER >= self.sightings {
+            self.neuter
+        } else {
+            0
+        };
+        neuter
             + if self.listed && self.personal() < 2 * SIGHTING {
                 TITLE
             } else {
@@ -56,23 +83,32 @@ impl Entry {
             }
     }
 
-    fn allows(&self, class: PronounClass) -> bool {
-        match class {
-            PronounClass::Masculine => self.gender() == Some(Gender::Masculine),
-            PronounClass::Feminine => self.gender() == Some(Gender::Feminine),
-            PronounClass::Neuter => Self::wins(self.thing(), self.personal()),
-            PronounClass::Plural => false,
-        }
+    fn is_thing(&self) -> bool {
+        Self::wins(self.thing(), self.person())
+    }
+
+    /// Pronouns add up only so far: over a whole book their errors add up too, and would
+    /// otherwise outweigh any title or given name.
+    fn leans(&self) -> i32 {
+        let [woman, man] = self.pronouns;
+        let all = (woman + man).max(1);
+        self.leaning.unwrap_or(0) + (woman - man) * all.min(PRONOUNS_COUNT) / all
     }
 
     fn gender(&self) -> Option<Gender> {
-        if !Self::wins(self.personal(), self.thing()) {
+        let named = self.person() == 0 && self.thing() == 0 && self.leans().abs() >= GIVEN;
+        if !named && !Self::wins(self.person(), self.thing()) {
             return None;
         }
         match (self.feminine_title, self.masculine_title) {
             (true, false) => Some(Gender::Feminine),
             (false, true) => Some(Gender::Masculine),
             (true, true) => None,
+            (false, false) if self.leaning.is_some() => match self.leans() {
+                LEANS.. => Some(Gender::Feminine),
+                ..=NEG_LEANS => Some(Gender::Masculine),
+                _ => None,
+            },
             (false, false) if Self::wins(self.feminine, self.masculine) => Some(Gender::Feminine),
             (false, false) if Self::wins(self.masculine, self.feminine) => Some(Gender::Masculine),
             _ => None,
@@ -83,6 +119,10 @@ impl Entry {
 #[derive(Debug, Default, Clone, Hash)]
 pub struct Register {
     entries: BTreeMap<String, Entry>,
+    /// The only name in the last sentence, and whether that sentence opened with it.
+    only: Option<(String, bool)>,
+    /// Surnames that carry a title somewhere: [with a man's, with a woman's].
+    titled: BTreeMap<String, [bool; 2]>,
 }
 
 impl Register {
@@ -99,6 +139,10 @@ impl Register {
 
             if let Some(masculine) = titled {
                 entry.established = true;
+                if let Some((_, surname)) = mention.normalized.rsplit_once('_') {
+                    self.titled.entry(surname.to_string()).or_default()[usize::from(!masculine)] =
+                        true;
+                }
                 if masculine {
                     entry.masculine += TITLE;
                     entry.masculine_title = true;
@@ -121,6 +165,7 @@ impl Register {
                 entry.established = true;
             }
             entry.sightings += 1;
+            entry.voiced += u32::from(voices(sentence, [mention.start, mention.end], pack));
             entry.inside += u32::from(
                 preceded_by(sentence, mention.start, CONTAINERS)
                     || stands_at(sentence, mention.start),
@@ -133,6 +178,70 @@ impl Register {
         }
 
         self.learn_from_unambiguous_pronouns(sentence, mentions, pronouns, pack);
+        if lists(pack.subject_pronouns, "she") {
+            self.weigh_pronouns(sentence, mentions, pronouns);
+        }
+    }
+
+    /// Weigh every “he” and “her” by where it stands. The weights are a logistic fit over names
+    /// whose title or given name settles the matter: “his” right after a name is far better
+    /// evidence than a second “he”, which is often somebody the named person looks at.
+    fn weigh_pronouns(
+        &mut self,
+        sentence: &str,
+        mentions: &[&EntityCandidate],
+        pronouns: &[(&str, usize)],
+    ) {
+        for mention in mentions {
+            let entry = self.entries.entry(mention.normalized.clone()).or_default();
+            entry
+                .leaning
+                .get_or_insert_with(|| match super::given::gender(&mention.normalized) {
+                    Some(Gender::Feminine) => GIVEN,
+                    Some(Gender::Masculine) => -GIVEN,
+                    None => 0,
+                });
+        }
+        let opens = |m: &EntityCandidate| sentence[..m.start].split_whitespace().nth(1).is_none();
+        let mut first = true;
+        for &(pronoun, start) in pronouns {
+            // Weights are [right after a name that opens the sentence, after another name, later
+            // pronouns of the first, later pronouns of the second].
+            let (weights, side) = match pronoun.to_ascii_lowercase().as_str() {
+                "she" => ([88, 74, 31, 3], 0),
+                "he" => ([88, 74, 31, 3], 1),
+                "her" => ([81, 91, 14, 32], 0),
+                "hers" => ([158, 144, 12, 33], 0),
+                "his" => ([158, 144, 12, 33], 1),
+                "herself" => ([242, 212, 34, 7], 0),
+                "himself" => ([242, 212, 34, 7], 1),
+                "him" => ([0; 4], 1),
+                _ => continue,
+            };
+            let mut before = mentions.iter().filter(|m| m.end <= start);
+            let (name, weight) = if let Some(only) = before.next() {
+                if before.any(|m| m.normalized != only.normalized) {
+                    continue;
+                }
+                let at = 2 * usize::from(!first) + usize::from(!opens(only));
+                (&only.normalized, weights[at])
+            } else if !(first && mentions.is_empty()) {
+                continue;
+            } else if let Some((name, opened)) = &self.only {
+                (name, if *opened { 110 } else { 57 })
+            } else {
+                break;
+            };
+            first = false;
+            if let Some(entry) = self.entries.get_mut(name) {
+                let total = &mut entry.pronouns[side];
+                *total = total.saturating_add(weight).min(i32::MAX / 4_000);
+            }
+        }
+        self.only = mentions
+            .split_first()
+            .filter(|(only, rest)| rest.iter().all(|m| m.normalized == only.normalized))
+            .map(|(only, _)| (only.normalized.clone(), opens(only)));
     }
 
     // Learning requires a unique preceding name because a mistaken referent affects the entire document.
@@ -181,7 +290,7 @@ impl Register {
     pub fn is_person(&self, name: &str) -> bool {
         self.entries
             .get(name)
-            .is_some_and(|e| Entry::wins(e.personal(), e.thing()))
+            .is_some_and(|e| Entry::wins(e.person(), e.thing()))
     }
 
     /// Whether a title or at least two pronouns mark the name as a person's.
@@ -194,7 +303,7 @@ impl Register {
     pub fn is_thing(&self, name: &str) -> bool {
         self.entries
             .get(name)
-            .is_some_and(|e| Entry::wins(e.thing(), e.personal()))
+            .is_some_and(|e| Entry::wins(e.thing(), e.person()))
     }
 
     /// Whether a name without a title is often somewhere to be, more often than “he” or “she”
@@ -214,7 +323,26 @@ impl Register {
     }
 
     pub fn gender(&self, name: &str) -> Option<Gender> {
-        self.entries.get(name).and_then(Entry::gender)
+        self.gender_of(name, self.entries.get(name)?)
+    }
+
+    /// A bare surname goes by the titles it carries elsewhere: “Darcy” is Mr. Darcy, and where
+    /// there is a Mrs. Darcy too it is still more often the man.
+    fn gender_of(&self, name: &str, entry: &Entry) -> Option<Gender> {
+        let titled = match self.titled.get(name) {
+            Some([true, false]) => return (!entry.is_thing()).then_some(Gender::Masculine),
+            Some([true, true]) => -GIVEN / 2,
+            Some([false, true]) => GIVEN / 2,
+            _ => return entry.gender(),
+        };
+        let Some(leaning) = entry.leaning else {
+            return entry.gender();
+        };
+        Entry {
+            leaning: Some(leaning + titled),
+            ..entry.clone()
+        }
+        .gender()
     }
 
     pub(crate) fn title_gender(&self, name: &str) -> Option<Gender> {
@@ -232,6 +360,12 @@ impl Register {
         match gender {
             Gender::Feminine => entry.feminine += TITLE,
             Gender::Masculine => entry.masculine += TITLE,
+        }
+        if let Some(leaning) = &mut entry.leaning {
+            *leaning += match gender {
+                Gender::Feminine => GIVEN,
+                Gender::Masculine => -GIVEN,
+            };
         }
     }
 
@@ -256,12 +390,18 @@ impl Register {
             return false;
         };
 
-        entry.established && entry.allows(class)
+        entry.established
+            && match class {
+                PronounClass::Masculine => self.gender(referent) == Some(Gender::Masculine),
+                PronounClass::Feminine => self.gender(referent) == Some(Gender::Feminine),
+                PronounClass::Neuter => entry.is_thing(),
+                PronounClass::Plural => false,
+            }
     }
 
     /// Whether a pronoun's gender contradicts everything known about a person.
     pub fn excludes(&self, pronoun: &str, referent: &str, pack: &LanguagePack) -> bool {
-        let gender = self.entries.get(referent).and_then(Entry::gender);
+        let gender = self.gender(referent);
         match classify(pronoun, pack) {
             Some(PronounClass::Masculine) => gender == Some(Gender::Feminine),
             Some(PronounClass::Feminine) => gender == Some(Gender::Masculine),
@@ -323,6 +463,40 @@ fn is_subject_pronoun(word: &str, pack: &LanguagePack) -> bool {
             .any(|p| word.eq_ignore_ascii_case(p))
 }
 
+/// Whether a reporting verb beside the name joins it to a quotation: `” said Clare`,
+/// `” Clare said` or `Clare said, “`.
+fn voices(sentence: &str, [start, end]: [usize; 2], pack: &LanguagePack) -> bool {
+    let verb = |word: &str| lists(pack.speech_verbs, word);
+    let head = sentence[..start].trim_end();
+    let last = head
+        .rsplit(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    if verb(last) {
+        return head[..head.len() - last.len()]
+            .trim_end()
+            .ends_with(is_speech_closer);
+    }
+    let tail = sentence[end..].trim_start();
+    let next = tail
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    verb(next)
+        && (head.ends_with(is_speech_closer)
+            || tail[next.len()..]
+                .trim_start_matches([',', ':', ' ', '\n'])
+                .starts_with(is_speech_opener))
+}
+
+fn is_speech_closer(c: char) -> bool {
+    matches!(c, '”' | '"' | '’' | '\'' | '»')
+}
+
+fn is_speech_opener(c: char) -> bool {
+    matches!(c, '“' | '"' | '‘' | '\'' | '«')
+}
+
 /// Whether “at” before `start` is where something is, rather than what someone looks or laughs at.
 fn stands_at(sentence: &str, start: usize) -> bool {
     const AIMED: &[&str] = &[
@@ -346,4 +520,54 @@ fn preceded_by(sentence: &str, start: usize, words: &[&str]) -> bool {
         .split_whitespace()
         .next_back()
         .is_some_and(|word| lists(words, word.trim_matches(|c: char| !c.is_alphanumeric())))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::types::{Gender, Options};
+
+    fn gender(text: &str, id: &str) -> Option<Gender> {
+        let document = crate::heuristic::analyze_document(text, &Options::default()).unwrap();
+        let person = document.characters.iter().find(|c| c.id == id);
+        person.unwrap_or_else(|| panic!("no {id}")).gender
+    }
+
+    #[test]
+    fn somebody_a_named_person_looks_at_does_not_settle_who_they_are() {
+        let text = "Frederick saw that she was tired. Frederick thought she looked pale. \
+                    “Sit down,” said Frederick.";
+        assert_eq!(gender(text, "frederick"), Some(Gender::Masculine));
+    }
+
+    #[test]
+    fn a_title_vouches_for_the_bare_surname() {
+        let glances = "Darcy saw that she was tired. ".repeat(40);
+        let text = format!("Mr. Darcy came in. {glances}“Sit down,” said Darcy.");
+        assert_ne!(gender(&text, "mr_darcy"), Some(Gender::Feminine));
+        let document = crate::heuristic::analyze_document(&text, &Options::default()).unwrap();
+        assert!(document.characters.iter().all(|c| c.id != "darcy"));
+    }
+
+    #[test]
+    fn a_foreign_title_does_not_split_a_man_from_his_full_name() {
+        let text = "Jarvis Lorry came in. Mr. Lorry sat down. “Ah, Monsieur Lorry,” said Anna. \
+                    Monsieur Lorry rose. “Good day,” said Mr. Lorry.";
+        let document = crate::heuristic::analyze_document(text, &Options::default()).unwrap();
+        assert!(document.characters.iter().all(|c| c.id != "mr_lorry"));
+    }
+
+    #[test]
+    fn a_surname_takes_the_gender_of_its_own_possessive() {
+        let text = "Winterbourne put on his hat. Winterbourne took his stick. \
+                    “Come along,” said Winterbourne.";
+        assert_eq!(gender(text, "winterbourne"), Some(Gender::Masculine));
+    }
+
+    #[test]
+    fn one_neuter_pronoun_does_not_unmake_a_person_who_speaks() {
+        let text = "Archer opened the letter; it was short. “Bad news,” said Archer. \
+                    “We must go,” said Archer. “At once,” said Archer.";
+        let document = crate::heuristic::analyze_document(text, &Options::default()).unwrap();
+        assert!(document.characters.iter().any(|c| c.id == "archer"));
+    }
 }

@@ -1,9 +1,9 @@
 use super::{speech, Identity, People};
-use crate::heuristic::dialogue::quotes::is_quote_mark;
+use crate::heuristic::dialogue::quotes::{has_paired_quote_marks, is_quote_mark};
 use crate::heuristic::dialogue::{resumes, QuoteMerging, REPORTING_GAP_BYTES};
 use crate::heuristic::entities::coreference::Document;
 use crate::heuristic::pack::{among, lists, ENGLISH};
-use crate::text::{ceil_char_boundary, paragraph_break};
+use crate::text::{ceil_char_boundary, marked_paragraphs, paragraph_break};
 use crate::DialogueLine;
 
 const MAX_GROUP_PARTS: usize = 4;
@@ -33,7 +33,8 @@ pub(super) fn recover(
     people: &People<'_>,
     lines: Vec<DialogueLine>,
 ) -> Vec<DialogueLine> {
-    let raw = fragments(text, document);
+    let marked = &*marked_paragraphs(text);
+    let raw = fragments(marked, document);
     let mut proposals = Vec::with_capacity(lines.len());
     let mut next_original = 0;
     let mut last_end = 0;
@@ -99,14 +100,14 @@ pub(super) fn recover(
             a.saturating_sub(REPORTING_GAP_BYTES),
         ));
         let following = &text[b..near_end];
-        let preceding = &text[near_start..a];
+        let preceding = &marked[near_start..a];
         let anchored = proposal.line.tag_span.is_some() || report.is_some_and(|cue| cue.named);
         proposal.excluded = silent_tag(following)
             || !anchored
                 && previous == near_start
                 && !paragraph_break(preceding)
                 && silent_tag(preceding)
-            || non_speech(text, [a, b], anchored);
+            || non_speech(marked, [a, b], anchored);
         if proposal.excluded {
             proposal.keep = false;
             continue;
@@ -116,6 +117,7 @@ pub(super) fn recover(
             proposal.keep = true;
             attach(people, &mut proposal.line, cue);
         }
+        proposal.keep = proposal.keep || introduced(&marked[near_start..a], content);
     }
     proposals.dedup_by(|next, previous| {
         let same = !previous.excluded
@@ -137,6 +139,7 @@ pub(super) fn recover(
             let [left, right] = [&pair[0], &pair[1]];
             if left.excluded
                 || right.excluded
+                || answered(text, &left.line, &right.line)
                 || left
                     .report_after
                     .zip(right.report_after)
@@ -144,11 +147,11 @@ pub(super) fn recover(
             {
                 return None;
             }
-            seam(text, people, &left.line, &right.line).or_else(|| {
+            seam(marked, people, &left.line, &right.line).or_else(|| {
                 (left.keep
                     && right.keep
                     && resumes(
-                        text,
+                        marked,
                         &left.line,
                         &right.line,
                         &ENGLISH,
@@ -252,7 +255,18 @@ fn paragraph_continuation(text: &str, left: &DialogueLine, right: &DialogueLine)
     let fragment = &text[a..end];
     fragment.starts_with(['"', '“', '„', '«', '「'])
         && fragment.chars().next() == text[start..b].chars().next()
-        && !paired(fragment)
+        && !has_paired_quote_marks(fragment)
+}
+
+/// Whether the narration between two quotations reports the second one alone, the first being a
+/// finished utterance that its own clause already introduced:
+/// `When Pooh asked, “How?” Robin said, “In the usual way.”`
+fn answered(text: &str, left: &DialogueLine, right: &DialogueLine) -> bool {
+    let introduced = left.tag_span.is_some_and(|tag| tag[1] <= left.span[0]);
+    let finished =
+        speech::quote_content(&text[left.span[0]..left.span[1]]).ends_with(['?', '!', '.']);
+    let gap = text.get(left.span[1]..right.span[0]).unwrap_or_default();
+    introduced && finished && gap.trim_end().ends_with([',', ':'])
 }
 
 fn independently_reported(text: &str, first: speech::Report, second: speech::Report) -> bool {
@@ -442,7 +456,7 @@ fn fragments(text: &str, document: &Document<'_>) -> Vec<[usize; 2]> {
     ranges.extend(speech::paired_single_quotes(text, true));
     ranges.retain(|&[a, b]| {
         let raw = &text[a..b];
-        paired(raw)
+        has_paired_quote_marks(raw)
             && raw.len() <= 12_000
             && !paragraph_break(raw)
             && speech::quote_content(raw).chars().any(char::is_alphabetic)
@@ -451,24 +465,76 @@ fn fragments(text: &str, document: &Document<'_>) -> Vec<[usize; 2]> {
     ranges
 }
 
-fn paired(text: &str) -> bool {
-    matches!(
-        (text.chars().next(), text.chars().next_back()),
-        (Some('"'), Some('"'))
-            | (Some('“' | '„'), Some('”'))
-            | (Some('«'), Some('»'))
-            | (Some('「'), Some('」'))
-            | (Some('‘'), Some('’'))
-            | (Some('\''), Some('\''))
-    )
-}
-
 fn boundary_before(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;
     }
     at
+}
+
+/// Nouns and verbs whose quotation is read, sung or thought rather than spoken.
+const UNSPOKEN_LEADS: [&str; 23] = [
+    "illustration",
+    "sign",
+    "signed",
+    "register",
+    "reads",
+    "read",
+    "inscription",
+    "inscribed",
+    "telegram",
+    "letter",
+    "note",
+    "headline",
+    "placard",
+    "printed",
+    "wrote",
+    "written",
+    "memoranda",
+    "song",
+    "title",
+    "thought",
+    "think",
+    "thinking",
+    "meant",
+];
+
+/// Whether narration leads into a quotation that no reporting clause was read for: a whole
+/// utterance after a comma, colon or dash (`a voice chanted out of the dusk: “Why?”`), or words
+/// that directly follow a verb of speaking (`Laura had to say “yes”`).
+fn introduced(before: &str, content: &str) -> bool {
+    let lead = before.trim_end();
+    if paragraph_break(&before[lead.len()..]) && !lead.ends_with([':', '—', '–', '-']) {
+        return false;
+    }
+    let mut words = lead
+        .rsplit(|c: char| !c.is_alphabetic())
+        .filter(|word| !word.is_empty());
+    if words
+        .clone()
+        .take(4)
+        .any(|word| lists(&UNSPOKEN_LEADS, word))
+    {
+        return false;
+    }
+    let capital = content
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .starts_with(|c: char| c.is_uppercase() || c.is_numeric());
+    let finished = content.ends_with(['.', '!', '?', '…', '—', '-']);
+    if lead.ends_with([',', ':', '—', '–']) || lead.ends_with("--") {
+        return capital && finished;
+    }
+    let verb = words.find(|word| !word.ends_with("ly") && *word != "out");
+    lead.ends_with(char::is_alphabetic)
+        && verb.is_some_and(|word| {
+            lists(ENGLISH.speech_verbs, word)
+                && if among(&["called", "call", "calls"], word) {
+                    content.ends_with(['!', '?'])
+                } else {
+                    capital && finished || content.split_whitespace().nth(3).is_none()
+                }
+        })
 }
 
 fn silent_tag(tail: &str) -> bool {
@@ -750,6 +816,20 @@ mod tests {
     }
 
     #[test]
+    fn plain_single_quotes_give_the_same_turns_as_double_ones() {
+        let double = "“I have the key,” said Nora.\n\n“Then open the door, Tom's waiting.”\n\n“Not yet!” Nora whispered. “Listen.”\n\n“To what?” asked Tom.\n";
+        let single = double.replace(['“', '”'], "'");
+        let turns = |text: &str| -> Vec<_> {
+            lines(text, QuoteMerging::Reconstructed)
+                .into_iter()
+                .map(|line| (line.spoken_spans.len(), line.speaker))
+                .collect()
+        };
+        assert_eq!(turns(double).len(), 5);
+        assert_eq!(turns(&single), turns(double));
+    }
+
+    #[test]
     fn a_straight_single_quote_keeps_its_attribution_on_the_predicate() {
         let text = "Nora said: 'I carried the box.' She waited.";
         let doc = crate::analyze_document(text, &Options::default()).unwrap();
@@ -849,5 +929,96 @@ mod tests {
         };
         assert_eq!(count(QuoteMerging::Continuation), 10);
         assert_eq!(count(QuoteMerging::Reconstructed), 16);
+    }
+
+    fn speakers(text: &str) -> Vec<(String, Option<String>)> {
+        let document =
+            crate::heuristic::analyze_document(text, &crate::types::Options::default()).unwrap();
+        let lines = document.dialogue.lines;
+        lines
+            .into_iter()
+            .map(|l| {
+                let [start, end] = l.spoken_spans[0];
+                (text[start..end].to_string(), l.speaker)
+            })
+            .collect()
+    }
+
+    fn speaker_of(text: &str, words: &str) -> Option<String> {
+        let all = speakers(text);
+        let line = all.iter().find(|(said, _)| said.contains(words));
+        line.unwrap_or_else(|| panic!("{words} is not a line in {all:?}"))
+            .1
+            .clone()
+    }
+
+    #[test]
+    fn speakers_do_not_depend_on_how_paragraphs_are_set_apart() {
+        let paragraphs = [
+            "Nora opened the door. Marco was waiting on the step.",
+            "“Can you stay?” asked Nora.",
+            "“Yes,” said Marco.",
+            "“Good.”",
+            "“Thank you.”",
+            "“There is soup.”",
+            "“I ate already.”",
+        ];
+        let named = |text: &str| -> Vec<_> { speakers(text).into_iter().map(|(_, s)| s).collect() };
+        let apart = named(&paragraphs.join("\n\n"));
+        let expected = ["nora", "marco", "nora", "marco", "nora", "marco"];
+        assert_eq!(apart, expected.map(|s| Some(s.to_string())));
+        assert_eq!(named(&paragraphs.join("\n")), apart);
+        assert_eq!(named(&paragraphs.join("\r\n")), apart);
+        let chapter = format!("CHAPTER ONE\n\n{}\n\n", paragraphs.join("\n"));
+        assert_eq!(named(&chapter), apart);
+    }
+
+    #[test]
+    fn a_given_name_beside_its_full_name_is_still_one_person() {
+        let full = "Miss Harriet Smith walked to the gate and she waited. ".repeat(5);
+        let text = format!(
+            "{full}Harriet Smith’s visit was short, and Harriet knew it. She smiled.\n\n\
+             “I must go,” said Harriet.\n\nHarriet loved Robert Martin."
+        );
+        assert_eq!(
+            speaker_of(&text, "I must go").as_deref(),
+            Some("harriet_smith")
+        );
+        let analysis = crate::analyze(&text, &crate::types::Options::default()).unwrap();
+        let subjects: Vec<_> = analysis.aggregates.iter().map(|a| &a.subject).collect();
+        assert!(
+            subjects.iter().any(|s| *s == "harriet_smith"),
+            "{subjects:?}"
+        );
+        assert!(subjects.iter().all(|s| *s != "harriet"), "{subjects:?}");
+    }
+
+    #[test]
+    fn a_title_alone_or_a_described_name_reports_a_line() {
+        let text = "Professor de Worms sat down. “It is late,” said the Professor.\n\n\
+                    “Then go home,” said the burly Moze.";
+        assert_eq!(
+            speaker_of(text, "It is late").as_deref(),
+            Some("professor_de_worms")
+        );
+        assert_eq!(speaker_of(text, "Then go home").as_deref(), Some("moze"));
+    }
+
+    #[test]
+    fn a_person_seen_acting_beside_speech_can_say_it() {
+        let text = "I knocked at the lodge. An old woman came and opened the door.\n\n\
+                    “What do you want?” she said.";
+        let speaker = speaker_of(text, "What do you want");
+        assert!(
+            speaker.as_deref().is_some_and(|s| s.contains("woman")),
+            "{speaker:?}"
+        );
+    }
+
+    #[test]
+    fn a_question_and_its_answer_in_one_paragraph_have_two_speakers() {
+        let text = "Anna asked, “Is it far?” Peter said, “Not very.”";
+        assert_eq!(speaker_of(text, "Is it far").as_deref(), Some("anna"));
+        assert_eq!(speaker_of(text, "Not very").as_deref(), Some("peter"));
     }
 }

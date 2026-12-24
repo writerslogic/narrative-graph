@@ -1,13 +1,19 @@
 use super::analysis::{convert_analysis, to_napi_candidate, NapiAnalysis, NapiTripleCandidate};
 use super::evidence::{to_context, NapiResolvedEvidence};
 use super::offsets::{Utf16Offsets, Utf16ToBytes};
+use super::story::{to_napi_story, NapiStory};
 use super::{failure, to_options, NapiOptions};
 use crate::heuristic::{analyze_document_in, analyze_names_and_dialogue_in};
 use crate::types::{
     CharacterMention, CharacterProfile, Dialogue, DocumentAnalysis, FactEvidence, FactOccurrence,
     MentionEvidence, NamesDialogueAnalysis, Proposition, PropositionArgument,
 };
-use crate::{analyze_document_with_syntax_in, SyntaxInference, SyntaxToken};
+use crate::{
+    analyze_document_with_syntax_in, AttributionSource, ReaderEvidence, ReaderIdentity,
+    ReaderQuote, SyntaxInference, SyntaxToken,
+};
+use napi::bindgen_prelude::AsyncTask;
+use napi::{Env, Task};
 use napi_derive::napi;
 
 /// `evidence` fills what the text leaves unresolved and never replaces what it states.
@@ -17,11 +23,188 @@ pub fn analyze_document_napi(
     opts: Option<NapiOptions>,
     evidence: Option<NapiResolvedEvidence>,
 ) -> napi::Result<NapiDocumentAnalysis> {
-    let options = to_options(opts)?;
-    let context = to_context(&text, evidence)?;
-    let document = analyze_document_in(&text, &options, &context).map_err(failure)?;
-    let offsets = Utf16Offsets::new(&text)?;
-    Ok(to_napi_document(document, &offsets))
+    DocumentTask::new(text, opts, evidence)?.compute()
+}
+
+#[napi(ts_return_type = "Promise<NapiDocumentAnalysis>")]
+pub fn analyze_document_async_napi(
+    text: String,
+    opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
+) -> napi::Result<AsyncTask<DocumentTask>> {
+    Ok(AsyncTask::new(DocumentTask::new(text, opts, evidence)?))
+}
+
+pub struct DocumentTask {
+    text: String,
+    options: crate::Options,
+    evidence: Option<NapiResolvedEvidence>,
+}
+
+impl DocumentTask {
+    fn new(
+        text: String,
+        opts: Option<NapiOptions>,
+        evidence: Option<NapiResolvedEvidence>,
+    ) -> napi::Result<Self> {
+        crate::error::check_text_len(&text).map_err(failure)?;
+        Ok(Self {
+            text,
+            options: to_options(opts)?,
+            evidence,
+        })
+    }
+}
+
+impl Task for DocumentTask {
+    type Output = NapiDocumentAnalysis;
+    type JsValue = NapiDocumentAnalysis;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let context = to_context(&self.text, self.evidence.take())?;
+        let document = analyze_document_in(&self.text, &self.options, &context).map_err(failure)?;
+        let offsets = Utf16Offsets::new(&self.text)?;
+        Ok(to_napi_document(document, &offsets))
+    }
+
+    fn resolve(&mut self, _: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+#[napi(object)]
+pub struct NapiReaderIdentity {
+    pub id: String,
+    pub aliases: Vec<String>,
+}
+
+#[napi(object)]
+pub struct NapiReaderQuote {
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<f64>,
+    pub quote: String,
+    pub speaker: Option<String>,
+}
+
+#[napi(object)]
+pub struct NapiReaderEvidence {
+    pub identities: Vec<NapiReaderIdentity>,
+    pub quotes: Vec<NapiReaderQuote>,
+}
+
+#[napi(object)]
+pub struct NapiReaderAttribution {
+    #[napi(ts_type = "[number, number]")]
+    pub span: Vec<u32>,
+    pub speaker: Option<String>,
+    pub confidence: Option<f64>,
+    #[napi(ts_type = "'graph' | 'reader'")]
+    pub source: String,
+}
+
+#[napi(object)]
+pub struct NapiReaderDialogue {
+    pub identities: Vec<NapiReaderIdentity>,
+    pub lines: Vec<NapiReaderAttribution>,
+}
+
+pub struct ReaderDialogueTask {
+    text: String,
+    options: crate::Options,
+    reader: NapiReaderEvidence,
+}
+
+impl Task for ReaderDialogueTask {
+    type Output = NapiReaderDialogue;
+    type JsValue = NapiReaderDialogue;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let reader = reader_from_utf16(
+            &self.text,
+            std::mem::take(&mut self.reader.identities),
+            std::mem::take(&mut self.reader.quotes),
+        )?;
+        let graph = crate::analyze_document(&self.text, &self.options).map_err(failure)?;
+        let result = graph
+            .reconcile_reader_dialogue(&self.text, &reader)
+            .map_err(failure)?;
+        let offsets = Utf16Offsets::new(&self.text)?;
+        Ok(NapiReaderDialogue {
+            identities: result
+                .identities
+                .into_iter()
+                .map(|person| NapiReaderIdentity {
+                    id: person.id,
+                    aliases: person.aliases,
+                })
+                .collect(),
+            lines: result
+                .lines
+                .into_iter()
+                .map(|line| NapiReaderAttribution {
+                    span: offsets.span(line.span),
+                    speaker: line.speaker,
+                    confidence: line.confidence.map(f64::from),
+                    source: match line.source {
+                        AttributionSource::Graph => "graph",
+                        AttributionSource::Reader => "reader",
+                    }
+                    .into(),
+                })
+                .collect(),
+        })
+    }
+
+    fn resolve(&mut self, _: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+/// Reconcile an external reader's dialogue with Graph on the worker pool. All ranges use UTF-16.
+#[napi(ts_return_type = "Promise<NapiReaderDialogue>")]
+pub fn analyze_reader_dialogue_napi(
+    text: String,
+    reader: NapiReaderEvidence,
+    opts: Option<NapiOptions>,
+) -> napi::Result<AsyncTask<ReaderDialogueTask>> {
+    crate::error::check_text_len(&text).map_err(failure)?;
+    Ok(AsyncTask::new(ReaderDialogueTask {
+        text,
+        options: to_options(opts)?,
+        reader,
+    }))
+}
+
+fn reader_from_utf16(
+    text: &str,
+    identities: Vec<NapiReaderIdentity>,
+    quotes: Vec<NapiReaderQuote>,
+) -> napi::Result<ReaderEvidence> {
+    let offsets = Utf16ToBytes::new(text);
+    let quotes = quotes
+        .into_iter()
+        .map(|quote| {
+            let span = offsets.span(&quote.span).ok_or_else(|| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    "Reader quote is outside the source",
+                )
+            })?;
+            Ok(ReaderQuote {
+                span,
+                quote: quote.quote,
+                speaker: quote.speaker,
+            })
+        })
+        .collect::<napi::Result<_>>()?;
+    let identities = identities
+        .into_iter()
+        .map(|person| ReaderIdentity {
+            id: person.id,
+            aliases: person.aliases,
+        })
+        .collect();
+    Ok(ReaderEvidence { identities, quotes })
 }
 
 /// Read character mentions and attributed dialogue lines without events or relations.
@@ -110,6 +293,8 @@ pub struct NapiDocumentAnalysis {
     pub attributes: Vec<NapiAttributeEvidence>,
     pub propositions: Vec<NapiProposition>,
     pub proposition_links: Vec<NapiPropositionLink>,
+    /// What turns and scenes show beyond who speaks. English only.
+    pub story: NapiStory,
 }
 
 #[napi(object)]
@@ -372,6 +557,7 @@ pub(super) fn to_napi_document(
         attributes,
         propositions,
         proposition_links,
+        story,
     } = document;
     NapiDocumentAnalysis {
         analysis: convert_analysis(analysis, offsets),
@@ -449,6 +635,7 @@ pub(super) fn to_napi_document(
                 cue: offsets.span(l.cue),
             })
             .collect(),
+        story: to_napi_story(story, offsets),
     }
 }
 

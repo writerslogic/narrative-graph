@@ -11,6 +11,7 @@ pub enum NarrativeGraphError {
     InvalidPassage(usize),
     InvalidEvidenceSpan([usize; 2]),
     InvalidEvidenceConfidence(f32),
+    InvalidReaderEvidence,
     /// The flag given to [`Context::with_cancellation`](crate::Context::with_cancellation) was set.
     Cancelled,
     /// Bytes given as a Universal Dependencies parser model are not one.
@@ -58,6 +59,7 @@ impl fmt::Display for NarrativeGraphError {
                 f,
                 "Evidence confidence must be between 0.0 and 1.0, got {value}"
             ),
+            NarrativeGraphError::InvalidReaderEvidence => write!(f, "Invalid reader identities"),
             NarrativeGraphError::Cancelled => write!(f, "Extraction was cancelled"),
             NarrativeGraphError::InvalidParserModel(reason) => {
                 write!(f, "Invalid parser model: {reason}")

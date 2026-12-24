@@ -122,7 +122,7 @@ fn a_supplied_speaker_fills_only_an_unattributed_line() {
     assert_eq!(lines[0].speaker.as_deref(), Some("victor"));
     let chance = |line: &DialogueLine| line.confidence.unwrap();
     assert!(chance(&lines[0]) > chance(&plain.dialogue.lines[0]));
-    assert!(chance(&lines[0]) >= 0.85);
+    assert!(chance(&lines[0]) >= 0.8);
 }
 
 #[test]

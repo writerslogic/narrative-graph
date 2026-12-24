@@ -39,6 +39,18 @@ pub fn is_speech_mark(c: char) -> bool {
     c == SINGLE_OPENER || is_quote_mark(c)
 }
 
+pub(in crate::heuristic) fn has_paired_quote_marks(text: &str) -> bool {
+    matches!(
+        (text.chars().next(), text.chars().next_back()),
+        (Some('"'), Some('"'))
+            | (Some('“' | '„'), Some('”'))
+            | (Some('«'), Some('»'))
+            | (Some('「'), Some('」'))
+            | (Some('‘'), Some('’'))
+            | (Some('\''), Some('\''))
+    )
+}
+
 const REPORTING: [&str; 8] = [
     "said",
     "says",
@@ -83,7 +95,14 @@ pub(crate) struct Carry {
     open: Option<char>,
     previous_end: usize,
     paragraph_break: usize,
+    /// Each line is a paragraph, so one line break separates as a blank line does elsewhere.
+    line_paragraphs: bool,
+    /// The quotations of a text that marks speech with `'`; empty for any other text.
+    singles: Vec<[usize; 2]>,
 }
+
+/// Fewer closing marks than this do not show that a text marks speech with `'`.
+const MIN_SINGLE_CLOSERS: usize = 3;
 
 /// One sentence's quotations, as [`Carry::scan`] reads them.
 pub(crate) struct Scanned {
@@ -97,10 +116,14 @@ pub(crate) struct Scanned {
 
 impl Carry {
     pub(crate) fn new(text: &str) -> Self {
+        let line_paragraphs = crate::text::lines_are_paragraphs(text);
         Self {
             open: None,
             previous_end: 0,
-            paragraph_break: if crate::heuristic::context::has_blank_line(text) {
+            singles: straight_single_speech(text),
+            line_paragraphs,
+            paragraph_break: if crate::heuristic::context::has_blank_line(text) && !line_paragraphs
+            {
                 2
             } else {
                 1
@@ -119,8 +142,29 @@ impl Carry {
         let breaks = text[self.previous_end..start]
             .bytes()
             .filter(|&c| c == b'\n')
-            .count();
+            .count()
+            * (1 + usize::from(self.line_paragraphs));
         let paragraph_start = breaks >= self.paragraph_break;
+        if !self.singles.is_empty() {
+            let end = start + sentence.len();
+            self.previous_end = end;
+            let first = self.singles.partition_point(|span| span[1] <= start);
+            let inside = self.singles[first..].iter().take_while(|s| s[0] < end);
+            let open_at_end = inside.clone().any(|span| span[1] > end);
+            return Scanned {
+                opened: inside.clone().any(|span| span[0] < start),
+                quotes: QuoteMap {
+                    ranges: inside
+                        .map(|&[a, b]| (a.max(start) - start, b.min(end) - start))
+                        .collect(),
+                    open_at_end,
+                    opener_at_end: open_at_end.then_some('\''),
+                    turn: false,
+                },
+                paragraph_start,
+                breaks,
+            };
+        }
         // A quote left open continues onto a new line unless that line opens with its own mark.
         let opened = self.open.filter(|&opener| {
             !paragraph_start
@@ -138,9 +182,118 @@ impl Carry {
     }
 }
 
+/// The quotations of a text whose speech stands between straight single quotes, or none when it
+/// uses other marks. A straight single quote is also an apostrophe, so the text as a whole decides.
+fn straight_single_speech(text: &str) -> Vec<[usize; 2]> {
+    let ends_speech = |at: usize| {
+        text[..at].ends_with([',', '.', '!', '?', ';', ':', '-', '\u{2014}', ')', '_'])
+            && !text[at + 1..].starts_with(char::is_alphanumeric)
+    };
+    let closers = text
+        .match_indices('\'')
+        .filter(|&(at, _)| ends_speech(at))
+        .count();
+    let others = text.matches(['"', '\u{201C}', SINGLE_OPENER, '\u{AB}', '\u{201E}']);
+    if closers < MIN_SINGLE_CLOSERS || closers <= others.count() {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    let mut paragraphs = paragraphs(text).peekable();
+    while let Some([from, to]) = paragraphs.next() {
+        let continues = paragraphs
+            .peek()
+            .is_some_and(|next| text[next[0]..].starts_with('\''));
+        let marks: Vec<usize> = text[from..to]
+            .match_indices('\'')
+            .map(|(at, _)| from + at)
+            .collect();
+        let opens = |at: usize| {
+            let before = text[from..at].chars().next_back();
+            let after = &text[at + 1..to];
+            let bound = before.map_or(true, |c| matches!(c, ',' | ':' | '-' | '\u{2014}' | '('));
+            let word = after
+                .split(|c: char| !c.is_alphabetic())
+                .next()
+                .unwrap_or("");
+            (bound || before.is_some_and(char::is_whitespace) && !is_elided(word))
+                && after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '\'' | '"'))
+        };
+        let mut i = 0;
+        while let Some(&start) = marks.get(i) {
+            i += 1;
+            if !opens(start) {
+                continue;
+            }
+            // A mark after a letter may be an apostrophe (`wi' the`), so it ends only a phrase quoted
+            // in mid-clause (`the 'fragile' label`) or one that no punctuated mark ends.
+            let rest = &marks[i..];
+            let punctuated = rest.iter().position(|&at| ends_speech(at));
+            let phrase = text[from..start]
+                .trim_end()
+                .ends_with(|c: char| c.is_alphanumeric());
+            let limit = punctuated.unwrap_or(rest.len());
+            let bare = rest[..limit].iter().position(|&at| {
+                !text[at + 1..].starts_with(char::is_alphanumeric)
+                    && (punctuated.is_none()
+                        || phrase && rest[..limit].iter().any(|&next| next > at && opens(next)))
+            });
+            if let Some(n) = bare.or(punctuated) {
+                spans.push([start, rest[n] + 1]);
+                i += n + 1;
+            } else if continues {
+                spans.push([start, to]);
+                break;
+            }
+        }
+    }
+    spans
+}
+
+/// Whether a word written after `'` has lost its opening letters (`'tis`) and is not quoted.
+fn is_elided(word: &str) -> bool {
+    const ELIDED: [&str; 12] = [
+        "tis", "twas", "twere", "twill", "twould", "em", "ee", "til", "cause", "bout", "round",
+        "un",
+    ];
+    ELIDED.iter().any(|e| e.eq_ignore_ascii_case(word))
+}
+
+/// The paragraphs of `text` without the space around them: its lines when it has no blank line.
+fn paragraphs(text: &str) -> impl Iterator<Item = [usize; 2]> + '_ {
+    let blank =
+        crate::heuristic::context::has_blank_line(text) && !crate::text::lines_are_paragraphs(text);
+    let mut lines = text.split_inclusive('\n').scan(0, |at, line| {
+        let start = *at;
+        *at += line.len();
+        let body = line.trim();
+        let from = start + (line.len() - line.trim_start().len());
+        Some((!body.is_empty()).then_some([from, from + body.len()]))
+    });
+    std::iter::from_fn(move || {
+        let mut found: Option<[usize; 2]> = None;
+        for line in lines.by_ref() {
+            match (line, &mut found) {
+                (Some(line), None) if !blank => return Some(line),
+                (Some(line), None) => found = Some(line),
+                (Some(line), Some(all)) => all[1] = line[1],
+                (None, Some(_)) => return found,
+                (None, None) => {}
+            }
+        }
+        found
+    })
+}
+
 impl QuoteMap {
     pub(crate) fn ranges(&self) -> &[(usize, usize)] {
         &self.ranges
+    }
+
+    /// Whether a quotation of `sentence` begins with a straight single quote.
+    pub(crate) fn opens_straight(&self, sentence: &str) -> bool {
+        self.ranges
+            .iter()
+            .any(|&(at, _)| sentence[at..].starts_with('\''))
     }
 
     #[cfg(test)]
@@ -589,6 +742,33 @@ mod single_quote_tests {
         assert!(!map.inside(text.find("cried").unwrap()));
         assert!(!map.inside(text.find("it").unwrap()));
         assert!(!map.open_at_end);
+    }
+
+    #[test]
+    fn straight_single_quotes_mark_speech_in_a_text_that_uses_them() {
+        let quoted = |text: &str| -> Vec<String> {
+            super::straight_single_speech(text)
+                .iter()
+                .map(|&[a, b]| text[a..b].to_string())
+                .collect()
+        };
+        let text = "'Wi' all the 'ooman's heart, zon,' he said; 'tis so.\n\nThe boys' hats lay\nby. 'It's James' bag,' said Ann, 'I think.'\n\n'We walked on.\n\n'Then we slept.'\n\nShe read the 'fragile' label, and cried--'Oh, Tom!' Don't.";
+        assert_eq!(
+            quoted(text),
+            [
+                "'Wi' all the 'ooman's heart, zon,'",
+                "'It's James' bag,'",
+                "'I think.'",
+                "'We walked on.",
+                "'Then we slept.'",
+                "'fragile'",
+                "'Oh, Tom!'",
+            ]
+        );
+        assert!(
+            quoted("\"I heard 'No.' and 'Go.' and 'Oh.'\" \"Yes.\" \"So?\" \"No.\"").is_empty()
+        );
+        assert!(quoted("It's the boys' hats, 'tis said.").is_empty());
     }
 
     #[test]

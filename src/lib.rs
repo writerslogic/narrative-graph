@@ -16,14 +16,17 @@ mod parallel;
 pub mod pos;
 mod propositions;
 mod questions;
+mod reader_attribution;
 mod series;
 #[cfg(feature = "model")]
 pub mod speaker_model;
+mod story;
 pub mod syntax;
 mod text;
 pub mod types;
 #[cfg(feature = "ud")]
 pub mod ud;
+mod voice;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
 pub use error::{NarrativeGraphError, Result};
@@ -43,6 +46,10 @@ pub use heuristic::{
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;
 pub use questions::{AskedLine, AskedPerson, SpeakerQuestion};
+pub use reader_attribution::{
+    AttributionSource, ReaderAttribution, ReaderDialogue, ReaderEvidence, ReaderIdentity,
+    ReaderQuote,
+};
 pub use series::{
     ChapterInput, ChapterPosition, ChapterSpan, Series, SeriesAggregate, SeriesDelta,
 };
@@ -50,6 +57,11 @@ pub use series::{
 pub use speaker_model::{
     SpeakerAnalysis, SpeakerCharacter, SpeakerManifest, SpeakerModel, SpeakerPlan,
     SpeakerQuantization, SpeakerQuote, SpeakerWindow, WindowResult,
+};
+pub use story::{
+    AddressTerm, CharacterTrait, Feeling, KnowledgeChange, KnowledgeStep, Movement, MovementKind,
+    Possession, PossessionKind, Presence, Scene, SpeechAct, Story, Thought, TraitKind,
+    TurnEvidence, Untruth, UntruthKind,
 };
 pub use syntax::{Dependency, SyntaxInference, SyntaxKind, SyntaxToken};
 pub use types::{
@@ -60,8 +72,10 @@ pub use types::{
     MentionEvidence, MentionKind, Modality, NamesDialogueAnalysis, Options, Polarity, Proposition,
     PropositionArgument, PropositionKind, PropositionLink, PropositionLinkKind,
     PropositionQualifier, PropositionQualifierKind, PropositionRule, Rejection, RelationshipState,
-    ResolvedMention, ResolvedSpeaker, Selection, SemanticRole, TransferEvidence, TripleCandidate,
+    ResolvedAddressee, ResolvedMention, ResolvedSpeaker, Selection, SemanticRole, TransferEvidence,
+    TripleCandidate,
 };
+pub use voice::{VoiceEvidence, VoiceMode, VoiceResolution, VoiceRole, VoiceRoleKind};
 
 #[cfg(feature = "node-api")]
 pub mod napi_bindings;

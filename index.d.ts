@@ -13,6 +13,8 @@ import type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 export {
   analyzeAsyncNapi,
   analyzeDocumentNapi,
+  analyzeDocumentAsyncNapi,
+  analyzeReaderDialogueNapi,
   analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   analyzeNapi,
@@ -29,8 +31,15 @@ export type { SpeakerCharacter } from './bindings/SpeakerCharacter'
 export type { SpeakerQuote } from './bindings/SpeakerQuote'
 export type { Upos } from './bindings/Upos'
 export type { PosQuality } from './bindings/PosQuality'
+export type { VoiceEvidence } from './bindings/VoiceEvidence.js'
+export type { VoiceMode } from './bindings/VoiceMode.js'
+export type { VoiceResolution } from './bindings/VoiceResolution.js'
+export type { VoiceRole } from './bindings/VoiceRole.js'
+export type { VoiceRoleKind } from './bindings/VoiceRoleKind.js'
+export type DocumentAnalysis = NapiDocumentAnalysis
 
 export type {
+  NapiAddressTerm,
   NapiAggregateTriple,
   NapiAnalysis,
   NapiAskedLine,
@@ -43,36 +52,53 @@ export type {
   NapiChapterSpan,
   NapiCharacterMention,
   NapiCharacterProfile,
+  NapiCharacterTrait,
   NapiConflict,
   NapiDialogue,
   NapiDialogueLine,
   NapiDialogueResponse,
   NapiDocumentAnalysis,
-  NapiNamesDialogueAnalysis,
   NapiEventCandidate,
   NapiFactEvidence,
   NapiFactOccurrence,
   NapiFamilyLink,
+  NapiFeeling,
+  NapiKnowledgeChange,
   NapiKnowledgeFact,
   NapiLockEvidence,
   NapiMentionEvidence,
+  NapiMovement,
+  NapiNamesDialogueAnalysis,
   NapiOptions,
+  NapiPossession,
+  NapiPosSpan,
+  NapiReaderAttribution,
+  NapiReaderDialogue,
+  NapiReaderEvidence,
+  NapiReaderIdentity,
+  NapiReaderQuote,
+  NapiPosTagging,
+  NapiPresence,
   NapiProposition,
   NapiPropositionArgument,
   NapiPropositionLink,
   NapiPropositionQualifier,
-  NapiPosSpan,
-  NapiPosTagging,
   NapiRejection,
+  NapiResolvedAddressee,
   NapiResolvedEvidence,
   NapiResolvedMention,
   NapiResolvedSpeaker,
+  NapiScene,
   NapiSeriesAggregate,
   NapiSeriesDelta,
   NapiSpeakerQuestion,
+  NapiStory,
   NapiSyntaxToken,
+  NapiThought,
   NapiTransferEvidence,
   NapiTripleCandidate,
+  NapiTurnEvidence,
+  NapiUntruth,
 } from './native.js'
 
 export declare class NarrativeSeries {

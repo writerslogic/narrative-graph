@@ -35,6 +35,26 @@ test('document analysis exposes profiles, calibrated facts, and positioned event
   assert.equal(text.slice(...learned.content), 'Nora left')
 })
 
+test('reader dialogue retains confident attribution and validates UTF-16 source quotes', async () => {
+  const { analyzeReaderDialogueNapi } = await import('../../index.mjs')
+  const text = '😀 Mara said, “Wait.”\n\nÉva left.'
+  const reader = {
+    identities: [{ id: 'eva', aliases: ['Éva'] }],
+    quotes: ['Wait.', 'Éva'].map((quote) => {
+      const start = text.indexOf(quote)
+      return { span: [start, start + quote.length], quote, speaker: 'eva' }
+    }),
+  }
+  const result = await analyzeReaderDialogueNapi(text, reader)
+  assert.deepEqual(result.lines.map((line) => [
+    text.slice(...line.span), line.source, line.speaker,
+  ]), [['Wait.', 'graph', 'g:mara'], ['Éva', 'reader', 'r:eva']])
+  await assert.rejects(async () => analyzeReaderDialogueNapi(text, {
+    ...reader,
+    quotes: [{ ...reader.quotes[0], span: [1, 2] }],
+  }), /reader quote is outside/i)
+})
+
 test('names and dialogue mode preserves linked mentions and spoken spans', async () => {
   const { analyzeDocumentNapi, analyzeNamesAndDialogueNapi } = await import('../../index.mjs')
   const text = '😀 Nora asked, “Where do you work?” Dev answered, “At the Archive.”'
@@ -534,4 +554,66 @@ test('part-of-speech tags carry UTF-16 ranges and refuse unsupported languages',
   assert.equal(unsupported.status, 'unsupported')
   assert.equal(unsupported.quality ?? undefined, undefined)
   assert.deepEqual(unsupported.spans, [])
+})
+
+test('story evidence maps scenes, states and address to UTF-16', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text =
+    '🦊. Mary Hale stood in the old kitchen. She was afraid of Tom Reed. Tom Reed was a carpenter.\n\n' +
+    '“I was at home, Mary,” Tom lied.\n\nTom found a letter and left the room.\n'
+  const { story } = analyzeDocumentNapi(text)
+  const at = (span) => text.slice(...span)
+  assert.equal(at(story.scenes[0].place), 'the old kitchen')
+  assert.equal(story.scenes[0].present.length, 2)
+  assert.deepEqual([story.feelings[0].emotion, at(story.feelings[0].trigger)], ['fear', 'afraid'])
+  assert.deepEqual([story.traits[0].kind, at(story.traits[0].value)], ['job', 'carpenter'])
+  assert.deepEqual([story.untruths[0].kind, at(story.untruths[0].cue)], ['lie', 'lied'])
+  assert.equal(at(story.turns[0].addressed[0].span), 'Mary')
+  assert.deepEqual([story.possessions[0].kind, at(story.possessions[0].thing)], ['finds', 'a letter'])
+  assert.deepEqual([story.movements[0].kind, at(story.movements[0].trigger)], ['leaves', 'left the room'])
+})
+
+test('structured voice has the same ranges in standalone and chapter views', async () => {
+  const { analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '🦊. Nora met Arun. Nora wrote: “I leave at dawn.” Arun read aloud: “It is late.”'
+  const series = new NarrativeSeries()
+  series.updateChapter(1, 1, 1, text)
+  const voices = analyzeDocumentNapi(text).story.voices
+  assert.deepEqual(series.chapter(1, 1).story.voices, voices)
+  const [written, read] = voices
+  assert.equal(written.mode, 'direct_writing')
+  assert.equal(text.slice(...written.artifact), '“I leave at dawn.”')
+  const author = written.roles.find((role) => role.kind === 'source_author')
+  assert.deepEqual(author.resolution, { status: 'known', characters: ['nora'] })
+  assert.equal(text.slice(...author.evidence[0]), 'Nora wrote')
+  assert.equal(read.mode, 'read_aloud')
+  assert.deepEqual(read.roles.map((role) => role.kind), ['animator'])
+  assert.equal(text.slice(...read.reporting), 'Arun read aloud')
+})
+
+test('async document analysis applies exact addressee feedback and preserves explicit address', async () => {
+  const { analyzeDocumentAsyncNapi, analyzeDocumentNapi } = await import('../../index.mjs')
+  const text = '🦊. Maya saw Inez. Far away, Otto waited. “Come back tomorrow,” Maya said.'
+  const fixture = analyzeDocumentNapi(text)
+  const [line] = fixture.dialogue.lines
+  const quote = line.spokenSpans[0]
+  const addressee = { quote, addressee: 'otto', confidence: 0.9 }
+  const result = await analyzeDocumentAsyncNapi(text, null, { addressees: [addressee] })
+  assert.equal(result.dialogue.lines[0].listener, 'otto')
+  assert.ok(result.story.voices.some((voice) => voice.roles.some((role) =>
+    role.kind === 'live_addressee' && role.supplied && role.resolution.characters[0] === 'otto'
+  )))
+  const conflict = { ...addressee, addressee: 'inez' }
+  const disputed = await analyzeDocumentAsyncNapi(text, null, { addressees: [addressee, conflict] })
+  assert.deepEqual(disputed, fixture)
+
+  const explicit = text.replace('Come back tomorrow', 'Inez, come back tomorrow')
+  const explicitQuote = analyzeDocumentNapi(explicit).dialogue.lines[0].spokenSpans[0]
+  const preserved = await analyzeDocumentAsyncNapi(explicit, null, {
+    addressees: [{ ...addressee, quote: explicitQuote }],
+  })
+  assert.equal(preserved.dialogue.lines[0].listener, 'inez')
+  await assert.rejects(analyzeDocumentAsyncNapi(text, null, {
+    addressees: [{ ...addressee, quote: [1, quote[1]] }],
+  }), /Invalid evidence span/)
 })

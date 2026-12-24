@@ -391,6 +391,39 @@ high a value lets its mistakes replace good answers, so measure it, or start at
 `narrative-graph document chapter.txt --ask http://127.0.0.1:8080` does all of
 this with a local model server, for at most `--ask-seconds`.
 
+### Using a reader that detects its own quotations
+
+When a local reader detects quotation boundaries and speaker identities itself,
+pass its evidence to `DocumentAnalysis::reconcile_reader_dialogue` in Rust,
+`analyzeReaderDialogueNapi(text, evidence, options)` in Node, or
+`narrative-graph document chapter.txt --reader-evidence reader.json`.
+The evidence contains `identities` with `id` and `aliases`, and `quotes` with
+`span`, exact `quote` text, and a speaker ID when available. Rust and the CLI
+take UTF-8 byte spans. Node uses UTF-16.
+
+The result uses the reader’s quotation boundaries and keeps Graph’s speaker at
+measured confidence of at least 0.85 when a spoken fragment overlaps. Each
+attribution identifies its source. Graph and reader identity IDs have distinct
+prefixes so a coincidentally shared name or ID does not merge characters.
+The optional reader supplies its evidence from the exact same prose.
+
+`examples/local_reader.py` builds that evidence with Python 3.10+ and a local
+llama.cpp server. Verify that the GGUF has SHA-256
+`03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8`.
+[llama.cpp b12909](https://github.com/ggml-org/llama.cpp/releases/tag/b12909),
+[Unsloth Qwen3.5-9B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf)
+
+```sh
+llama-server -m qwen35-9b.gguf --host 127.0.0.1 --port 8080 --reasoning off -np 1 -c 12288
+python3 examples/local_reader.py chapter.txt > reader.json
+narrative-graph document chapter.txt --reader-evidence reader.json
+```
+
+Use a GPU-enabled build of llama.cpp and add `-ngl 99` to offload layers when
+the model fits. On hardware that can serve two requests concurrently, set
+`-np 2 -c 24576` on the server and `--workers 2` on the client. The client
+reuses the same Graph CLI and only sends requests to the loopback server.
+
 ### Updating a graph after an edit
 
 `NarrativeSeries.refreshChapters(chapters, workers)` reads only the chapters whose
@@ -401,7 +434,7 @@ position alone. In Rust, use `Series::refresh_all`, or `refresh_chapter` for one
 
 ### StoryLogic
 
-Upgrade the Rust dependency to 0.4 only after the release is available.
+Use a release that includes the documented document-analysis fields.
 The existing paragraph importer gates document analysis on its legacy
 knowledge and state-end prefilters. Read propositions through the document
 path independently of those prefilters. Persist the source key, revision,
@@ -410,6 +443,56 @@ smaller parts, analyze the complete paragraph to retain supported
 cross-sentence links. Translate both endpoints before storing them. Enable
 automatic use of a new role or link only when its projection is validated
 for reader visibility and temporal scope.
+
+
+## Story evidence
+
+`DocumentAnalysis.story` is English-only and empty for other languages. Older saved documents load
+with an empty `story`. All spans are ranges in the input: UTF-8 bytes in Rust, UTF-16 code units in
+Node. Character ids match `characters`.
+
+| Field | Meaning |
+| --- | --- |
+| `turns[]` | One dialogue line, matched by `utterance` to `dialogue.lines[].span`. `act` is absent for plain statements and unclear lines. `addressed[].named` says whether the term itself names the person; otherwise `character` is the line's listener. |
+| `scenes[]` | A new scene starts at a chapter heading, a line of marks, or a paragraph that opens with a jump in time. `present` lists people who speak, are spoken to, move or act in the scene's narration, with the first words that show it. Absence from the list does not show that somebody is away. |
+| `movements[]` | Somebody enters or leaves. |
+| `thoughts[]` | Unquoted thought. `cue` is the reporting verb; without one, the narration asks a question in the voice of the scene's viewpoint character. |
+| `feelings[]` | A feeling the text names, and toward whom when stated. `spoken` separates what a character says from what the narration says. |
+| `knowledge[]` | Somebody learns, knows, is unaware of or hides the fact in `content`. |
+| `traits[]` | Age, looks, job, wealth, health or character, from a direct statement. Eye, hair and skin colour stay in `attributes`. |
+| `possessions[]` | A listed kind of object that somebody has, gets or loses. Includes every entry of `transfers` as `gives`. |
+| `untruths[]` | Only what the text marks as a lie, pretence or joke. |
+| `voices[]` | Spoken, read aloud, written or thought content, its reporting span, and the known roles supported by the source. |
+
+Denied, conditional and questioned statements are left out. These readers have no measured
+confidence yet, so treat an entry as evidence to check against its span.
+
+### Reading voice, causality and knowledge together
+
+[Consumer contracts](./GRAPH_CONSUMERS.md)
+
+Use `DocumentAnalysis` from the existing document or chapter entry point. Rust and JavaScript
+expose the same voice fields and role-resolution variants. On Node, use `text.slice(...span)`.
+Older saved documents without voice evidence load with an empty `voices` array.
+
+A `known` resolution lists everyone who fills the role together. `ambiguous` lists alternative
+assignments, each of which can itself include several people. `unknown`, `absent`, and
+`not_applicable` are explicit outcomes. If the engine leaves out a role, it reached no conclusion
+about it. Preserve this distinction in exports and in review interfaces.
+
+- Narrative Lens can pair `story.knowledge` and clause spans with `propositions` for attribution and
+  modality. Use `proposition_links` for causal and temporal relations. Resolve `from` and `to`
+  against proposition predicate spans before drawing a conclusion.
+- StoryLogic can persist voice evidence alongside those same source anchors. Preserve the document
+  revision and use the chapter-relative spans when opening an editor location.
+- BluePencil can highlight the ranges in `content`, `reporting`, and `roles[].evidence`.
+  For a projected speaker or listener, consult the matching dialogue line for any measured confidence.
+
+The dependency-free reader supplies dialogue roles, reported thought, and explicit local writing
+and reading frames. Source author and reader can coexist in the schema. The reader currently
+leaves out a source author for read-aloud material when the frame only identifies the reader.
+Use the existing supplied evidence input for reviewed mention and speaker corrections. Store
+consumer interpretations alongside the document revision as annotations.
 
 ## Speaker model
 

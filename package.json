@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "license": "AGPL-3.0-only",
   "author": "WritersLogic, Inc. <david@writerslogic.com>",
   "description": "Extract source-grounded propositions, identities and relationship evidence from prose locally.",
@@ -65,6 +65,7 @@
     }
   },
   "files": [
+    "examples/local_reader.py",
     "index.js",
     "index.mjs",
     "index.d.ts",
@@ -89,6 +90,11 @@
     "bindings/SpeakerQuote.ts",
     "bindings/SyntaxKind.ts",
     "bindings/Upos.ts",
+    "bindings/VoiceEvidence.ts",
+    "bindings/VoiceMode.ts",
+    "bindings/VoiceResolution.ts",
+    "bindings/VoiceRole.ts",
+    "bindings/VoiceRoleKind.ts",
     "bindings/PosQuality.ts",
     "*.node",
     "README.md",
@@ -96,6 +102,7 @@
     "COMMERCIAL-LICENSE.md",
     "docs/ARCHITECTURE.md",
     "docs/INTEGRATION.md",
+    "docs/GRAPH_CONSUMERS.md",
     "docs/EVALUATION.md"
   ]
 }

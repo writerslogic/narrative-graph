@@ -26,7 +26,8 @@ pub(crate) mod scene;
 pub(crate) type Assignments = BTreeMap<scene::Span, (String, MentionKind)>;
 
 /// Inference stride between 2000-token windows, as in training.
-pub(crate) const STRIDE: usize = 512;
+/// Tokens in a window of the published speaker profile, and tokens from one window to the next.
+pub(crate) const WINDOW: [usize; 2] = [scene::LONG_TOKENS, 512];
 
 fn prepare_identities(
     passage: &mut scene::Passage<'_>,
@@ -50,6 +51,7 @@ pub(crate) fn document_windows<'a>(
     document: &mut DocumentAnalysis,
     anchors: &'a mut Vec<Option<String>>,
     tokenizer: &Tokenizer,
+    window: [usize; 2],
 ) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
     names::clean_ids(source.text, document);
     let mut passage = scene::Passage::new(source, document)?;
@@ -64,7 +66,7 @@ pub(crate) fn document_windows<'a>(
         }
     }
     document.dialogue = Dialogue::from_lines(lines);
-    training_windows(source, document, anchors, tokenizer, None)
+    training_windows(source, document, anchors, tokenizer, None, window)
 }
 
 /// Windows prepared the way the training data was: roster preparation over the reader's
@@ -76,14 +78,15 @@ pub(crate) fn training_windows<'a>(
     anchors: &'a mut Vec<Option<String>>,
     tokenizer: &Tokenizer,
     nominal: Option<&Regex>,
+    [tokens, stride]: [usize; 2],
 ) -> Result<(scene::Passage<'a>, Vec<scene::Scene>)> {
     *anchors = prepare_roster(source.text, document, Evidence::default())?;
     let mut passage = scene::Passage::new(source, document)?;
     passage.directional_tags = true;
     let scenes = passage.expand_and_encode(
         tokenizer,
-        scene::LONG_TOKENS,
-        STRIDE,
+        tokens,
+        stride,
         true,
         nominal,
         Some(anchors.as_slice()),
@@ -181,6 +184,7 @@ mod parity {
             attributes: Vec::new(),
             propositions: Vec::new(),
             proposition_links: Vec::new(),
+            story: Default::default(),
         }
     }
 
@@ -222,6 +226,7 @@ mod parity {
                     &mut anchors,
                     &tokenizer,
                     nominal.as_ref(),
+                    super::WINDOW,
                 )
                 .unwrap();
                 let rows: Vec<_> = scenes
@@ -289,9 +294,22 @@ mod end_to_end {
                     &crate::Options::default(),
                 )
                 .unwrap();
-                super::document_windows(&source, &mut document, &mut anchors, &tokenizer)
+                super::document_windows(
+                    &source,
+                    &mut document,
+                    &mut anchors,
+                    &tokenizer,
+                    super::WINDOW,
+                )
             } else {
-                super::training_windows(&source, &mut document, &mut anchors, &tokenizer, None)
+                super::training_windows(
+                    &source,
+                    &mut document,
+                    &mut anchors,
+                    &tokenizer,
+                    None,
+                    super::WINDOW,
+                )
             }
             .unwrap();
             let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
@@ -368,7 +386,13 @@ mod end_to_end {
                 let mut anchors = Vec::new();
                 let windows: Vec<_> = {
                     let (_, scenes) = if name == "main" {
-                        super::document_windows(&source, &mut document, &mut anchors, &tokenizer)
+                        super::document_windows(
+                            &source,
+                            &mut document,
+                            &mut anchors,
+                            &tokenizer,
+                            super::WINDOW,
+                        )
                     } else {
                         super::training_windows(
                             &source,
@@ -376,6 +400,7 @@ mod end_to_end {
                             &mut anchors,
                             &tokenizer,
                             None,
+                            super::WINDOW,
                         )
                     }
                     .unwrap();
@@ -403,6 +428,70 @@ mod end_to_end {
             )
             .unwrap();
         }
+    }
+
+    /// The current reader's lines and the windows prepared from them, one JSON line per input
+    /// line of `SPEAKER_IN` (`{"key", "text"}`), written to `SPEAKER_OUT` to train a speaker model.
+    #[test]
+    #[ignore = "writes training windows; needs SPEAKER_IN, SPEAKER_OUT and JOINT_TOKENIZER"]
+    fn export_speaker_windows() {
+        use std::io::Write;
+        let var = |name| std::path::PathBuf::from(std::env::var_os(name).expect(name));
+        let number = |name| {
+            std::env::var(name)
+                .ok()
+                .map(|v| v.parse::<usize>().unwrap())
+        };
+        let window = [
+            number("SPEAKER_TOKENS").unwrap_or(super::WINDOW[0]),
+            number("SPEAKER_STRIDE").unwrap_or(super::WINDOW[1]),
+        ];
+        let tokenizer = super::scene::tokenizer(&var("JOINT_TOKENIZER"), window[0]).unwrap();
+        let (mut kept, mut all) = (0, 0);
+        let mut out = std::io::BufWriter::new(std::fs::File::create(var("SPEAKER_OUT")).unwrap());
+        for line in std::fs::read_to_string(var("SPEAKER_IN")).unwrap().lines() {
+            let input: serde_json::Value = serde_json::from_str(line).unwrap();
+            let text = input["text"].as_str().unwrap();
+            let mut document =
+                crate::heuristic::analyze_document(text, &crate::Options::default()).unwrap();
+            let graph = serde_json::json!({
+                "characters": document.characters,
+                "mentions": document.mentions,
+                "lines": document.dialogue.lines,
+            });
+            let source = super::scene::Source::new(text);
+            let mut anchors = Vec::new();
+            let windows: Vec<_> =
+                super::document_windows(&source, &mut document, &mut anchors, &tokenizer, window)
+                    .unwrap()
+                    .1
+                    .iter()
+                    .map(|w| {
+                        serde_json::json!({
+                            "ids": w.ids, "quotes": w.quotes, "names": w.names,
+                            "mentions": w.mentions, "kind": w.kind, "linked": w.linked,
+                            "cue": w.cue, "roster": w.roster, "turns": w.turns,
+                            "passage": w.passage,
+                                    "references": w.references.iter()
+                                        .map(|m| source.byte_span(m.span)).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect();
+            kept += windows
+                .iter()
+                .map(|w| w["turns"].as_array().unwrap().len())
+                .sum::<usize>();
+            all += document.dialogue.lines.len();
+            let row = serde_json::json!({
+                "key": input["key"], "graph": graph, "windows": windows, "anchors": anchors,
+                "characters": document.characters, "mentions": document.mentions,
+                "lines": document.dialogue.lines,
+            });
+            serde_json::to_writer(&mut out, &row).unwrap();
+            out.write_all(b"\n").unwrap();
+        }
+        eprintln!("windows hold {kept} of {all} lines");
+        assert!(kept * 100 >= all * 97, "windows lose lines");
     }
 
     /// The scorer's line spans and native aliases (line_spans.py and native_aliases.py formats,

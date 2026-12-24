@@ -13,6 +13,7 @@ pub mod series;
 #[cfg(feature = "model")]
 #[cfg_attr(test, allow(dead_code))]
 mod speaker;
+mod story;
 
 use crate::types::{CastMember, Language, Options, Rejection, Selection};
 use napi_derive::napi;
