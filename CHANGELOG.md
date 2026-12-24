@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+
+### Fixed
+
+- Build and test Linux GNU npm addons on Ubuntu 22.04 to support systems
+  running glibc 2.35 or newer on x64 and arm64.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

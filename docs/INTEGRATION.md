@@ -10,6 +10,7 @@ The npm archive bundles the native addon for macOS (arm64 and x64), Linux
 (arm64 and x64 on glibc and musl), and Windows (arm64 and x64). It includes
 CommonJS and ESM entry points with their own TypeScript declarations. The
 declarations use the generated N-API types and shared Rust enum literals.
+The Linux GNU addons are built and tested on Ubuntu 22.04 with glibc 2.35.
 Both entry points load the addon from the installed archive. Remove any
 direct dependency on the legacy `narrative-graph-<platform>` packages when
 upgrading.
