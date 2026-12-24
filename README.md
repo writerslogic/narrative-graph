@@ -72,7 +72,7 @@ for (const t of extractCandidateTriplesNapi(text)) {
 }
 ```
 
-Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64, arm64; glibc and musl) and Windows (x64, arm64).
+Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64 and arm64 on glibc 2.35 or newer and musl), and Windows (x64, arm64).
 
 ### Cargo features
 

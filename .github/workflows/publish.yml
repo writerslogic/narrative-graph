@@ -15,6 +15,7 @@ permissions:
 
 env:
   ALPINE_RUST: rust:1-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33
+  GNU_BASE: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
   PACKED_SMOKE: |
     set -- "$PWD"/dist/*.tgz
     consumer_dir="$(mktemp -d)"
@@ -50,9 +51,10 @@ jobs:
       fail-fast: false
       matrix: &native_matrix
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             addon: linux-x64-gnu
+            gnu: true
           - os: macos-latest
             target: aarch64-apple-darwin
             addon: darwin-arm64
@@ -65,6 +67,7 @@ jobs:
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             addon: linux-arm64-gnu
+            gnu: true
           - os: windows-11-arm
             target: aarch64-pc-windows-msvc
             addon: win32-arm64-msvc
@@ -82,7 +85,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Install Rust
-      if: ${{ !matrix.alpine }}
+      if: ${{ !matrix.alpine && !matrix.gnu }}
       uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       with:
         targets: ${{ matrix.target }}
@@ -94,11 +97,28 @@ jobs:
         node-version: '20'
 
     - name: Build addon
-      if: ${{ !matrix.alpine }}
+      if: ${{ !matrix.alpine && !matrix.gnu }}
       shell: bash
       run: |
         npm ci --omit=optional
         npm run build -- --target ${{ matrix.target }}
+
+    - name: Build addon on the Linux GNU baseline
+      if: ${{ matrix.gnu }}
+      env:
+        RUST_TARGET: ${{ matrix.target }}
+      run: |
+        node_root="$(dirname "$(dirname "$(command -v node)")")"
+        docker run --rm -v "$PWD:/w" -v "$node_root:/node:ro" -w /w -e RUST_TARGET \
+          "$GNU_BASE" bash -euc '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential ca-certificates curl
+            curl -fsS https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --target "$RUST_TARGET"
+            export PATH="/node/bin:/root/.cargo/bin:$PATH"
+            npm ci --omit=optional
+            npm run build -- --target "$RUST_TARGET"
+          '
 
     - name: Build addon on Alpine
       if: ${{ matrix.alpine }}
@@ -191,9 +211,16 @@ jobs:
         node-version: '20'
 
     - name: Test installed package
-      if: ${{ !matrix.alpine }}
+      if: ${{ !matrix.alpine && !matrix.gnu }}
       shell: bash
       run: bash -euc "$PACKED_SMOKE"
+
+    - name: Test installed package on the Linux GNU baseline
+      if: ${{ matrix.gnu }}
+      run: |
+        node_root="$(dirname "$(dirname "$(command -v node)")")"
+        docker run --rm -v "$PWD:/w" -v "$node_root:/node:ro" -w /w -e PACKED_SMOKE -e EXPECTED_ADDON \
+          "$GNU_BASE" bash -euc 'export PATH="/node/bin:$PATH"; bash -euc "$PACKED_SMOKE"'
 
     - name: Test installed package on Alpine
       if: ${{ matrix.alpine }}
