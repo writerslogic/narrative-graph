@@ -24,6 +24,15 @@ npm run test:types                  # strict TS check against generated bindings
 
 Rust 1.77 or newer and Node.js 18 or newer. TypeScript definitions in `bindings/` are generated from the Rust types via `ts-rs`; do not hand-edit them.
 
+## Profile-guided CLI build
+
+Run `rustup component add llvm-tools-preview` once, then run
+`sh tests/corpus/tools/build_pgo.sh` from the checkout on Linux or macOS.
+The script profiles the English `document` command on the bundled
+`tests/corpus/1342.txt` and prints the optimized executable's path under
+`target/pgo/<host>/release/`. Use the other five novels for timing comparisons
+with a standard release build. Check that both binaries emit identical JSON.
+
 ## Before opening a PR
 
 - `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, `npm test`, and `npm run test:types` all pass. CI runs the same commands.

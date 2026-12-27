@@ -84,7 +84,7 @@ Prebuilt Node binaries cover macOS (arm64, x64), Linux (x64 and arm64 on glibc 2
 | `bindings` | TypeScript declarations via `ts-rs` | `serde`, `ts-rs` |
 | `node-api` | The Node addon | `napi`, `napi-derive`, `napi-build` |
 | `cli` | The `narrative-graph` binary | `clap`, `anyhow` |
-| `model` | Local DeBERTa relation extraction, the narrative coreference model and the speaker model | Tract, SentencePiece, tokenizers, sha2, regex |
+| `model` | Local DeBERTa relation extraction, the narrative coreference model, the dialogue model and the speaker model | Tract, SentencePiece, tokenizers, sha2, regex |
 | `ud` | Universal Dependencies tagging, lemmatization and parsing for German, Spanish, French, Italian and Portuguese, with [separately downloaded models](https://huggingface.co/Writerslogic/narrative-graph-ud); with `cli`, the `narrative-graph-ud` binary | none |
 
 ## What It Extracts
@@ -143,6 +143,8 @@ A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpa
 #### Ask a language model about the rest
 
 Lines below that bar can go to anyone who can weigh a whole scene: a language model on your machine, a service, or a person. `speaker_questions` writes one question per passage with the possible speakers, `answers` reads the reply, and a second reading weighs the replies against the text. [Uncertain speakers](./docs/INTEGRATION.md#uncertain-speakers)
+
+For the best accuracy, let a local model read the whole passage beside Graph and answer a second question where the two disagree. In a blind test on 119 passages of English fiction, Graph with a local Qwen3.5-9B reader named the right speaker on 88.5% of turns. [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) named 84.9% (difference 3.7 points, 95% interval 1.2 to 6.5). Graph alone answers at once and named 72.2%. [Set up the reader](./docs/INTEGRATION.md#using-a-reader-that-detects-its-own-quotations), [the test](./docs/EVALUATION.md#blind-test-of-speakers-and-grouping-2026-12-27)
 
 Pass `cast` when the characters are known: each member's id and the names the text uses for them. Every alias resolves to the member, names that match a member by title or diminutive join it ("Mr. Voss" joins an alias "Voss", "Ned" joins "Edward"), and speakers and listeners outside the cast are left unknown. Pass `separate` with pairs of names, taken from the ids and aliases the output shows, to keep two people apart that the reader joined. `aliases` and `cast` merge names; `separate` splits them.
 
@@ -213,6 +215,8 @@ cargo run --release --features model --example narrative_model -- /path/to/expor
 
 The speaker model is a second, separate export. It reads the raw text itself and returns every quotation with its speaker, a probability, and byte offsets, with a window plan API for caching and parallel runs. `SpeakerModel::load` verifies the export against its manifest digests. The npm binaries include the model runtime; no speaker model export is published yet, so you supply your own export directory or bytes. See [Speaker model](./docs/INTEGRATION.md#speaker-model).
 
+The dialogue model is a small network that improves Graph's own speakers. `DialogueModel::read` returns a `Context` for `analyze_document_in`, and listeners, pronouns, facts and story follow from its answers. It runs on the CPU, and no dialogue model is published yet. See [Dialogue model](./docs/INTEGRATION.md#dialogue-model).
+
 </details>
 
 <details>
@@ -227,6 +231,7 @@ The speaker model is a second, separate export. It reads the raw text itself and
 | `analyzeDocumentNapi(text, opts?, evidence?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
 | `analyzeNamesAndDialogueNapi(text, opts?, evidence?)` | Linked mentions and attributed dialogue lines without event or relation extraction |
 | `speakerQuestions(text, opts?, certain?, evidence?)` / `speakerAnswers(question, reply, confidence)` | Ask about uncertain speakers, and turn a reply into `evidence` for `analyzeDocumentNapi` |
+| `DialogueModel.load(directory)`, then `analyzeDocument(text, opts?, evidence?)` or `analyzeDocumentAsync` | `analyzeDocumentNapi` with the speakers that a dialogue model and Graph find together |
 | `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)`, or `refreshChapters(chapters, workers?)` to read what changed and get the difference |
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.

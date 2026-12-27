@@ -520,9 +520,9 @@ const SENTENCE_OPENERS: &[&str] = &[
     "everywhere", "nowhere", "whichever", "whereupon", "whereas", "whence", "hitherto",
     "henceforth", "thereupon", "thereafter", "providing", "granted", "capital", "nonsense",
     "rubbish", "splendid", "bravo", "goodbye", "farewell", "welcome", "curious", "odd", "dead",
-    "darling", "dearest", "sweetheart", "wal", "waal",
+    "darling", "dearest", "sweetheart", "wal", "waal", "hereupon", "amid", "mostly", "aha",
 ];
-const OPENERS_SINCE_TRAINING: usize = 70;
+const OPENERS_SINCE_TRAINING: usize = 74;
 
 const FUNCTION_WORDS: &[&str] = &[
     "footnote",

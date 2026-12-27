@@ -1,11 +1,14 @@
 //! A second reading of untagged speech, with the whole exchange in view.
 //!
-//! Every possible speaker of a line is scored twice: first from the evidence around the line, then
-//! again beside the first scores of the lines before and after it.
+//! Every possible speaker of a line is scored from the evidence around the line, then again beside the
+//! first scores of the lines before and after it, and once more when it is known whom those lines are
+//! spoken to.
 
+use super::diction::{Diction, DICTION};
+use super::focus::{Focus, Place, FOCUS};
 use super::speech::{Turn, FEATURE_COUNT};
 use super::{Identity, Occurrence, People};
-use crate::heuristic::entities::{coreference::role_gender, given};
+use crate::heuristic::entities::{coreference::role_gender, gender, given, register::Register};
 use crate::heuristic::forest;
 use crate::heuristic::pack::{among, lists};
 use crate::text::{
@@ -19,6 +22,16 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::heuristic) const LOCAL: usize = 2 * FEATURE_COUNT + 51;
 /// Evidence the neighbouring scores add.
 pub(in crate::heuristic) const NEARBY: usize = 33;
+/// Evidence the likely listeners of the neighbouring lines add.
+pub(in crate::heuristic) const HEARD: usize = 2;
+/// Evidence from the words that describe the speaker, as in `said the squire`.
+const DESCRIBED: usize = 4;
+/// Evidence from who is talked about in the lines around.
+const TALKED_OF: usize = 4;
+/// Evidence from the narration and the talk around a line.
+pub(in crate::heuristic) const AROUND: usize = FOCUS + DESCRIBED + TALKED_OF;
+/// The lines whose listeners count, by their distance.
+const BESIDE: [isize; HEARD] = [-1, 1];
 
 /// How often a speech tag's speaker is right on public fiction.
 pub(super) const TAGGED: f32 = 0.97;
@@ -35,6 +48,7 @@ const LONGEST_GAP: usize = 4_000;
 pub(super) struct Possible {
     pub id: Identity,
     pub local: [f32; LOCAL],
+    pub around: [f32; AROUND],
 }
 
 /// The people of the text, with every name of one person under one identity.
@@ -45,10 +59,18 @@ pub(super) struct Cast<'a> {
     names: Vec<Occurrence>,
     /// How many times each identity is named.
     seen: Vec<usize>,
+    /// Log odds that each identity is a woman, by every name of theirs.
+    womanly: Vec<Option<f32>>,
+    /// The words of every name each identity goes by.
+    known_as: Vec<BTreeSet<String>>,
 }
 
 impl<'a> Cast<'a> {
-    pub(super) fn new(people: &'a People<'a>, joins: &BTreeMap<String, String>) -> Self {
+    pub(super) fn new(
+        people: &'a People<'a>,
+        joins: &BTreeMap<String, String>,
+        register: &Register,
+    ) -> Self {
         let stands: Vec<Identity> = (0..people.profiles.len())
             .map(|id| {
                 joins
@@ -69,11 +91,25 @@ impl<'a> Cast<'a> {
         for m in &names {
             seen[m.id] += 1;
         }
+        let mut called: Vec<Vec<&str>> = (0..people.profiles.len())
+            .map(|id| vec![people.id(id)])
+            .collect();
+        for (id, &stands) in stands.iter().enumerate() {
+            if id != stands {
+                called[stands].push(people.id(id));
+            }
+            let aliases = people.profiles[id].aliases.iter().map(String::as_str);
+            called[stands].extend(aliases);
+        }
+        let womanly = called.iter().map(|names| register.womanly(names)).collect();
+        let known_as = called.iter().map(|names| name_words(names)).collect();
         Self {
             people,
             stands,
             names,
             seen,
+            womanly,
+            known_as,
         }
     }
 
@@ -82,6 +118,9 @@ impl<'a> Cast<'a> {
     }
 
     fn gender(&self, id: Identity) -> Option<Gender> {
+        if let Some(odds) = self.womanly[id] {
+            return gender::known(odds);
+        }
         self.people
             .gender(id)
             .or_else(|| {
@@ -104,6 +143,8 @@ struct Scene {
     narration: usize,
     new_paragraph: bool,
     addressed: Vec<Identity>,
+    /// The people the line names without speaking to them.
+    talked_of: Vec<Identity>,
     address: f32,
     question: bool,
     exchange: usize,
@@ -240,17 +281,22 @@ fn scenes(
         let opening = last_break(gap).map_or(before, |at| before + at);
         let closing = first_break(&text[end..after]).map_or(after, |at| end + at);
         let mut addressed = Vec::new();
+        let mut talked_of = Vec::new();
         let mut spoken = String::new();
         for &span in &line.spoken_spans {
             spoken.push_str(&text[span[0]..span[1]]);
             spoken.push(' ');
             for m in within(&cast.names, span) {
-                if m.direct
-                    && m.span[1] <= span[1]
-                    && !addressed.contains(&m.id)
-                    && called_out(text, span, m)
-                {
-                    addressed.push(m.id);
+                if !m.direct || m.span[1] > span[1] {
+                    continue;
+                }
+                let named = if called_out(text, span, m) {
+                    &mut addressed
+                } else {
+                    &mut talked_of
+                };
+                if !named.contains(&m.id) {
+                    named.push(m.id);
                 }
             }
         }
@@ -263,6 +309,7 @@ fn scenes(
             narration: gap.trim().len(),
             new_paragraph: paragraph_break(gap),
             addressed,
+            talked_of,
             address: forms_of_address(&spoken),
             question: spoken
                 .trim_end_matches(|c: char| c.is_whitespace() || "\"'”’".contains(c))
@@ -321,7 +368,7 @@ fn first_break(gap: &str) -> Option<usize> {
 }
 
 /// The evidence for each possible speaker of each line.
-pub(super) fn evidence(
+fn evidence(
     text: &str,
     lines: &[DialogueLine],
     turns: &[Turn],
@@ -337,9 +384,22 @@ pub(super) fn evidence(
         }
     }
     let all_tags = tags.iter().sum::<usize>().max(1);
+    let narrator = cast.people.narrator.map(|id| cast.stands[id]);
+    let focus = Focus::read(
+        text,
+        lines,
+        &cast.names,
+        narrator,
+        cast.people.speech_verbs,
+        |id| cast.gender(id),
+    );
     let possible = crate::parallel::ranges(lines.len(), threads, |range| {
         Ok(range
-            .map(|i| line_evidence(text, lines, turns, cast, &scenes, i, &tags, all_tags))
+            .map(|i| {
+                line_evidence(
+                    text, lines, turns, cast, &scenes, &focus, i, &tags, all_tags,
+                )
+            })
             .collect::<Vec<_>>())
     })?
     .into_iter()
@@ -477,6 +537,66 @@ fn reported_by(text: &str, spoken: &[[usize; 2]], paragraph: [usize; 2], verbs: 
     report
 }
 
+/// The words of the names and descriptions of one person.
+fn name_words(names: &[&str]) -> BTreeSet<String> {
+    let mut known: BTreeSet<String> = names
+        .iter()
+        .flat_map(|name| name.split(|c: char| !c.is_alphabetic() && c != '-'))
+        .filter(|w| w.len() > 1 && !among(&["the", "an", "of", "and"], w))
+        .map(str::to_lowercase)
+        .collect();
+    for (short, long) in [("dr", "doctor"), ("prof", "professor")] {
+        if known.contains(short) {
+            known.insert(long.to_owned());
+        }
+    }
+    known
+}
+
+/// The words that describe the speaker in a speech tag, the noun last: `the old squire`, `his wife`.
+fn described_speaker(text: &str, [start, end]: [usize; 2], verbs: &[&str]) -> Vec<String> {
+    const LONGEST: usize = 4;
+    let clause = &text[start..end.max(start)];
+    let mut at = 0;
+    let mut phrase = Vec::new();
+    let mut open = false;
+    while let Some(skip) = clause[at..].find(char::is_alphabetic) {
+        if open && clause[at..at + skip].contains(|c: char| !c.is_whitespace()) {
+            break;
+        }
+        let from = at + skip;
+        let to = clause[from..]
+            .find(|c: char| !c.is_alphabetic() && c != '-')
+            .map_or(clause.len(), |length| from + length);
+        let word = &clause[from..to];
+        at = to;
+        if !open {
+            open = among(
+                &[
+                    "the", "a", "an", "his", "her", "my", "their", "our", "another",
+                ],
+                word,
+            );
+            continue;
+        }
+        if lists(verbs, word)
+            || word.ends_with("ly")
+            || among(
+                &[
+                    "and", "or", "of", "in", "on", "at", "to", "who", "with", "from", "for", "as",
+                    "after", "when", "while", "without", "by", "went", "had", "was",
+                ],
+                word,
+            )
+            || phrase.len() == LONGEST
+        {
+            break;
+        }
+        phrase.push(word.to_lowercase());
+    }
+    phrase
+}
+
 fn opens_sentence(text: &str, at: usize) -> bool {
     let head = text[..at].trim_end();
     head.is_empty()
@@ -498,6 +618,7 @@ fn line_evidence(
     turns: &[Turn],
     cast: &Cast<'_>,
     scenes: &[Scene],
+    focus: &Focus,
     i: usize,
     tags: &[usize],
     all_tags: usize,
@@ -616,13 +737,35 @@ fn line_evidence(
         )
     };
 
+    let ids: Vec<Identity> = found.iter().map(|&(id, _)| id).collect();
+    let place_of_line = Place {
+        span: [start, end],
+        paragraph: scene.paragraph,
+        after: scene.before[0],
+        said: report.sex,
+        clause: report.clause,
+    };
+    let beside = &scenes[i.saturating_sub(REACH)..(i + REACH + 1).min(scenes.len())];
+    let noun = described_speaker(text, report.clause, cast.people.speech_verbs);
+    let answers = |id: Identity| noun.last().is_some_and(|w| cast.known_as[id].contains(w));
+    let answering = found.iter().filter(|&&(id, _)| answers(id)).count();
+    let noun_sex = match noun.last().and_then(|w| role_gender(w)) {
+        Some(Gender::Masculine) => 1.0,
+        Some(Gender::Feminine) => -1.0,
+        _ => 0.0,
+    };
+    let followed = focus.weigh(&place_of_line, &ids, |id| cast.gender(id));
+
     found
         .iter()
-        .map(|&(id, ref features)| {
-            let sex = match cast.gender(id) {
-                Some(Gender::Masculine) => 1.0,
-                Some(Gender::Feminine) => -1.0,
-                None => 0.0,
+        .zip(followed)
+        .map(|(&(id, ref features), focus)| {
+            // From 1 for a man to -1 for a woman, nearer 0 the less the text settles it.
+            let sex = match (cast.womanly[id], cast.gender(id)) {
+                (Some(odds), _) => -(odds / 2.0).tanh(),
+                (None, Some(Gender::Masculine)) => 1.0,
+                (None, Some(Gender::Feminine)) => -1.0,
+                (None, None) => 0.0,
             };
             let is = |other: Option<Identity>| flag(other == Some(id));
             let calls =
@@ -691,7 +834,27 @@ fn line_evidence(
                 flag(cast.people.id(id).contains(' ')),
                 flag(owns(text, within(names, report.clause), id)),
             ]);
-            Possible { id, local }
+            let described = [
+                flag(answers(id)),
+                flag(answering > usize::from(answers(id))),
+                count(
+                    noun.iter()
+                        .filter(|w| cast.known_as[id].contains(*w))
+                        .count(),
+                ),
+                noun_sex * sex,
+            ];
+            let talked_of = [
+                flag(scene.talked_of.contains(&id)),
+                flag(previous.is_some_and(|s| s.talked_of.contains(&id))),
+                flag(next.is_some_and(|s| s.talked_of.contains(&id))),
+                count(beside.iter().filter(|s| s.talked_of.contains(&id)).count()),
+            ];
+            let mut around = [0.0; AROUND];
+            around[..FOCUS].copy_from_slice(&focus);
+            around[FOCUS..][..DESCRIBED].copy_from_slice(&described);
+            around[FOCUS + DESCRIBED..].copy_from_slice(&talked_of);
+            Possible { id, local, around }
         })
         .collect()
 }
@@ -936,35 +1099,191 @@ fn nearby(
         .collect()
 }
 
-/// The chance that each possible speaker says each line.
-pub(super) fn chances(
-    possible: &[Vec<Possible>],
-    standing: &[Standing],
-    threads: usize,
-) -> Result<Vec<Vec<f32>>> {
-    let mut scores = scored(possible, threads, &forest::SPEAKERS_FIRST, |i, out| {
-        out.extend(possible[i].iter().map(|p| p.local));
-    })?;
-    settle(possible, standing, &mut scores);
-    let followed = follow(possible, standing, &scores);
-    let mut second = scored(possible, threads, &forest::SPEAKERS_SECOND, |i, out| {
-        if standing[i].tagged {
-            return;
-        }
-        let near = nearby(possible, standing, &scores, &followed[i], i);
-        out.extend(possible[i].iter().zip(near).map(|(p, near)| {
-            let mut all = [0.0; LOCAL + NEARBY];
-            all[..LOCAL].copy_from_slice(&p.local);
-            all[LOCAL..].copy_from_slice(&near);
-            all
+/// The weighed speakers of a text, kept until it is known whom each line is spoken to.
+pub(in crate::heuristic) struct Reading {
+    /// The line of each span, in the order of `possible`.
+    at: BTreeMap<[usize; 2], usize>,
+    names: Vec<String>,
+    possible: Vec<Vec<Possible>>,
+    pub(super) standing: Vec<Standing>,
+    /// Lines whose tag leaves the speaker open, as in “said someone”.
+    unnamed: Vec<bool>,
+    first: Vec<Vec<f32>>,
+    followed: Vec<Vec<f32>>,
+    /// The chances of the second look.
+    pub(super) second: Vec<Vec<f32>>,
+    diction: Diction,
+}
+
+impl Reading {
+    pub(super) fn new(
+        text: &str,
+        lines: &[DialogueLine],
+        turns: &[Turn],
+        cast: &Cast<'_>,
+        threads: usize,
+    ) -> Result<Self> {
+        let (possible, standing) = evidence(text, lines, turns, cast, threads)?;
+        let mut first = scored(&possible, threads, &forest::SPEAKERS_FIRST, |i, out| {
+            out.extend(possible[i].iter().map(|p| {
+                let mut all = [0.0; LOCAL + AROUND];
+                all[..LOCAL].copy_from_slice(&p.local);
+                all[LOCAL..].copy_from_slice(&p.around);
+                all
+            }));
+        })?;
+        settle(&possible, &standing, &mut first);
+        let followed = follow(&possible, &standing, &first);
+        let diction = Diction::new(lines.iter().map(|line| {
+            line.spoken_spans
+                .iter()
+                .map(|&[start, end]| &text[start..end])
+                .collect()
         }));
-    })?;
-    for ((second, first), line) in second.iter_mut().zip(scores).zip(standing) {
-        if line.tagged {
-            *second = first;
+        let mut reading = Self {
+            at: lines.iter().enumerate().map(|(i, l)| (l.span, i)).collect(),
+            names: (0..cast.people.profiles.len())
+                .map(|id| cast.people.id(id).to_string())
+                .collect(),
+            possible,
+            standing,
+            unnamed: turns
+                .iter()
+                .map(|turn| turn.report.is_some_and(|report| report.names_no_one()))
+                .collect(),
+            first,
+            followed,
+            second: Vec::new(),
+            diction,
+        };
+        reading.second = reading.chances(None, threads)?;
+        Ok(reading)
+    }
+
+    /// Everyone who may say each line, with their evidence.
+    pub(super) fn possible(&self) -> impl Iterator<Item = Vec<(&str, &[f32; LOCAL])>> {
+        self.possible.iter().map(|row| {
+            row.iter()
+                .map(|p| (self.names[p.id].as_str(), &p.local))
+                .collect()
+        })
+    }
+
+    /// The chance that each possible speaker says each line. `heard` holds the chance that a line is
+    /// spoken to someone.
+    fn chances(
+        &self,
+        heard: Option<&[BTreeMap<&str, f32>]>,
+        threads: usize,
+    ) -> Result<Vec<Vec<f32>>> {
+        let Self {
+            possible,
+            standing,
+            first,
+            ..
+        } = self;
+        let forest = match heard {
+            None => &forest::SPEAKERS_SECOND,
+            Some(_) => &forest::SPEAKERS_THIRD,
+        };
+        let before = if heard.is_some() { &self.second } else { first };
+        let habits = self
+            .diction
+            .learn(possible.iter().zip(before).map(|(row, chances)| {
+                row.iter()
+                    .map(|p| p.id)
+                    .zip(chances.iter().copied())
+                    .collect()
+            }));
+        let mut second =
+            scored(possible, threads, forest, |i, out| {
+                if standing[i].tagged {
+                    return;
+                }
+                let near = nearby(possible, standing, first, &self.followed[i], i);
+                let beside = BESIDE.map(|step| heard?.get(i.checked_add_signed(step)?));
+                let people: Vec<_> = possible[i].iter().map(|p| p.id).collect();
+                let diction = habits.weigh(i, &people);
+                out.extend(possible[i].iter().zip(near).zip(diction).map(
+                    |((p, near), diction)| {
+                        let mut all = [0.0; LOCAL + NEARBY + HEARD + DICTION + AROUND];
+                        all[..LOCAL].copy_from_slice(&p.local);
+                        all[LOCAL..LOCAL + NEARBY].copy_from_slice(&near);
+                        all[LOCAL + NEARBY..][..HEARD].copy_from_slice(&beside.map(|line| {
+                            line.map_or(-1.0, |line| {
+                                line.get(self.names[p.id].as_str()).copied().unwrap_or(0.0)
+                            })
+                        }));
+                        let (habits, around) = all[LOCAL + NEARBY + HEARD..].split_at_mut(DICTION);
+                        habits.copy_from_slice(&diction);
+                        around.copy_from_slice(&p.around);
+                        all
+                    },
+                ));
+            })?;
+        for ((second, first), line) in second.iter_mut().zip(first).zip(standing) {
+            if line.tagged {
+                second.clone_from(first);
+            }
+        }
+        Ok(second)
+    }
+
+    /// Name the likeliest speaker of each line that no tag names.
+    pub(super) fn name_speakers(&self, lines: &mut [DialogueLine], chances: &[Vec<f32>]) {
+        for line in lines {
+            let Some(&i) = self.at.get(&line.span) else {
+                continue;
+            };
+            if self.standing[i].tagged {
+                line.confidence = Some(TAGGED);
+                continue;
+            }
+            let best = self.possible[i]
+                .iter()
+                .zip(&chances[i])
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .filter(|&(_, &chance)| chance >= WORTH_NAMING && !self.unnamed[i]);
+            line.speaker = best.map(|(p, _)| self.names[p.id].clone());
+            line.confidence = best.map(|(_, chance)| (chance * 1_000.0).round() / 1_000.0);
+            if line.listener == line.speaker {
+                line.listener = None;
+            }
         }
     }
-    Ok(second)
+
+    /// Weigh the speakers again, knowing whom the lines around each are spoken to: the one spoken to
+    /// is likely to answer. `hearers` gives the chance of each possible listener of each line. Returns
+    /// the chance of each possible speaker of each line.
+    pub(in crate::heuristic) fn reconsider(
+        &self,
+        lines: &mut [DialogueLine],
+        hearers: &[BTreeMap<&str, f32>],
+        trace: Option<&mut [super::Rereading]>,
+        threads: usize,
+    ) -> Result<Vec<BTreeMap<&str, f32>>> {
+        let mut heard = vec![BTreeMap::new(); self.possible.len()];
+        for (line, hearers) in lines.iter().zip(hearers) {
+            if let Some(&i) = self.at.get(&line.span) {
+                heard[i].clone_from(hearers);
+            }
+        }
+        let chances = self.chances(Some(&heard), threads)?;
+        for (line, chances) in trace.into_iter().flatten().zip(&chances) {
+            for (possible, &chance) in line.possible.iter_mut().zip(chances) {
+                possible.2 = chance;
+            }
+        }
+        self.name_speakers(lines, &chances);
+        let said = |line: &DialogueLine| {
+            let Some(&i) = self.at.get(&line.span) else {
+                return BTreeMap::new();
+            };
+            let names = self.possible[i].iter().map(|p| self.names[p.id].as_str());
+            names.zip(chances[i].iter().copied()).collect()
+        };
+        Ok(lines.iter().map(said).collect())
+    }
 }
 
 /// Score the rows that `evidence` gives for each line.

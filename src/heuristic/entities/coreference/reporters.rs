@@ -101,6 +101,14 @@ const ACTOR_VERBS: &[&str] = &[
     "grinned",
 ];
 
+/// Words that go on after the speaker is named, where another adjective would not: `said the girl,
+/// her lips tense`, `answered the boatmen and chuckled`.
+const AFTER_SPEAKER: &[&str] = &[
+    "a", "after", "an", "and", "as", "at", "but", "by", "for", "from", "he", "her", "his", "in",
+    "not", "now", "of", "on", "she", "still", "the", "then", "to", "under", "when", "which",
+    "while", "who", "whom", "whose", "with", "without",
+];
+
 /// Callings that name a person as well as “man” does.
 const CALLINGS: &[&str] = &[
     "actor",
@@ -646,13 +654,12 @@ fn participant_phrase<'a>(
             let follows_comma = rest.strip_prefix(',').map(str::trim_start);
             let clause = follows_comma.map_or(true, |tail| {
                 let next = words(tail).next().map_or("", |(_, word)| word);
-                tail.starts_with(['“', '"', '‘'])
-                    || matches!(
-                        next,
-                        "and" | "who" | "as" | "which" | "then" | "with" | "but"
-                    )
+                tail.starts_with(['“', '"', '‘', '\''])
+                    || AFTER_SPEAKER.contains(&next)
                     || next.ends_with("ing")
+                    || next.ends_with("ly")
             });
+            let person = known || role || CALLINGS.contains(&word);
             let present = (role || CALLINGS.contains(&word))
                 && !inverted
                 && !governed
@@ -660,8 +667,10 @@ fn participant_phrase<'a>(
             if adverb_report
                 || present
                 || (direct
-                    && (!known || inverted)
-                    && (!inverted || (next.is_empty() && clause) || next.ends_with("ly")))
+                    && (!inverted
+                        || (next.is_empty() && clause)
+                        || next.ends_with("ly")
+                        || person && AFTER_SPEAKER.contains(&next)))
                 || acting
                 || role && addressed
             {

@@ -1,4 +1,5 @@
 pub(super) mod coreference;
+pub(super) mod gender;
 pub(super) mod given;
 pub(super) mod identities;
 pub(super) mod ids;
@@ -10,6 +11,7 @@ pub(super) mod variants;
 use super::dialogue::quotes::QuoteMap;
 use super::pack::{eq_ci, lists, LanguagePack};
 use super::segment;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -191,12 +193,21 @@ impl EntityCandidate {
 }
 
 /// A name as written, on one line and without emphasis marks.
-pub(super) fn surface(source: &str) -> String {
-    source
+pub(super) fn surface(source: &str) -> Cow<'_, str> {
+    let mut words = source
         .split_whitespace()
-        .map(|word| word.trim_matches(['_', '*']))
-        .collect::<Vec<_>>()
-        .join(" ")
+        .map(|word| word.trim_matches(['_', '*']));
+    let first = words.next().unwrap_or_default();
+    let Some(second) = words.next() else {
+        return Cow::Borrowed(first);
+    };
+    let mut name = String::with_capacity(source.len());
+    name.push_str(first);
+    for word in std::iter::once(second).chain(words) {
+        name.push(' ');
+        name.push_str(word);
+    }
+    Cow::Owned(name)
 }
 
 /// Whether a word is a pronoun rather than a name, whatever its case. “US” is a country.

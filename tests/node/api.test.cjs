@@ -49,10 +49,47 @@ test('reader dialogue retains confident attribution and validates UTF-16 source 
   assert.deepEqual(result.lines.map((line) => [
     text.slice(...line.span), line.source, line.speaker,
   ]), [['Wait.', 'graph', 'g:mara'], ['Éva', 'reader', 'r:eva']])
+  const mara = { ...reader, identities: [{ id: 'eva', aliases: ['Mara', 'Éva'] }] }
+  const shared = await analyzeReaderDialogueNapi(text, mara)
+  assert.deepEqual(shared.lines.map((line) => line.speaker), ['g:mara', 'g:mara'])
+  assert.deepEqual(shared.identities.map((person) => person.id), ['g:mara'])
+  const separate = await analyzeReaderDialogueNapi(text, mara, { separate: [['Mara', 'Éva']] })
+  assert.deepEqual(separate.lines.map((line) => line.speaker), ['g:mara', 'r:eva'])
   await assert.rejects(async () => analyzeReaderDialogueNapi(text, {
     ...reader,
     quotes: [{ ...reader.quotes[0], span: [1, 2] }],
   }), /reader quote is outside/i)
+})
+
+test('reader questions cover the disputed lines and their answers settle them', async () => {
+  const { analyzeReaderDialogueNapi, readerQuestionsNapi } = await import('../../index.mjs')
+  const text = '😀 Mara met Tom. “Wait,” said Mara.\n\n“Why?”\n\n“It rains.”\n\n“Then stay.”'
+  const quotes = ['“Wait,”', '“Why?”', '“It rains.”', '“Then stay.”'].map((quote) => {
+    const start = text.indexOf(quote)
+    return { span: [start, start + quote.length], quote, speaker: 'x' }
+  })
+  const reader = { identities: [{ id: 'x', aliases: ['the stranger'] }], quotes }
+  const questions = await readerQuestionsNapi(text, reader)
+  const lines = questions.flatMap((question) => question.lines)
+  assert.ok(lines.length > 0)
+  for (const line of lines) {
+    assert.ok(quotes.some(({ span }) => span[0] === line.span[0] && span[1] === line.span[1]))
+    assert.equal(line.reader, 'the stranger')
+    assert.ok(questions[0].prompts[0].includes(`[${line.number}]${text.slice(...line.span)}`))
+  }
+  const settled = async (graphOverReader) => {
+    const answers = lines.map(({ span }) => ({ span, graphOverReader }))
+    const result = await analyzeReaderDialogueNapi(text, { ...reader, answers })
+    return result.lines
+      .filter((line) => lines.some(({ span }) => span[0] === line.span[0]))
+      .map((line) => line.source)
+  }
+  assert.deepEqual(await settled(15), lines.map(() => 'graph'))
+  assert.deepEqual(await settled(-15), lines.map(() => 'reader'))
+  await assert.rejects(async () => readerQuestionsNapi(text, {
+    ...reader,
+    answers: [{ span: [1, 2], graphOverReader: 1 }],
+  }), /reader answer/i)
 })
 
 test('names and dialogue mode preserves linked mentions and spoken spans', async () => {

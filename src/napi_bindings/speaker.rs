@@ -5,7 +5,7 @@ use napi::bindgen_prelude::{Buffer, External};
 use napi_derive::napi;
 
 /// The error message is the model's stable failure code.
-fn model_failure(error: NarrativeModelError) -> napi::Error {
+pub(super) fn model_failure(error: NarrativeModelError) -> napi::Error {
     let status = match error.kind {
         NarrativeFailureKind::Execution => napi::Status::GenericFailure,
         NarrativeFailureKind::Unavailable | NarrativeFailureKind::Incompatible => {

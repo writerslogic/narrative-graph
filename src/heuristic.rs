@@ -29,10 +29,17 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use context::Context;
+pub(crate) use context::Decision;
+#[cfg(feature = "model")]
+pub(crate) use dialogue::resolver::Rereading;
 pub use dialogue::resolver::{Resolution, ResolutionTrace};
 #[doc(hidden)]
 pub use dialogue::QuoteMerging;
 pub use entities::extract_entities;
+pub(crate) use entities::given::{gender as listed_gender, is_title};
+pub(crate) use entities::identities::{
+    form, full_given_name, keeps_apart, separations, FEMALE_TITLES, MALE_TITLES,
+};
 pub use relations::normalize_relation;
 use words::WordTable;
 
@@ -129,7 +136,7 @@ pub fn analyze_document_in(
 pub fn speech_spans(text: &str, opts: &Options) -> Result<Vec<[usize; 2]>> {
     crate::error::check_text_len(text)?;
     let pack = language_pack(opts.language, false);
-    let mut carry = dialogue::quotes::Carry::new(text);
+    let mut carry = dialogue::quotes::Carry::new(text, pack);
     let mut spans = Vec::new();
     for (sentence, start) in segment::split_sentences(text, pack) {
         let scanned = carry.scan(text, sentence, start, pack);
@@ -220,6 +227,27 @@ pub fn analyze_document_with_hypotheses(
         Some(&mut hypotheses),
     )?;
     Ok((result, hypotheses))
+}
+
+/// Read the document and report how likely each person is to say each line.
+#[cfg(feature = "model")]
+pub(crate) fn analyze_document_weighed(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+) -> Result<(DocumentAnalysis, Vec<Rereading>)> {
+    let mut hypotheses = ResolutionTrace::default();
+    let result = analyze_document_inner(
+        text,
+        opts,
+        context,
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        false,
+        Some(&mut hypotheses),
+    )?;
+    Ok((result, hypotheses.rereading))
 }
 
 /// Analyze English prose with an optional caller-provided dependency forest.
@@ -462,7 +490,7 @@ fn analyze_document_with_scope(
     context.proceed()?;
     if opts.language == Language::English {
         events::qualify_turns_and_propositions(text, &mut document, context.threads(text));
-        document.story = story::read(text, &document, &supplied_addressees);
+        document.story = story::read(text, &document, &supplied_addressees, context.threads(text));
     }
     // Joining identities above can rename either participant.
     if !renames.is_empty() {
@@ -488,10 +516,15 @@ fn join_names(
 ) -> BTreeMap<String, String> {
     let text = words.text();
     for character in &mut document.characters {
-        let mut aliases = Vec::new();
-        for alias in character.aliases.iter().map(|a| entities::surface(a)) {
-            if !alias.is_empty() && !aliases.contains(&alias) {
-                aliases.push(alias);
+        let mut aliases: Vec<String> = Vec::with_capacity(character.aliases.len());
+        for original in character.aliases.drain(..) {
+            let alias = entities::surface(&original);
+            if !alias.is_empty() && !aliases.iter().any(|a| a == alias.as_ref()) {
+                aliases.push(if alias == original {
+                    original
+                } else {
+                    alias.into_owned()
+                });
             }
         }
         character.aliases = aliases;
@@ -816,6 +849,8 @@ struct DocumentEvidence {
     characters: Vec<CharacterProfile>,
     /// Identities the resolver found to name a person under another identity.
     joins: BTreeMap<String, String>,
+    /// The weighed speakers, until the listeners of the lines are weighed too.
+    reading: Option<dialogue::resolver::reread::Reading>,
     /// Whether speakers, listeners and pronouns were weighed, each with its chance.
     weighed: bool,
     /// Lines whose tag or wording states whom they are spoken to.
@@ -929,13 +964,11 @@ fn collect_document(
             evidence.merging,
         ));
         dialogue::resolver::resolve(words, document, opts, context, &mut mentions, evidence)?;
-        context
-            .supplied(
-                opts,
-                || evidence.characters.clone(),
-                mentions.iter().flatten(),
-            )
-            .attribute(&mut evidence.dialogue.lines, &evidence.joins);
+        let supplied = context.supplied(
+            opts,
+            || evidence.characters.clone(),
+            mentions.iter().flatten(),
+        );
         if opts.language == Language::English && evidence.merging.reconstructs() {
             read_people(
                 text,
@@ -943,11 +976,14 @@ fn collect_document(
                 document,
                 &mut mentions,
                 evidence,
+                &supplied,
                 pack,
                 context.threads(text),
             )?;
             read_speech_pronouns(text, document, &mut mentions, evidence, pack);
             evidence.weighed = true;
+        } else {
+            supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
         }
         if !names_only {
             let lines = &evidence.dialogue.lines;
@@ -1104,14 +1140,17 @@ const MEANS_LISTENER: f32 = 0.95;
 /// A listener less likely than this is not named.
 const WORTH_HEARING: f32 = 0.5;
 
-/// Decide whom each line is spoken to and who each “he” and “she” means. A likely pronoun replaces
+/// Decide whom each line is spoken to, who says the lines beside it in that light, and who each “he”
+/// and “she” means. A likely pronoun replaces
 /// what the sentence rules chose, and the rest are only reported with their chance.
+#[allow(clippy::too_many_arguments)]
 fn read_people(
     text: &str,
     opts: &Options,
     document: &entities::coreference::Document<'_>,
     mentions: &mut [Vec<entities::EntityCandidate>],
     evidence: &mut DocumentEvidence,
+    supplied: &context::Supplied<'_>,
     pack: &LanguagePack,
     threads: usize,
 ) -> Result<()> {
@@ -1125,7 +1164,45 @@ fn read_people(
         pack,
     });
     let lines = &mut evidence.dialogue.lines;
-    let heard = people.listeners(text, lines, &evidence.addressed, threads)?;
+    let reading = evidence.reading.take();
+    let first = match reading {
+        Some(_) => people.listeners(text, lines, &evidence.addressed, None, threads)?,
+        None => Vec::new(),
+    };
+    let mut earlier = None;
+    if let Some(reading) = &reading {
+        let heard: Vec<BTreeMap<_, _>> = first
+            .iter()
+            .map(|possible| possible.iter().map(|h| (h.who.as_str(), h.chance)))
+            .map(Iterator::collect)
+            .collect();
+        let trace = evidence.hypotheses.as_mut().map(|t| &mut t.rereading[..]);
+        let said = reading.reconsider(lines, &heard, trace, threads)?;
+        earlier = Some(referents::listeners::Earlier { said, heard });
+    }
+    supplied.decide(lines, earlier.as_mut().map(|earlier| &mut earlier.said));
+    let own: Vec<_> = lines
+        .iter()
+        .map(|line| (line.speaker.clone(), line.confidence))
+        .collect();
+    supplied.attribute(lines, &evidence.joins);
+    if let Some(earlier) = &mut earlier {
+        for ((line, own), said) in lines.iter().zip(own).zip(&mut earlier.said) {
+            let (Some(speaker), Some(chance)) = (&line.speaker, line.confidence) else {
+                continue;
+            };
+            if own != (Some(speaker.clone()), Some(chance)) {
+                let others: f32 =
+                    said.values().sum::<f32>() - said.get(&speaker[..]).unwrap_or(&0.0);
+                let left = ((1.0 - chance) / others.max(1.0 - chance).max(f32::EPSILON)).min(1.0);
+                said.values_mut().for_each(|other| *other *= left);
+                if let Some(said) = said.get_mut(&speaker[..]) {
+                    *said = chance;
+                }
+            }
+        }
+    }
+    let heard = people.listeners(text, lines, &evidence.addressed, earlier.as_ref(), threads)?;
     for (line, possible) in lines.iter_mut().zip(&heard) {
         let best = possible
             .iter()

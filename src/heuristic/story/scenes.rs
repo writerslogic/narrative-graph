@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::page::{Page, Sentence, Span};
 use crate::{Movement, MovementKind, Presence, Scene, Thought};
@@ -251,11 +251,11 @@ pub(super) fn read(page: &Page) -> (Vec<Scene>, Vec<Movement>, Vec<Thought>) {
                         *told_by_self.entry(&me.id).or_default() += 1;
                     }
                 }
-                if THINKS.contains(&word.as_str()) {
+                if THINKS.contains(&word.as_ref()) {
                     if let Some(person) = page.subject(sentence, i) {
                         *minds.entry(&person.id).or_default() += 1;
                         let next = sentence.words.get(i + 1).map(|&w| page.lower(w));
-                        if next.is_some_and(|n| THOUGHT_OPENERS.contains(&n.as_str()))
+                        if next.is_some_and(|n| THOUGHT_OPENERS.contains(&n.as_ref()))
                             && !told
                             && sentence.words.len() > i + 3
                         {
@@ -268,7 +268,7 @@ pub(super) fn read(page: &Page) -> (Vec<Scene>, Vec<Movement>, Vec<Thought>) {
                         }
                     }
                 }
-                movements.extend(movement(page, sentence, i));
+                movements.extend(movement(page, sentence, i, &word));
             }
             // A question in the narration belongs to the mind the scene follows.
             if !told && is_open_question(page.at(sentence.span)) && sentence.words.len() > 2 {
@@ -277,17 +277,29 @@ pub(super) fn read(page: &Page) -> (Vec<Scene>, Vec<Movement>, Vec<Thought>) {
         }
     }
     finish(&mut scenes, &minds, &told_by_self);
-    for (index, span) in asides {
+    let mut questions = asides
+        .into_iter()
+        .filter_map(|(index, span)| Some((scenes[index].viewpoint.as_deref()?, span)))
+        .peekable();
+    if questions.peek().is_some() {
         // A first-person teller may be putting the question to the reader years later.
-        let scene = &scenes[index];
-        let teller = scene.viewpoint.as_deref();
-        let own = teller.is_some_and(|id| page.is_teller(id));
-        if let (Some(id), false) = (teller, own) {
-            thoughts.push(Thought {
-                character: id.to_owned(),
-                span,
-                cue: None,
-            });
+        let tellers: BTreeSet<_> = page
+            .document
+            .mentions
+            .iter()
+            .filter(|m| {
+                m.span[1] - m.span[0] == 1 && page.at(m.span) == "I" && !page.is_spoken(m.span[0])
+            })
+            .map(|m| m.id.as_str())
+            .collect();
+        for (id, span) in questions {
+            if !tellers.contains(id) {
+                thoughts.push(Thought {
+                    character: id.to_owned(),
+                    span,
+                    cue: None,
+                });
+            }
         }
     }
     thoughts.sort_by_key(|t| t.span);
@@ -341,42 +353,61 @@ fn finish(
 fn place(page: &Page, sentence: &Sentence) -> Option<Span> {
     (0..sentence.words.len()).find_map(|i| {
         let opens = matches!(
-            page.lower(sentence.words[i]).as_str(),
+            page.lower(sentence.words[i]).as_ref(),
             "in" | "into" | "at" | "to" | "through" | "across" | "entered" | "reached"
         );
         let article = sentence.words.get(i + 1).map(|&w| page.lower(w))?;
         if !opens
             || !matches!(
-                article.as_str(),
+                article.as_ref(),
                 "the" | "his" | "her" | "a" | "an" | "their" | "my"
             )
         {
             return None;
         }
         let end = (i + 2..sentence.words.len().min(i + 5))
-            .find(|&j| PLACES.contains(&page.lower(sentence.words[j]).as_str()))?;
+            .find(|&j| PLACES.contains(&page.lower(sentence.words[j]).as_ref()))?;
         let span = [sentence.words[i + 1][0], sentence.words[end][1]];
         (!page.at(span).contains([',', ';', ':'])).then_some(span)
     })
 }
 
-fn movement(page: &Page, sentence: &Sentence, index: usize) -> Option<Movement> {
-    let read = |phrases: &[&str]| {
+fn movement(page: &Page, sentence: &Sentence, index: usize, word: &str) -> Option<Movement> {
+    static INDEX: std::sync::OnceLock<BTreeMap<&str, Vec<(&str, MovementKind)>>> =
+        std::sync::OnceLock::new();
+    let index_map = INDEX.get_or_init(|| {
+        let mut map = BTreeMap::<_, Vec<_>>::new();
+        for (phrases, kind) in [
+            (ENTERS, MovementKind::Enters),
+            (LEAVES, MovementKind::Leaves),
+        ] {
+            for &phrase in phrases {
+                map.entry(phrase.split(' ').next().unwrap())
+                    .or_default()
+                    .push((phrase, kind));
+            }
+        }
+        map
+    });
+    let candidates = index_map.get(word)?;
+    let read = |kind: MovementKind| {
+        let phrases = candidates;
         phrases
             .iter()
-            .filter_map(|phrase| page.reads(sentence, index, phrase))
+            .filter(|(_, k)| *k == kind)
+            .filter_map(|(phrase, _)| page.reads(sentence, index, phrase))
             .max_by_key(|span| span[1])
     };
-    let (kind, trigger) = read(ENTERS)
+    let (kind, trigger) = read(MovementKind::Enters)
         .map(|span| (MovementKind::Enters, span))
-        .or_else(|| read(LEAVES).map(|span| (MovementKind::Leaves, span)))?;
+        .or_else(|| read(MovementKind::Leaves).map(|span| (MovementKind::Leaves, span)))?;
     // Somebody who had left, or would arrive, does not move now.
     let before = index
         .checked_sub(1)
         .map(|b| page.lower(sentence.words[b]))
         .unwrap_or_default();
     if matches!(
-        before.as_str(),
+        before.as_ref(),
         "had" | "have" | "has" | "would" | "to" | "he'd" | "she'd"
     ) {
         return None;
@@ -423,12 +454,13 @@ fn present(page: &Page, scenes: &mut [Scene], movements: &[Movement]) {
         }));
     }
     seen.sort_unstable();
+    let mut last_scene = BTreeMap::new();
     for (span, id) in seen {
         let after = scenes.partition_point(|s| s.span[0] <= span[0]);
         let Some(scene) = after.checked_sub(1).map(|i| &mut scenes[i]) else {
             continue;
         };
-        if span[0] < scene.span[1] && scene.present.iter().all(|p| p.character != id) {
+        if span[0] < scene.span[1] && last_scene.insert(id, after) != Some(after) {
             scene.present.push(Presence {
                 character: id.to_owned(),
                 evidence: span,

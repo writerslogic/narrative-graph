@@ -3,14 +3,19 @@
 use super::{capped, flag, log, People};
 use crate::heuristic::dialogue::quotes::is_speech_mark;
 use crate::heuristic::dialogue::resolver::SECOND_PERSON;
-use crate::heuristic::forest::{choose, LISTENERS};
-use crate::heuristic::pack::lists;
+use crate::heuristic::forest::{choose, LISTENERS, LISTENERS_SECOND};
+use crate::heuristic::pack::{among, lists};
 use crate::types::{DialogueLine, Gender};
 use crate::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Evidence for one possible listener of one line.
 pub(in crate::heuristic) const EVIDENCE: usize = 56;
+/// Evidence an earlier look adds.
+pub(in crate::heuristic) const EARLIER: usize = SAID.len() + HEARD.len();
+/// The lines whose likely speakers and likely listeners count, by their distance.
+const SAID: [isize; 5] = [0, -1, 1, -2, 2];
+const HEARD: [isize; 4] = [-1, 1, -2, 2];
 /// How far to look for people on each side, in lines and in bytes, and how many to weigh.
 const LINES: usize = 6;
 const REACH: usize = 2_500;
@@ -18,7 +23,7 @@ const AFTER: usize = 300;
 const WEIGHED: usize = 12;
 
 /// Words that speak to several people at once.
-const GROUP: &[&str] = &[
+const GROUP: &[&str; 15] = &[
     "all",
     "both",
     "boys",
@@ -36,10 +41,10 @@ const GROUP: &[&str] = &[
     "yourselves",
 ];
 /// Words for the person spoken to, by gender.
-const TO_MEN: &[&str] = &[
+const TO_MEN: &[&str; 11] = &[
     "boy", "father", "lad", "lord", "man", "master", "mister", "papa", "sir", "sire", "uncle",
 ];
-const TO_WOMEN: &[&str] = &[
+const TO_WOMEN: &[&str; 10] = &[
     "aunt", "girl", "lady", "lass", "ma'am", "madam", "madame", "mamma", "miss", "mother",
 ];
 /// Words before a name that make it the one spoken to: “she said to Nora”, “he asked Nora”.
@@ -61,17 +66,38 @@ pub(super) const TOWARD: &[&str] = &[
     "with",
 ];
 /// Words that may stand before a name one calls out.
-const CALLING: &[&str] = &[
+const CALLING: &[&str; 18] = &[
     "ah", "and", "but", "dear", "dearest", "good", "hello", "hullo", "my", "no", "now", "o", "oh",
     "poor", "then", "well", "why", "yes",
 ];
-const FIRST_PERSON: &[&str] = &["i", "me", "my", "we", "us", "our"];
+const FIRST_PERSON: &[&str; 6] = &["i", "me", "my", "we", "us", "our"];
 
 pub(in crate::heuristic) struct Hearer {
     /// The canonical ID.
     pub who: String,
-    pub evidence: [f32; EVIDENCE],
+    pub evidence: [f32; EVIDENCE + EARLIER],
     pub chance: f32,
+}
+
+/// What an earlier look found: how likely each person is to say each line, and to be spoken to in it.
+pub(in crate::heuristic) struct Earlier<'a> {
+    pub said: Vec<BTreeMap<&'a str, f32>>,
+    pub heard: Vec<BTreeMap<&'a str, f32>>,
+}
+
+impl Earlier<'_> {
+    fn evidence(&self, line: usize, who: &str) -> [f32; EARLIER] {
+        let chance = |looked: &[BTreeMap<&str, f32>], step: isize| {
+            line.checked_add_signed(step)
+                .and_then(|line| looked.get(line))
+                .map_or(-1.0, |line| line.get(who).copied().unwrap_or(0.0))
+        };
+        let mut found = [0.0; EARLIER];
+        let (said, heard) = found.split_at_mut(SAID.len());
+        said.copy_from_slice(&SAID.map(|step| chance(&self.said, step)));
+        heard.copy_from_slice(&HEARD.map(|step| chance(&self.heard, step)));
+        found
+    }
 }
 
 /// What the line says, for telling to whom.
@@ -99,8 +125,8 @@ fn wording(text: &str, line: &DialogueLine) -> Wording {
         found.question |= quote.contains('?');
         for word in quote.split(|c: char| !c.is_alphabetic() && c != '\'' && c != '’') {
             found.second |= lists(SECOND_PERSON, word);
-            found.plural |= lists(&["we", "us", "our"], word);
-            found.group |= lists(GROUP, word);
+            found.plural |= among(&["we", "us", "our"], word);
+            found.group |= among(GROUP, word);
             if found.gender.is_none() {
                 // “My lord”, “, sir,” and “Father!” call someone; “the lady” does not.
                 let end = word.as_ptr() as usize - quote.as_ptr() as usize + word.len();
@@ -112,11 +138,11 @@ fn wording(text: &str, line: &DialogueLine) -> Wording {
                     || before
                         .rsplit(|c: char| !c.is_alphabetic())
                         .next()
-                        .is_some_and(|w| lists(CALLING, w));
+                        .is_some_and(|w| among(CALLING, w));
                 if called && opens {
-                    found.gender = if lists(TO_MEN, word) {
+                    found.gender = if among(TO_MEN, word) {
                         Some(Gender::Masculine)
-                    } else if lists(TO_WOMEN, word) {
+                    } else if among(TO_WOMEN, word) {
                         Some(Gender::Feminine)
                     } else {
                         None
@@ -150,7 +176,7 @@ fn calling(text: &str, [from, to]: [usize; 2], [start, end]: [usize; 2]) -> f32 
         4.0
     } else if before.ends_with(pause) {
         5.0
-    } else if word.is_some_and(|word| lists(CALLING, word)) {
+    } else if word.is_some_and(|word| among(CALLING, word)) {
         6.0
     } else {
         0.0
@@ -170,24 +196,36 @@ struct Around {
 
 impl People<'_> {
     /// Weigh everyone each line may be spoken to. `addressed` holds the lines whose listener the
-    /// text states.
+    /// text states, and `earlier` what is known from weighing the lines before.
     pub fn listeners(
         &self,
         text: &str,
         lines: &[DialogueLine],
         addressed: &BTreeSet<[usize; 2]>,
+        earlier: Option<&Earlier<'_>>,
         threads: usize,
     ) -> Result<Vec<Vec<Hearer>>> {
         let parties = self.parties(lines);
+        let forest = match earlier {
+            None => &LISTENERS,
+            Some(_) => &LISTENERS_SECOND,
+        };
         let parts = crate::parallel::ranges(lines.len(), threads, |range| {
             let mut found: Vec<Vec<Hearer>> = range
                 .map(|i| {
                     let stated = addressed.contains(&lines[i].span);
-                    self.hearers(text, lines, &parties, i, stated)
+                    let mut found = self.hearers(text, lines, &parties, i, stated);
+                    if let Some(earlier) = earlier {
+                        for hearer in &mut found {
+                            hearer.evidence[EVIDENCE..]
+                                .copy_from_slice(&earlier.evidence(i, &hearer.who));
+                        }
+                    }
+                    found
                 })
                 .collect();
             let rows: Vec<_> = found.iter().flatten().map(|p| p.evidence).collect();
-            let mut scores = &mut LISTENERS.scores(&rows)[..];
+            let mut scores = &mut forest.scores(&rows)[..];
             for line in &mut found {
                 let (own, rest) = scores.split_at_mut(line.len());
                 choose(own);
@@ -342,7 +380,7 @@ impl People<'_> {
         .flat_map(|s| {
             s.text
                 .split(|c: char| !c.is_alphabetic())
-                .filter(|word| lists(FIRST_PERSON, word))
+                .filter(|word| among(FIRST_PERSON, word))
                 .filter(|word| {
                     !s.quotes
                         .inside(word.as_ptr() as usize - s.text.as_ptr() as usize)
@@ -391,7 +429,8 @@ impl People<'_> {
                     Some(_) => -1.0,
                     None => 0.0,
                 };
-                let evidence = [
+                let mut evidence = [0.0; EVIDENCE + EARLIER];
+                evidence[..EVIDENCE].copy_from_slice(&[
                     flag(listener == Some(who)),
                     flag(listener.is_some()),
                     flag(stated) * if listener == Some(who) { 1.0 } else { -1.0 },
@@ -461,7 +500,7 @@ impl People<'_> {
                         Some(Gender::Feminine) => -1.0,
                         _ => 0.0,
                     },
-                ];
+                ]);
                 Hearer {
                     who: person.name.clone(),
                     evidence,
@@ -477,5 +516,28 @@ impl People<'_> {
             .partition_point(|s| s.start <= from)
             .saturating_sub(1);
         first..sentences.partition_point(|s| s.start < to).max(first)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_earlier_look_counts_the_lines_around_by_their_distance() {
+        let looked = |lines: [(&'static str, f32); 2]| lines.map(|line| BTreeMap::from([line]));
+        let earlier = Earlier {
+            said: looked([("ann", 0.9), ("ben", 0.8)]).into(),
+            heard: looked([("ben", 0.7), ("ann", 0.6)]).into(),
+        };
+        // The line itself, one before, one after, two before, two after; then the same without itself.
+        assert_eq!(
+            earlier.evidence(0, "ann"),
+            [0.9, -1.0, 0.0, -1.0, -1.0, -1.0, 0.6, -1.0, -1.0]
+        );
+        assert_eq!(
+            earlier.evidence(1, "ben"),
+            [0.8, 0.0, -1.0, -1.0, -1.0, 0.7, -1.0, -1.0, -1.0]
+        );
     }
 }

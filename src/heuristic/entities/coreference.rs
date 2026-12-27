@@ -91,7 +91,7 @@ impl<'a> Document<'a> {
             distinct_titles: BTreeMap::new(),
             speech_verbs: pack.speech_verbs,
         };
-        let mut carry = Carry::new(text);
+        let mut carry = Carry::new(text, pack);
         let mut dashed = false;
         for (sentence, start) in segment::split_sentences(text, pack) {
             context.proceed()?;
@@ -284,10 +284,11 @@ impl<'a> Document<'a> {
                     || (is_character_profile_candidate(sentence.text, m, &self.register, pack)
                         && !common_names.contains(&m.normalized))
                 {
-                    self.aliases
-                        .entry(m.normalized.clone())
-                        .or_default()
-                        .insert(entities::surface(&sentence.text[m.start..m.end]));
+                    let alias = entities::surface(&sentence.text[m.start..m.end]);
+                    let aliases = self.aliases.entry(m.normalized.clone()).or_default();
+                    if !aliases.contains(alias.as_ref()) {
+                        aliases.insert(alias.into_owned());
+                    }
                 }
             }
             if sentence.named.is_empty() {
@@ -428,7 +429,7 @@ impl<'a> Document<'a> {
     }
 
     fn surfaces(&self, id: &str) -> Vec<String> {
-        let forms: BTreeSet<String> = self
+        let forms: BTreeSet<_> = self
             .sentences
             .iter()
             .flat_map(|sentence| {
@@ -439,7 +440,7 @@ impl<'a> Document<'a> {
                     .map(|m| entities::surface(&sentence.text[m.start..m.end]))
             })
             .collect();
-        forms.into_iter().collect()
+        forms.into_iter().map(|form| form.into_owned()).collect()
     }
 
     pub fn characters(&self) -> Vec<CharacterProfile> {
@@ -452,7 +453,7 @@ impl<'a> Document<'a> {
                     CharacterProfile {
                         id: id.clone(),
                         aliases: aliases.iter().cloned().collect(),
-                        gender: self.register.gender(id),
+                        gender: None,
                         family: Vec::new(),
                     },
                 )
@@ -464,7 +465,7 @@ impl<'a> Document<'a> {
             profiles.entry(id).or_insert_with(|| CharacterProfile {
                 id: id.to_string(),
                 aliases: self.surfaces(id),
-                gender: self.register.gender(id),
+                gender: None,
                 family: Vec::new(),
             });
         }
@@ -474,7 +475,7 @@ impl<'a> Document<'a> {
                 .or_insert_with(|| CharacterProfile {
                     id: name.clone(),
                     aliases: Vec::new(),
-                    gender: self.register.gender(name),
+                    gender: None,
                     family: Vec::new(),
                 });
         }
@@ -497,6 +498,11 @@ impl<'a> Document<'a> {
                     });
                 }
             }
+        }
+        for profile in profiles.values_mut() {
+            profile.gender = self
+                .register
+                .character_gender(&profile.id, &profile.aliases);
         }
         profiles.into_values().collect()
     }

@@ -69,7 +69,7 @@ fn common_role_descriptions_remain_character_profiles() {
 fn surely_heard(line: &DialogueLine) -> Option<&str> {
     let sure = line
         .listener_confidence
-        .is_some_and(|chance| chance >= 0.75);
+        .is_some_and(|chance| chance >= WORTH_QUOTING);
     line.listener.as_deref().filter(|_| sure)
 }
 

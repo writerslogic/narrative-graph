@@ -1,7 +1,7 @@
-use crate::heuristic::entities::EntityCandidate;
+use crate::heuristic::entities::{gender, EntityCandidate};
 use crate::heuristic::pack::{lists, LanguagePack};
 use crate::types::Gender;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PronounClass {
@@ -123,6 +123,8 @@ pub struct Register {
     only: Option<(String, bool)>,
     /// Surnames that carry a title somewhere: [with a man's, with a woman's].
     titled: BTreeMap<String, [bool; 2]>,
+    /// Whether the text's pronouns agree with the person they stand for.
+    weighs_pronouns: bool,
 }
 
 impl Register {
@@ -179,6 +181,7 @@ impl Register {
 
         self.learn_from_unambiguous_pronouns(sentence, mentions, pronouns, pack);
         if lists(pack.subject_pronouns, "she") {
+            self.weighs_pronouns = true;
             self.weigh_pronouns(sentence, mentions, pronouns);
         }
     }
@@ -343,6 +346,38 @@ impl Register {
             ..entry.clone()
         }
         .gender()
+    }
+
+    /// Log odds that the person who goes by these names, their own ID first, is a woman. `None`
+    /// where the language's pronouns say nothing about the person they stand for.
+    pub(crate) fn womanly(&self, names: &[&str]) -> Option<f32> {
+        if !self.weighs_pronouns {
+            return None;
+        }
+        let ids: BTreeSet<String> = names.iter().map(|n| super::normalize_entity(n)).collect();
+        let pronouns = ids.iter().filter_map(|id| self.entries.get(id)).fold(
+            [0i32; 2],
+            |[woman, man], entry| {
+                let [w, m] = entry.pronouns;
+                [woman.saturating_add(w), man.saturating_add(m)]
+            },
+        );
+        Some(gender::odds(names.iter().copied(), pronouns))
+    }
+
+    /// The gender of a character, by every name they go by.
+    pub(crate) fn character_gender<'a>(
+        &self,
+        id: &'a str,
+        aliases: impl IntoIterator<Item = &'a String>,
+    ) -> Option<Gender> {
+        let names: Vec<&str> = std::iter::once(id)
+            .chain(aliases.into_iter().map(String::as_str))
+            .collect();
+        match self.womanly(&names) {
+            Some(odds) => gender::known(odds),
+            None => self.gender(id),
+        }
     }
 
     pub(crate) fn title_gender(&self, name: &str) -> Option<Gender> {

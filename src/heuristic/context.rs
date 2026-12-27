@@ -34,8 +34,21 @@ pub struct Context {
     mentions: Vec<ResolvedMention>,
     speakers: Vec<ResolvedSpeaker>,
     addressees: Vec<ResolvedAddressee>,
+    decisions: Vec<Decision>,
     cancelled: Option<Arc<AtomicBool>>,
     threads: Option<usize>,
+}
+
+/// What a model that read the whole scene says about one quotation, in place of Graph's answer.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(feature = "model"), allow(dead_code))]
+pub(crate) struct Decision {
+    pub quotes: Vec<[usize; 2]>,
+    /// Graph's id of the speaker, or none where nobody is likely enough.
+    pub speaker: Option<String>,
+    pub chance: Option<f32>,
+    /// The chance of each person who may be speaking.
+    pub possible: Vec<(String, f32)>,
 }
 
 /// Shorter texts are read on one thread: starting more costs about as much as they save.
@@ -73,6 +86,24 @@ impl Context {
     /// Offer a known addressee for an unresolved spoken range in this source.
     pub fn with_resolved_addressees(mut self, addressees: Vec<ResolvedAddressee>) -> Self {
         self.addressees = addressees;
+        self
+    }
+
+    /// This context without anything said about who speaks to whom.
+    #[cfg(feature = "model")]
+    pub(crate) fn without_speakers(&self) -> Self {
+        Self {
+            speakers: Vec::new(),
+            addressees: Vec::new(),
+            decisions: Vec::new(),
+            ..self.clone()
+        }
+    }
+
+    /// Put these answers in place of Graph's, in the order of the text.
+    #[cfg(feature = "model")]
+    pub(crate) fn with_decisions(mut self, decisions: Vec<Decision>) -> Self {
+        self.decisions = decisions;
         self
     }
 
@@ -180,7 +211,13 @@ impl Context {
         }
     }
 
-    pub(super) fn proceed(&self) -> Result<()> {
+    /// The threads for work that is worth sharing out in any text.
+    #[cfg(feature = "model")]
+    pub(crate) fn workers(&self) -> usize {
+        self.threads.unwrap_or_else(crate::parallel::available)
+    }
+
+    pub(crate) fn proceed(&self) -> Result<()> {
         match &self.cancelled {
             Some(flag) if flag.load(Ordering::Relaxed) => Err(NarrativeGraphError::Cancelled),
             _ => Ok(()),
@@ -209,8 +246,12 @@ impl Context {
         characters: impl FnOnce() -> Vec<CharacterProfile>,
         mentions: impl Iterator<Item = &'m EntityCandidate>,
     ) -> Supplied<'_> {
+        let decisions = &self.decisions[..];
         if self.mentions.is_empty() && self.speakers.is_empty() {
-            return Supplied::default();
+            return Supplied {
+                decisions,
+                ..Supplied::default()
+            };
         }
         let floor = opts.min_confidence.unwrap_or(0.0);
         let known = Known::new(&characters(), mentions, opts);
@@ -230,7 +271,11 @@ impl Context {
             .filter_map(|s| Some((s, known.id(&s.speaker)?)))
             .collect();
         speakers.sort_by(|(a, _), (b, _)| b.confidence.total_cmp(&a.confidence));
-        Supplied { mentions, speakers }
+        Supplied {
+            mentions,
+            speakers,
+            decisions,
+        }
     }
 
     /// Identify everything in this context that can change what a text yields.
@@ -247,6 +292,12 @@ impl Context {
         self.addressees.len().hash(hasher);
         for s in &self.speakers {
             (s.quote, &s.speaker, s.confidence.to_bits()).hash(hasher);
+        }
+        for d in &self.decisions {
+            (&d.quotes, &d.speaker, d.chance.map(f32::to_bits)).hash(hasher);
+            for (who, chance) in &d.possible {
+                (who, chance.to_bits()).hash(hasher);
+            }
         }
     }
 }
@@ -311,9 +362,59 @@ impl Known {
 pub(super) struct Supplied<'c> {
     mentions: Vec<(&'c ResolvedMention, String)>,
     speakers: Vec<(&'c ResolvedSpeaker, String)>,
+    decisions: &'c [Decision],
 }
 
-impl Supplied<'_> {
+impl<'c> Supplied<'c> {
+    /// Put the answers of a model that read the scene in place of the reader's own, and its chances
+    /// in place of those in `said`, one entry for each line.
+    pub fn decide(
+        &self,
+        lines: &mut [DialogueLine],
+        mut said: Option<&mut Vec<BTreeMap<&'c str, f32>>>,
+    ) {
+        let mut next = 0;
+        for (i, line) in lines.iter_mut().enumerate() {
+            let shares = |decision: &Decision| {
+                decision.quotes.iter().any(|quote| {
+                    line.spoken_spans
+                        .iter()
+                        .any(|span| span[0] < quote[1] && quote[0] < span[1])
+                })
+            };
+            let ends_before = |decision: &Decision| {
+                decision
+                    .quotes
+                    .last()
+                    .map_or(true, |quote| quote[1] <= line.span[0])
+            };
+            while self.decisions.get(next).is_some_and(ends_before) {
+                next += 1;
+            }
+            let ahead = self.decisions[next..]
+                .iter()
+                .take_while(|d| d.quotes.first().is_some_and(|q| q[0] < line.span[1]));
+            let Some(decision) = ahead.clone().find(|decision| shares(decision)) else {
+                continue;
+            };
+            line.speaker.clone_from(&decision.speaker);
+            line.confidence = decision.chance;
+            if line.speaker.is_none() {
+                line.tag_span = None;
+            }
+            if line.listener == line.speaker {
+                line.listener = None;
+            }
+            if let Some(said) = said.as_mut().and_then(|said| said.get_mut(i)) {
+                *said = decision
+                    .possible
+                    .iter()
+                    .map(|(who, chance)| (who.as_str(), *chance))
+                    .collect();
+            }
+        }
+    }
+
     /// Add supplied identities for words that no mention in `entities` covers.
     pub fn complete<'m>(
         &self,
@@ -431,7 +532,7 @@ pub(super) fn has_blank_line(text: &str) -> bool {
 
 // Exclude quoted vocatives from the evidence used to resolve narrative pronouns.
 pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguagePack) {
-    let mut carry = super::dialogue::quotes::Carry::new(text);
+    let mut carry = super::dialogue::quotes::Carry::new(text, pack);
     for (sent_text, sent_start) in segment::split_sentences(text, pack) {
         let quotes = carry.scan(text, sent_text, sent_start, pack).quotes;
 

@@ -404,9 +404,47 @@ take UTF-8 byte spans. Node uses UTF-16.
 
 The result uses the reader’s quotation boundaries and keeps Graph’s speaker at
 measured confidence of at least 0.85 when a spoken fragment overlaps. Each
-attribution identifies its source. Graph and reader identity IDs have distinct
-prefixes so a coincidentally shared name or ID does not merge characters.
-The optional reader supplies its evidence from the exact same prose.
+attribution identifies its source. The optional reader supplies its evidence from
+the exact same prose.
+
+Where Graph and the reader name different people, asking the reader once more
+settles the line better than either first answer. `DocumentAnalysis::reader_questions`,
+`readerQuestionsNapi(text, evidence, options)` or `--reader-questions` gives the
+prompts: the passage with the agreed speakers written in and the open lines
+numbered. Send both prompts of each question with token probabilities on, since
+the second has the names in the other order. Put the log probability of Graph's
+speaker less that of the reader's own, averaged over the two, in the evidence's
+`answers` (`graph_over_reader`, or `graphOverReader` in Node) and reconcile again. Lines without an
+answer keep the 0.85 rule.
+
+Both systems' characters become one list, so a person keeps one ID whichever
+system answers a line. An ID starts with `g:` when Graph knows the person and
+with `r:` when only the reader does, and `aliases` holds the names from both.
+A line whose speaker neither can name gets an ID that starts with `u:` and has no
+aliases. Such lines share one ID while each is at most four quotations after the
+last. Two identities are linked in one of these ways:
+
+- They share a name that belongs to one Graph character. If several Graph
+  characters have that name, one of them must share at least twice as many lines
+  with the reader's identity as any other.
+- The reader gives at least two of a Graph character's lines, and at least 60% of
+  them, to one identity, and has no identity of its own for that character. It
+  takes three lines when this would join two Graph characters.
+- Both mean the first-person narrator. A reader may answer "I", or give one name to
+  at least two of the lines that Graph hears an "I said" on, and to at least 60% of
+  them.
+- Both speak, and one name fits inside the other: `Alice` and `Alice Carr`, `the
+  driver` and `the bus driver`, `the captain` and `Captain Brady`, `Mr. Bennet's
+  wife` and `Mrs. Bennet`. Nobody else may fit, and the two may not answer each
+  other.
+- The reader calls someone only "she", and one woman speaks. If Graph names a
+  speaker whose sex fits, Graph's answer stands instead.
+
+Conflicting genders, "Miss" against "Mrs.", and different full names block a
+link, including through a third identity. Matching reader IDs
+alone never link anyone. `separate` and distinct `cast` members or alias targets
+are always kept apart. Node takes them in its `options`. In Rust, pass the options
+used for the analysis to `reconcile_reader_dialogue_with`.
 
 `examples/local_reader.py` builds that evidence with Python 3.10+ and a local
 llama.cpp server. Verify that the GGUF has SHA-256
@@ -416,7 +454,7 @@ llama.cpp server. Verify that the GGUF has SHA-256
 
 ```sh
 llama-server -m qwen35-9b.gguf --host 127.0.0.1 --port 8080 --reasoning off -np 1 -c 12288
-python3 examples/local_reader.py chapter.txt > reader.json
+python3 examples/local_reader.py chapter.txt --settle > reader.json
 narrative-graph document chapter.txt --reader-evidence reader.json
 ```
 
@@ -494,6 +532,95 @@ and reading frames. Source author and reader can coexist in the schema. The read
 leaves out a source author for read-aloud material when the frame only identifies the reader.
 Use the existing supplied evidence input for reviewed mention and speaker corrections. Store
 consumer interpretations alongside the document revision as annotations.
+
+## Dialogue model
+
+`DialogueModel` (Rust feature `model`, module `narrative_graph::dialogue_model`) is a small network
+that reads the scene around each English quotation and names its speaker together with Graph. It
+works on top of `analyze_document` instead of beside it: `DialogueModel::read` returns a `Context`
+that carries the speakers, and every analysis of that text with that context uses them, so
+listeners, pronouns, facts and story follow from the same answers.
+
+### Model directory
+
+```
+dialogue-model/
+  manifest.json
+  model.onnx
+  tokenizer.json
+```
+
+`DialogueModel::load(directory)` reads the three files and checks the model and tokenizer against
+the manifest; `DialogueModel::from_bytes(manifest, model, tokenizer)` does the same for bytes the
+host already holds. The [trust model](#trust-model) of the speaker model holds here too. The
+manifest (`DialogueManifest::from_json`; unknown fields are rejected) has these fields:
+
+| Field | Value |
+|---|---|
+| `schemaVersion` | `1` |
+| `kind` | `"dialogue_model"` |
+| `profile` | `"dialogue_model_v1"` |
+| `modelSha256` | lowercase hex SHA-256 of `model.onnx` |
+| `tokenizerSha256` | lowercase hex SHA-256 of `tokenizer.json` |
+| `maxTokens` | the fixed token axis of the graph, 256 to 2048 |
+| `stride` | tokens from the start of one window's own text to the next |
+| `rosterSlots` | `24`, the most people one window lists |
+| `paddingTokenId` | `50283` |
+| `inputs` | `ids`, `quote`, `name`, `mention`, `kind`, `linked`, `cue` |
+| `weights` | `model`, `graph` and `nobody`: how the network's chances are weighed with Graph's |
+| `threshold` | the least joined chance at which a speaker is named |
+
+### What changes in the analysis
+
+- Each quotation the model read has the speaker the two agree on, or none where nobody reaches the
+  threshold. `confidence` is the joined chance of a named speaker and is absent without one.
+- Speakers and mentions the host supplies in the `Context` still count: a supplied speaker replaces
+  the model's under the same rules as it replaces Graph's own.
+- A text in another language than English, and an empty one, get their context back unchanged.
+- The returned context belongs to the text and options it was read with. For a `Series`, read each
+  chapter and give `update_chapter_in` its own context.
+
+### Cost
+
+The model loads once and is reused; calls take `&self` and may run at the same time. A text is cut
+into windows that overlap by half, read in parallel on the threads `Context::with_threads` allows,
+by default the available cores up to six. No graphics card is used.
+
+### Rust
+
+```rust
+use narrative_graph::{analyze_document_in, Context, DialogueModel, Options};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let model = DialogueModel::load(std::env::var("DIALOGUE_MODEL_DIR")?)?;
+    let (text, options) = (std::fs::read_to_string("chapter.txt")?, Options::default());
+
+    let context = model.read(&text, &options, Context::default())?;
+    let document = analyze_document_in(&text, &options, &context)?;
+
+    for line in &document.dialogue.lines {
+        println!("{:?} {:?}", line.speaker, line.confidence);
+    }
+    Ok(())
+}
+```
+
+### Node and the command line
+
+No dialogue model is published yet: pass your own directory to `DialogueModel.load`, or its three
+files to `DialogueModel.fromBytes`. `analyzeDocument` takes the same arguments as
+`analyzeDocumentNapi` and blocks the event loop; `analyzeDocumentAsync` runs on the worker pool.
+
+```js
+const { DialogueModel } = require('narrative-graph');
+
+const model = DialogueModel.load(process.env.DIALOGUE_MODEL_DIR);
+const document = await model.analyzeDocumentAsync(text);
+```
+
+```bash
+narrative-graph document chapter.txt --dialogue-model /path/to/dialogue-model
+```
 
 ## Speaker model
 

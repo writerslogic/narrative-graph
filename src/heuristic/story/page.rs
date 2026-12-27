@@ -74,21 +74,20 @@ impl<'a> Page<'a> {
         &self.text[start..end]
     }
 
-    pub fn lower(&self, span: Span) -> String {
-        self.at(span).replace('’', "'").to_lowercase()
+    pub fn lower(&self, span: Span) -> std::borrow::Cow<'a, str> {
+        let word = self.at(span);
+        if word.is_ascii() {
+            if word.bytes().any(|c| c.is_ascii_uppercase()) {
+                return std::borrow::Cow::Owned(word.to_ascii_lowercase());
+            }
+            return std::borrow::Cow::Borrowed(word);
+        }
+        std::borrow::Cow::Owned(word.replace('’', "'").to_lowercase())
     }
 
     pub fn is_spoken(&self, at: usize) -> bool {
         let after = self.speech.partition_point(|s| s[0] <= at);
         after > 0 && at < self.speech[after - 1][1]
-    }
-
-    /// Whether this person tells the story as "I".
-    pub fn is_teller(&self, id: &str) -> bool {
-        self.document
-            .mentions
-            .iter()
-            .any(|m| m.id == id && self.at(m.span) == "I" && !self.is_spoken(m.span[0]))
     }
 
     /// "had gone" looks back to an earlier scene.
@@ -98,7 +97,7 @@ impl<'a> Page<'a> {
             .map_or(0, |at| at + 1);
         words(self.text, [floor, predicate[0]]).any(|w| {
             matches!(
-                self.lower(w).as_str(),
+                self.lower(w).as_ref(),
                 "had" | "he'd" | "she'd" | "they'd" | "i'd"
             )
         })
@@ -117,11 +116,15 @@ impl<'a> Page<'a> {
                 });
             }
         };
+        let mut after = self.speech.partition_point(|s| s[0] <= start);
         let mut spoken = self.is_spoken(start);
         for (offset, c) in self.text[start..end].char_indices() {
             let at = start + offset;
             let next = at + c.len_utf8();
-            if self.is_spoken(at) != spoken {
+            while after < self.speech.len() && self.speech[after][0] <= at {
+                after += 1;
+            }
+            if (after > 0 && at < self.speech[after - 1][1]) != spoken {
                 spoken = !spoken;
                 push(from, at);
                 from = at;
@@ -182,11 +185,11 @@ impl<'a> Page<'a> {
                     .checked_sub(1)
                     .map(|b| self.lower(sentence.words[b]))
                     .unwrap_or_default();
-                let nominative = !OBLIQUE.contains(&self.lower(mention.span).as_str());
-                return (nominative && !PREPOSITIONS.contains(&before.as_str())).then_some(mention);
+                let nominative = !OBLIQUE.contains(&self.lower(mention.span).as_ref());
+                return (nominative && !PREPOSITIONS.contains(&before.as_ref())).then_some(mention);
             }
             let word = self.lower(sentence.words[i]);
-            if NEGATIONS.contains(&word.as_str()) || word.ends_with("n't") || !may_pass(&word) {
+            if NEGATIONS.contains(&word.as_ref()) || word.ends_with("n't") || !may_pass(&word) {
                 return None;
             }
         }
@@ -197,7 +200,7 @@ impl<'a> Page<'a> {
     pub fn denied(&self, sentence: &Sentence, index: usize) -> Option<usize> {
         (index.saturating_sub(4)..index).rev().find(|&i| {
             let word = self.lower(sentence.words[i]);
-            NEGATIONS.contains(&word.as_str()) || word.ends_with("n't")
+            NEGATIONS.contains(&word.as_ref()) || word.ends_with("n't")
         })
     }
 
@@ -216,7 +219,7 @@ impl<'a> Page<'a> {
                 let word = self.lower(mention.span);
                 // "his" and "her brother" point at something the person has.
                 let owns = matches!(
-                    word.as_str(),
+                    word.as_ref(),
                     "his" | "my" | "your" | "their" | "our" | "its"
                 ) || word == "her"
                     && next.is_some_and(|w| self.at([mention.span[1], w[0]]).trim().is_empty());
@@ -224,7 +227,7 @@ impl<'a> Page<'a> {
                     || sentence.words.iter().any(|w| w[1] == mention.span[1]);
                 return (whole && !owns).then_some(mention);
             }
-            if !PREPOSITIONS.contains(&self.lower(sentence.words[i]).as_str()) {
+            if !PREPOSITIONS.contains(&self.lower(sentence.words[i]).as_ref()) {
                 return None;
             }
         }
@@ -242,7 +245,14 @@ impl<'a> Page<'a> {
         let mut last = index;
         for (offset, expected) in phrase.split(' ').enumerate() {
             last = index + offset;
-            if self.lower(*sentence.words.get(last)?) != expected {
+            let span = *sentence.words.get(last)?;
+            let word = self.at(span);
+            let matches = if word.is_ascii() {
+                word.eq_ignore_ascii_case(expected)
+            } else {
+                self.lower(span) == expected
+            };
+            if !matches {
                 return None;
             }
         }

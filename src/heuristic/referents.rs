@@ -8,7 +8,7 @@ use super::entities::coreference::{
 use super::entities::register::{classify, PronounClass};
 use super::entities::{given, EntityCandidate};
 use super::forest::{choose, REFERENTS};
-use super::pack::{lists, LanguagePack};
+use super::pack::{among, lists, LanguagePack};
 use crate::types::{CharacterProfile, DialogueLine, Gender};
 use crate::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,7 +107,7 @@ struct Pronoun {
 }
 
 /// Nouns for people who may never be named, by the pronoun they take.
-const MEN: &[&str] = &[
+pub(super) const MEN: &[&str] = &[
     "bachelor",
     "baron",
     "bishop",
@@ -164,7 +164,7 @@ const MEN: &[&str] = &[
     "waiter",
     "widower",
 ];
-const WOMEN: &[&str] = &[
+pub(super) const WOMEN: &[&str] = &[
     "actress",
     "aunt",
     "bride",
@@ -245,16 +245,16 @@ const EITHER: &[&str] = &[
     "writer",
 ];
 /// Words that open a description of a person.
-const OPENERS: &[&str] = &[
+const OPENERS: &[&str; 14] = &[
     "a", "an", "another", "her", "his", "my", "one", "our", "some", "that", "the", "their", "this",
     "your",
 ];
-const JOINING: &[&str] = &[
+const JOINING: &[&str; 28] = &[
     "after", "although", "and", "as", "because", "before", "but", "for", "how", "if", "nor", "or",
     "since", "so", "than", "that", "then", "though", "till", "until", "what", "when", "where",
     "whether", "which", "while", "who", "yet",
 ];
-const PLACING: &[&str] = &[
+const PLACING: &[&str; 20] = &[
     "about", "against", "at", "behind", "beside", "between", "by", "from", "in", "into", "near",
     "of", "on", "over", "to", "toward", "towards", "under", "upon", "with",
 ];
@@ -340,8 +340,8 @@ fn word_class(word: Option<&str>) -> f32 {
     match word {
         None => 0.0,
         Some(word) if word.ends_with([',', ';', ':', '-', '—']) => 4.0,
-        Some(word) if lists(JOINING, word) => 1.0,
-        Some(word) if lists(PLACING, word) => 2.0,
+        Some(word) if among(JOINING, word) => 1.0,
+        Some(word) if among(PLACING, word) => 2.0,
         Some(_) => 3.0,
     }
 }
@@ -356,7 +356,7 @@ fn clauses_between(between: &str) -> [f32; 2] {
         .count();
     let clauses = between
         .split(|c: char| !c.is_alphabetic())
-        .filter(|word| lists(JOINING, word))
+        .filter(|word| among(JOINING, word))
         .count();
     [capped(breaks, 4), capped(clauses, 4)]
 }
@@ -384,7 +384,7 @@ fn descriptions(text: &str) -> impl Iterator<Item = (usize, &str, usize)> {
             let start = word.as_ptr() as usize - text.as_ptr() as usize;
             let adjoining = text[end..start].chars().all(char::is_whitespace);
             end = start + word.len();
-            if lists(OPENERS, word) {
+            if among(OPENERS, word) {
                 opener = Some(start);
                 since = 0;
                 return None;

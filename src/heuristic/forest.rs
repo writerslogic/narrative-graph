@@ -7,6 +7,32 @@ const LEAF: u8 = u8::MAX;
 const NODE_BYTES: usize = 7;
 /// Rows scored side by side, so that the compiler can use whatever vector registers there are.
 const LANES: usize = 32;
+const GROUP: usize = 4;
+
+// Independent extrema let the compiler compare several rows at once.
+fn bounds(values: &mut [f32]) -> (f32, f32) {
+    let mut low = [f32::INFINITY; GROUP];
+    let mut high = [f32::NEG_INFINITY; GROUP];
+    for group in values.chunks_exact_mut(GROUP) {
+        for lane in 0..GROUP {
+            let value = &mut group[lane];
+            // NaN and positive infinity both fail every finite split.
+            if value.is_nan() {
+                *value = f32::INFINITY;
+            }
+            if *value < low[lane] {
+                low[lane] = *value;
+            }
+            if *value > high[lane] {
+                high[lane] = *value;
+            }
+        }
+    }
+    (
+        low.into_iter().fold(f32::INFINITY, f32::min),
+        high.into_iter().fold(f32::NEG_INFINITY, f32::max),
+    )
+}
 
 /// A node as stored: the left child follows directly, the right one after `right` steps.
 struct Node {
@@ -84,7 +110,9 @@ pub(super) struct Forest {
 
 pub(super) static SPEAKERS_FIRST: Forest = Forest::new(include_bytes!("forest/speakers-1.bin"));
 pub(super) static SPEAKERS_SECOND: Forest = Forest::new(include_bytes!("forest/speakers-2.bin"));
+pub(super) static SPEAKERS_THIRD: Forest = Forest::new(include_bytes!("forest/speakers-3.bin"));
 pub(super) static LISTENERS: Forest = Forest::new(include_bytes!("forest/listeners.bin"));
+pub(super) static LISTENERS_SECOND: Forest = Forest::new(include_bytes!("forest/listeners-2.bin"));
 pub(super) static REFERENTS: Forest = Forest::new(include_bytes!("forest/referents.bin"));
 
 impl Forest {
@@ -161,8 +189,8 @@ impl Forest {
     /// into chances.
     pub(super) fn scores<const N: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
         match self.scorer() {
-            Scorer::Narrow(table) => table.scores(rows),
-            Scorer::Wide(table) => table.scores(rows),
+            Scorer::Narrow(table) => table.scores::<N, 64>(rows),
+            Scorer::Wide(table) => table.scores::<N, LANES>(rows),
         }
     }
 }
@@ -196,12 +224,14 @@ impl<M: Leaves> Table<M> {
         }
     }
 
-    fn scores<const N: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
-        let mut sums = vec![0.0f32; rows.len()];
+    fn scores<const N: usize, const LANES: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
+        assert_eq!(LANES % GROUP, 0);
+        let mut result = Vec::with_capacity(rows.len());
         // What each tree's leaves still allow: for all the rows alike, and row by row.
         let mut common = vec![M::ALL; self.starts.len()];
         let mut possible = vec![[M::ALL; LANES]; self.starts.len()];
-        for (sums, rows) in sums.chunks_mut(LANES).zip(rows.chunks(LANES)) {
+        for rows in rows.chunks(LANES) {
+            let mut sums = [0.0f32; LANES];
             common.fill(M::ALL);
             possible.fill([M::ALL; LANES]);
             let (mut from, mut split) = (0, 0);
@@ -215,22 +245,18 @@ impl<M: Leaves> Table<M> {
                 for (value, row) in values.iter_mut().zip(rows) {
                     *value = row[feature];
                 }
-                let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-                for value in &mut values {
-                    // Neither is at most any split point.
-                    if value.is_nan() {
-                        *value = f32::INFINITY;
+                let mut varying = points;
+                if points.len() > 1 {
+                    let (low, high) = bounds(&mut values);
+                    let (passed, rest) = points.split_at(points.partition_point(|p| p.0 < low));
+                    let passed = passed.last().map_or(split, |p| p.1);
+                    for &(tree, keeps) in &self.keeps[split..passed] {
+                        common[usize::from(tree)] &= keeps;
                     }
-                    low = low.min(*value);
-                    high = high.max(*value);
+                    split = passed;
+                    varying = &rest[..rest.partition_point(|p| p.0 < high)];
                 }
-                let (passed, rest) = points.split_at(points.partition_point(|p| p.0 < low));
-                let passed = passed.last().map_or(split, |p| p.1);
-                for &(tree, keeps) in &self.keeps[split..passed] {
-                    common[usize::from(tree)] &= keeps;
-                }
-                split = passed;
-                for &(point, stop) in &rest[..rest.partition_point(|p| p.0 < high)] {
+                for &(point, stop) in varying {
                     let mut passes = [M::ALL; LANES];
                     for lane in 0..LANES {
                         passes[lane] = M::all_if(values[lane] <= point);
@@ -248,12 +274,16 @@ impl<M: Leaves> Table<M> {
                 split = last;
             }
             for ((&start, &common), leaves) in self.starts.iter().zip(&common).zip(&possible) {
-                for (sum, &leaves) in sums.iter_mut().zip(leaves) {
-                    *sum += self.leaves[start + (leaves & common).leftmost()];
+                for (scores, masks) in sums.chunks_exact_mut(GROUP).zip(leaves.chunks_exact(GROUP))
+                {
+                    for lane in 0..GROUP {
+                        scores[lane] += self.leaves[start + (masks[lane] & common).leftmost()];
+                    }
                 }
             }
+            result.extend_from_slice(&sums[..rows.len()]);
         }
-        sums
+        result
     }
 }
 
@@ -270,15 +300,18 @@ pub(super) fn choose(scores: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::heuristic::dialogue::resolver::reread::{LOCAL, NEARBY};
+    use crate::heuristic::dialogue::resolver::diction::DICTION;
+    use crate::heuristic::dialogue::resolver::reread::{AROUND, HEARD, LOCAL, NEARBY};
     use crate::heuristic::referents::{listeners, EVIDENCE};
 
     #[test]
     fn every_path_ends_in_a_leaf_and_reads_known_evidence() {
         for (forest, width) in [
-            (&SPEAKERS_FIRST, LOCAL),
-            (&SPEAKERS_SECOND, LOCAL + NEARBY),
+            (&SPEAKERS_FIRST, LOCAL + AROUND),
+            (&SPEAKERS_SECOND, LOCAL + NEARBY + HEARD + DICTION + AROUND),
+            (&SPEAKERS_THIRD, LOCAL + NEARBY + HEARD + DICTION + AROUND),
             (&LISTENERS, listeners::EVIDENCE),
+            (&LISTENERS_SECOND, listeners::EVIDENCE + listeners::EARLIER),
             (&REFERENTS, EVIDENCE),
         ] {
             for tree in forest.trees() {
@@ -298,8 +331,15 @@ mod tests {
 
     #[test]
     fn scores_are_those_of_walking_every_tree() {
-        const WIDTH: usize = LOCAL + NEARBY;
-        for forest in [&SPEAKERS_FIRST, &SPEAKERS_SECOND, &LISTENERS, &REFERENTS] {
+        const WIDTH: usize = LOCAL + NEARBY + HEARD + DICTION + AROUND;
+        for forest in [
+            &SPEAKERS_FIRST,
+            &SPEAKERS_SECOND,
+            &SPEAKERS_THIRD,
+            &LISTENERS,
+            &LISTENERS_SECOND,
+            &REFERENTS,
+        ] {
             let trees: Vec<_> = forest.trees().collect();
             // Values on, just above and just below split points, and some that are not numbers.
             let mut points = vec![Vec::new(); WIDTH];
@@ -348,7 +388,20 @@ mod tests {
                     sum + tree[at].value
                 })
             };
-            for count in [0, 1, LANES - 1, LANES, LANES + 1, rows.len()] {
+            for count in [
+                0,
+                1,
+                GROUP - 1,
+                GROUP,
+                GROUP + 1,
+                LANES - 1,
+                LANES,
+                LANES + 1,
+                63,
+                64,
+                65,
+                rows.len(),
+            ] {
                 let walked: Vec<_> = rows[..count].iter().map(walked).collect();
                 assert_eq!(forest.scores(&rows[..count]), walked);
             }

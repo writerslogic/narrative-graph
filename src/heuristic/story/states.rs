@@ -334,12 +334,31 @@ pub(super) struct States {
 }
 
 pub(super) fn read(page: &Page) -> States {
+    static TRIGGERS: std::sync::OnceLock<std::collections::HashSet<&str>> =
+        std::sync::OnceLock::new();
+    let triggers = TRIGGERS.get_or_init(|| {
+        FEELINGS
+            .iter()
+            .chain(FEELING_VERBS)
+            .map(|pair| pair.0)
+            .chain(FEELING_NOUNS.iter().copied())
+            .chain(JOBS.iter().copied())
+            .chain(TRAITS.iter().flat_map(|(_, words)| words.iter().copied()))
+            .chain(POSSESSION.iter().map(|pair| pair.0))
+            .chain(
+                KNOWLEDGE
+                    .iter()
+                    .map(|(phrase, _)| phrase.split(' ').next().unwrap()),
+            )
+            .chain(["know", "known"])
+            .collect()
+    });
     let mut found = States::default();
     for sentence in page.paragraphs.iter().flat_map(|p| &p.sentences) {
         // What is asked or supposed is no fact about anybody.
         let open = page.at(sentence.span).ends_with('?')
             || matches!(
-                page.lower(sentence.words[0]).as_str(),
+                page.lower(sentence.words[0]).as_ref(),
                 "if" | "unless" | "suppose" | "perhaps" | "had" | "were"
             );
         if open {
@@ -347,10 +366,13 @@ pub(super) fn read(page: &Page) -> States {
         }
         for i in 0..sentence.words.len() {
             let word = page.lower(sentence.words[i]);
+            if !triggers.contains(word.as_ref()) {
+                continue;
+            }
             found.feelings.extend(feeling(page, sentence, i, &word));
             found.traits.extend(quality(page, sentence, i, &word));
             if !sentence.spoken {
-                found.knowledge.extend(knowledge(page, sentence, i));
+                found.knowledge.extend(knowledge(page, sentence, i, &word));
                 found
                     .possessions
                     .extend(possession(page, sentence, i, &word));
@@ -375,7 +397,7 @@ fn copula_before(page: &Page, sentence: &Sentence, index: usize) -> bool {
     (index.saturating_sub(4)..index).any(|i| {
         let word = page.lower(sentence.words[i]);
         matches!(
-            word.as_str(),
+            word.as_ref(),
             "am" | "is"
                 | "was"
                 | "were"
@@ -391,7 +413,7 @@ fn copula_before(page: &Page, sentence: &Sentence, index: usize) -> bool {
 
 fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Feeling> {
     let named = |list: &[(&str, &'static str)]| list.iter().find(|(w, _)| *w == word).map(|p| p.1);
-    let previous = i.checked_sub(1).map(|b| page.lower(sentence.words[b]));
+
     let (emotion, person) = if let Some(emotion) = named(FEELINGS) {
         if !copula_before(page, sentence, i) {
             return None;
@@ -403,7 +425,8 @@ fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Fee
         (emotion, page.subject(sentence, i)?)
     } else if let Some(emotion) = named(FEELING_VERBS) {
         (emotion, page.subject(sentence, i)?)
-    } else if previous.as_deref() == Some("with") {
+    } else if FEELING_NOUNS.contains(&word) && i > 0 && page.lower(sentence.words[i - 1]) == "with"
+    {
         let &emotion = FEELING_NOUNS.iter().find(|&&noun| noun == word)?;
         (emotion, page.distant_subject(sentence, i - 1)?)
     } else {
@@ -412,7 +435,7 @@ fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Fee
     // "feared she would" fears an event, not her.
     let toward = page.object(sentence, i).filter(|other| {
         let word = page.lower(other.span);
-        other.id != person.id && !matches!(word.as_str(), "he" | "she" | "they" | "we" | "i")
+        other.id != person.id && !matches!(word.as_ref(), "he" | "she" | "they" | "we" | "i")
     });
     Some(Feeling {
         character: person.id.clone(),
@@ -423,13 +446,12 @@ fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Fee
     })
 }
 
-fn knowledge(page: &Page, sentence: &Sentence, i: usize) -> Option<KnowledgeChange> {
-    let word = page.lower(sentence.words[i]);
+fn knowledge(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<KnowledgeChange> {
     let (step, cue) = if word == "know" || word == "known" {
         // "did not know that ...", "had never known that ..."
         let no = page.denied(sentence, i)?;
         // "I don't know how to put it" is the teller talking.
-        if matches!(page.lower(sentence.words[no]).as_str(), "don't" | "doesn't") {
+        if matches!(page.lower(sentence.words[no]).as_ref(), "don't" | "doesn't") {
             return None;
         }
         (
@@ -437,7 +459,20 @@ fn knowledge(page: &Page, sentence: &Sentence, i: usize) -> Option<KnowledgeChan
             [sentence.words[no][0], sentence.words[i][1]],
         )
     } else {
-        KNOWLEDGE
+        static INDEX: std::sync::OnceLock<
+            std::collections::BTreeMap<&str, Vec<(&str, KnowledgeStep)>>,
+        > = std::sync::OnceLock::new();
+        INDEX
+            .get_or_init(|| {
+                let mut map = std::collections::BTreeMap::<_, Vec<_>>::new();
+                for &(phrase, step) in KNOWLEDGE {
+                    map.entry(phrase.split(' ').next().unwrap())
+                        .or_default()
+                        .push((phrase, step));
+                }
+                map
+            })
+            .get(word)?
             .iter()
             .find_map(|&(phrase, step)| page.reads(sentence, i, phrase).map(|span| (step, span)))?
     };
@@ -453,8 +488,9 @@ fn knowledge(page: &Page, sentence: &Sentence, i: usize) -> Option<KnowledgeChan
 }
 
 fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<CharacterTrait> {
-    let previous = i.checked_sub(1).map(|b| page.lower(sentence.words[b]))?;
-    let job = JOBS.contains(&word) && matches!(previous.as_str(), "a" | "an");
+    let before = i.checked_sub(1)?;
+    let job =
+        JOBS.contains(&word) && matches!(page.lower(sentence.words[before]).as_ref(), "a" | "an");
     let kind = if job {
         TraitKind::Job
     } else {
@@ -462,7 +498,7 @@ fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Cha
     };
     let copula = |j: usize| {
         matches!(
-            page.lower(sentence.words[j]).as_str(),
+            page.lower(sentence.words[j]).as_ref(),
             "am" | "is" | "was" | "were"
         )
     };
@@ -478,7 +514,7 @@ fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Cha
     });
     let excess = (link + 1..i).any(|j| {
         matches!(
-            page.lower(sentence.words[j]).as_str(),
+            page.lower(sentence.words[j]).as_ref(),
             "too" | "so" | "as" | "how" | "not"
         )
     });
@@ -488,13 +524,17 @@ fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Cha
     // "when I was young", "whether he was rich" say nothing of now.
     let doubtful = (link.saturating_sub(4)..link).any(|j| {
         matches!(
-            page.lower(sentence.words[j]).as_str(),
+            page.lower(sentence.words[j]).as_ref(),
             "when" | "whether" | "if"
         )
     });
     let person = page.subject(sentence, link).filter(|_| !doubtful)?;
     // "seven years old"
-    let from = if word == "old" && matches!(previous.as_str(), "years" | "year") {
+    let from = if word == "old"
+        && matches!(
+            page.lower(sentence.words[before]).as_ref(),
+            "years" | "year"
+        ) {
         i.checked_sub(2)?
     } else {
         i
@@ -512,16 +552,16 @@ fn possession(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<
     let person = page.distant_subject(sentence, i)?;
     let mut first = i + 1;
     while matches!(
-        page.lower(*sentence.words.get(first)?).as_str(),
+        page.lower(*sentence.words.get(first)?).as_ref(),
         "up" | "out" | "off" | "away"
     ) {
         first += 1;
     }
-    if !DETERMINERS.contains(&page.lower(sentence.words[first]).as_str()) {
+    if !DETERMINERS.contains(&page.lower(sentence.words[first]).as_ref()) {
         return None;
     }
     let noun = (first + 1..sentence.words.len().min(first + 5))
-        .find(|&j| OBJECTS.contains(&page.lower(sentence.words[j]).as_str()))?;
+        .find(|&j| OBJECTS.contains(&page.lower(sentence.words[j]).as_ref()))?;
     // "the horse's head", "a letter-box": the thing itself must end the phrase.
     let thing = [sentence.words[first][0], sentence.words[noun][1]];
     if page.at(thing).contains([',', '—', ':']) {
@@ -557,7 +597,7 @@ fn untruths(page: &Page) -> Vec<Untruth> {
             continue;
         };
         let cue = super::page::words(page.text, tag).find_map(|span| {
-            let kind = match page.lower(span).as_str() {
+            let kind = match page.lower(span).as_ref() {
                 "lied" | "fibbed" => UntruthKind::Lie,
                 "joked" | "jested" => UntruthKind::Joke,
                 _ => return None,
@@ -574,11 +614,17 @@ fn untruths(page: &Page) -> Vec<Untruth> {
         }
     }
     for sentence in page.paragraphs.iter().flat_map(|p| &p.sentences) {
+        if sentence.spoken {
+            continue;
+        }
         for i in 0..sentence.words.len() {
+            if page.lower(sentence.words[i]) != "pretended" {
+                continue;
+            }
             let cue = ["pretended to be", "pretended that", "pretended to"]
                 .iter()
                 .find_map(|phrase| page.reads(sentence, i, phrase));
-            let Some(cue) = cue.filter(|_| !sentence.spoken) else {
+            let Some(cue) = cue else {
                 continue;
             };
             let next = sentence.words.iter().position(|w| w[0] >= cue[1]);

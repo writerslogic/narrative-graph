@@ -1,5 +1,7 @@
 mod addressees;
 mod decode;
+pub(in crate::heuristic) mod diction;
+pub(in crate::heuristic) mod focus;
 mod model;
 mod reconstruct;
 pub(in crate::heuristic) mod reread;
@@ -447,10 +449,7 @@ pub(crate) fn resolve(
             }
             if let Some(speaker) = &line.speaker {
                 if !established.contains(speaker.as_str()) {
-                    additions.insert(
-                        speaker.clone(),
-                        (document.register.gender(speaker), BTreeSet::new()),
-                    );
+                    additions.insert(speaker.clone(), BTreeSet::new());
                 }
             }
         }
@@ -522,16 +521,13 @@ pub(crate) fn resolve(
         }
         let common = words.common(proposed.iter().copied());
         for id in proposed.into_iter().filter(|id| !common.contains(*id)) {
-            additions.insert(
-                id.to_string(),
-                (document.register.gender(id), BTreeSet::new()),
-            );
+            additions.insert(id.to_string(), BTreeSet::new());
         }
     }
     for entities in mentions.iter() {
         for m in entities {
             if !m.pronoun {
-                if let Some((_, aliases)) = additions.get_mut(&m.normalized) {
+                if let Some(aliases) = additions.get_mut(&m.normalized) {
                     aliases.insert(m.text.clone());
                 }
             }
@@ -550,25 +546,18 @@ pub(crate) fn resolve(
                 if speech::introduces_single_quote(&sentence.text[m.end..], document.speech_verbs) {
                     additions
                         .entry(m.normalized.clone())
-                        .or_insert_with(|| {
-                            (document.register.gender(&m.normalized), BTreeSet::new())
-                        })
-                        .1
+                        .or_insert_with(BTreeSet::new)
                         .insert(m.text.clone());
                 }
             }
         }
     }
-    profiles.extend(
-        additions
-            .into_iter()
-            .map(|(id, (gender, aliases))| CharacterProfile {
-                id,
-                aliases: aliases.into_iter().collect(),
-                gender,
-                family: Vec::new(),
-            }),
-    );
+    profiles.extend(additions.into_iter().map(|(id, aliases)| CharacterProfile {
+        gender: document.register.character_gender(&id, &aliases),
+        id,
+        aliases: aliases.into_iter().collect(),
+        family: Vec::new(),
+    }));
 
     context.proceed()?;
     let mut people = People::read(document, mentions, profiles, options);
@@ -816,7 +805,7 @@ pub(crate) fn resolve(
                             .or_insert_with(|| CharacterProfile {
                                 id: id.clone(),
                                 aliases: vec![mention.text.clone()],
-                                gender: document.register.gender(id),
+                                gender: document.register.character_gender(id, [&mention.text]),
                                 family: Vec::new(),
                             });
                     }
@@ -850,52 +839,29 @@ pub(crate) fn resolve(
             people.profiles,
             dialogue,
         );
-        let cast = reread::Cast::new(&people, &joins);
-        let (possible, standing) =
-            reread::evidence(text, &dialogue.lines, &quote_rows, &cast, threads)?;
-        let chances = reread::chances(&possible, &standing, threads)?;
+        let cast = reread::Cast::new(&people, &joins, &document.register);
+        let reading = reread::Reading::new(text, &dialogue.lines, &quote_rows, &cast, threads)?;
         if let Some(trace) = evidence.hypotheses.as_mut() {
             trace.rereading = dialogue
                 .lines
                 .iter()
-                .zip(&standing)
-                .zip(possible.iter().zip(&chances))
+                .zip(&reading.standing)
+                .zip(reading.possible().zip(&reading.second))
                 .map(|((line, standing), (row, chances))| Rereading {
                     span: line.span,
                     speaker: line.speaker.clone(),
                     tagged: standing.tagged,
                     exchange: standing.exchange,
                     possible: row
-                        .iter()
+                        .into_iter()
                         .zip(chances)
-                        .map(|(p, &chance)| (people.id(p.id).to_string(), p.local.to_vec(), chance))
+                        .map(|((id, local), &chance)| (id.to_string(), local.to_vec(), chance))
                         .collect(),
                 })
                 .collect();
         }
-        for (((line, standing), (row, chances)), turn) in dialogue
-            .lines
-            .iter_mut()
-            .zip(&standing)
-            .zip(possible.iter().zip(&chances))
-            .zip(&quote_rows)
-        {
-            if standing.tagged {
-                line.confidence = Some(reread::TAGGED);
-                continue;
-            }
-            let best = row
-                .iter()
-                .zip(chances)
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .filter(|(_, &chance)| chance >= reread::WORTH_NAMING)
-                .filter(|_| !turn.report.is_some_and(|report| report.names_no_one()));
-            line.speaker = best.map(|(p, _)| people.id(p.id).to_string());
-            line.confidence = best.map(|(_, chance)| (chance * 1_000.0).round() / 1_000.0);
-            if line.listener == line.speaker {
-                line.listener = None;
-            }
-        }
+        reading.name_speakers(&mut dialogue.lines, &reading.second);
+        evidence.reading = Some(reading);
         evidence.joins = joins;
         evidence.nested = nested_spans.clone();
     }

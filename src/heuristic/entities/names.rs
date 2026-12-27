@@ -32,6 +32,60 @@ pub(crate) fn tells_apart(word: &str) -> bool {
     lists(GENERATIONS, word)
 }
 
+/// Words that follow a participle (“Leaning back”, “Taking his hat”) and seldom a name.
+const AFTER_PARTICIPLE: &[&str] = &[
+    "a",
+    "across",
+    "again",
+    "against",
+    "along",
+    "an",
+    "around",
+    "aside",
+    "away",
+    "back",
+    "closer",
+    "down",
+    "forward",
+    "her",
+    "herself",
+    "him",
+    "himself",
+    "his",
+    "into",
+    "it",
+    "its",
+    "me",
+    "my",
+    "myself",
+    "off",
+    "out",
+    "over",
+    "round",
+    "that",
+    "the",
+    "their",
+    "them",
+    "themselves",
+    "this",
+    "through",
+    "to",
+    "toward",
+    "towards",
+    "up",
+    "upon",
+    "with",
+];
+
+/// Whether the text before `end` is a participle that opens a clause, as in “Leaning back”.
+fn acts(text: &str, end: usize) -> bool {
+    let next = text[end..].trim_start();
+    let next = &next[..next
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(next.len())];
+    text[..end].ends_with("ing") && AFTER_PARTICIPLE.contains(&next)
+}
+
 /// A word that is more often lowercase than this character is mentioned is not part of a name,
 /// unless it tells two people of one name apart.
 pub(super) fn common_prefix(words: &WordTable<'_>, word: &str, mentions: usize) -> bool {
@@ -45,7 +99,13 @@ pub(crate) fn prefixed_variants(
     document: &DocumentAnalysis,
 ) -> Vec<[String; 2]> {
     let text = words.text();
-    let mut pairs = Vec::new();
+    let mut names = BTreeMap::new();
+    for character in &document.characters {
+        for alias in &character.aliases {
+            names.entry(alias.as_str()).or_insert(character.id.as_str());
+        }
+    }
+    let mut counts = BTreeMap::new();
     for character in &document.characters {
         let [alias] = character.aliases.as_slice() else {
             continue;
@@ -53,30 +113,33 @@ pub(crate) fn prefixed_variants(
         let Some((first, rest)) = alias.split_once(' ') else {
             continue;
         };
-        // Only mentions written with the lead word count; later bare names may be resolved to it.
-        let mentions = document
-            .mentions
-            .iter()
-            .filter(|m| m.id == character.id && text[m.span[0]..m.span[1]].starts_with(first))
-            .count();
         // “May Dunmore” opens with a name, though “may” is also an ordinary word.
-        let named = document
-            .characters
-            .iter()
-            .any(|c| c.aliases.iter().any(|a| a == first));
-        let adverb = first.ends_with("ly") && words.lowercase_uses(first) > 0;
-        if named || !(adverb || common_prefix(words, first, mentions)) {
+        if names.contains_key(first) {
             continue;
         }
-        let target = document
-            .characters
-            .iter()
-            .find(|c| c.id != character.id && c.aliases.iter().any(|a| a == rest));
-        if let Some(target) = target {
-            pairs.push([character.id.clone(), target.id.clone()]);
+        if let Some(&target) = names.get(rest) {
+            counts.insert(character.id.as_str(), (first, target, 0));
         }
     }
-    pairs
+    if counts.is_empty() {
+        return Vec::new();
+    }
+    // Later bare names may have resolved to the longer name.
+    for m in &document.mentions {
+        if let Some((first, _, count)) = counts.get_mut(m.id.as_str()) {
+            *count += usize::from(text[m.span[0]..m.span[1]].starts_with(*first));
+        }
+    }
+    document
+        .characters
+        .iter()
+        .filter_map(|character| {
+            let &(first, target, mentions) = counts.get(character.id.as_str())?;
+            let adverb = first.ends_with("ly") && words.lowercase_uses(first) > 0;
+            (adverb || common_prefix(words, first, mentions))
+                .then(|| [character.id.clone(), target.to_owned()])
+        })
+        .collect()
 }
 
 /// Returns the IDs dropped.
@@ -93,10 +156,15 @@ pub(crate) fn drop_sentence_openers(
     {
         spans.entry(&m.id).or_default().push(m.span);
     }
+    let profiles: BTreeMap<_, _> = document
+        .characters
+        .iter()
+        .map(|c| (c.id.as_str(), c))
+        .collect();
     let mut junk = BTreeSet::new();
     for (id, spans) in spans {
         let surface = &text[spans[0][0]..spans[0][1]];
-        let name = match document.characters.iter().find(|c| c.id == id) {
+        let name = match profiles.get(id).copied() {
             Some(CharacterProfile { aliases, .. }) => match aliases.as_slice() {
                 [alias] => alias.as_str(),
                 _ => continue,
@@ -108,7 +176,11 @@ pub(crate) fn drop_sentence_openers(
         }
         // A real name is not also a common word written as often in lowercase.
         let common = words.lowercase_uses(name) >= spans.len();
-        if common && (shouted(name) || spans.iter().all(|s| starts_clause(text, s[0]))) {
+        if (common && shouted(name))
+            || spans
+                .iter()
+                .all(|&[start, end]| starts_clause(text, start) && (common || acts(text, end)))
+        {
             junk.insert(id.to_string());
         }
     }
@@ -356,27 +428,41 @@ pub(crate) fn genitive_variants(
 /// “Nora” always means Nora Vale.
 pub(crate) fn unmentioned_variants(text: &str, document: &DocumentAnalysis) -> Vec<[String; 2]> {
     let mentioned: BTreeSet<&str> = document.mentions.iter().map(|m| m.id.as_str()).collect();
-    let mut pairs = Vec::new();
-    for character in &document.characters {
-        if mentioned.contains(character.id.as_str()) {
-            continue;
-        }
-        let mut owners = document
-            .mentions
-            .iter()
-            .filter(|m| m.kind == MentionKind::Name)
-            .filter(|m| {
-                let surface = entities::surface(&text[m.span[0]..m.span[1]]);
-                character.aliases.contains(&surface)
-            })
-            .map(|m| m.id.as_str());
-        if let Some(owner) = owners.next() {
-            if owners.all(|id| id == owner) && document.characters.iter().any(|c| c.id == owner) {
-                pairs.push([character.id.clone(), owner.to_string()]);
-            }
+    let mut missing = document
+        .characters
+        .iter()
+        .filter(|c| !mentioned.contains(c.id.as_str()))
+        .peekable();
+    if missing.peek().is_none() {
+        return Vec::new();
+    }
+    let mut owners = BTreeMap::new();
+    for m in document
+        .mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Name)
+    {
+        let surface = entities::surface(&text[m.span[0]..m.span[1]]);
+        let id = m.id.as_str();
+        let owner = owners.entry(surface).or_insert(Some(id));
+        if *owner != Some(id) {
+            *owner = None;
         }
     }
-    pairs
+    let known: BTreeSet<_> = document.characters.iter().map(|c| c.id.as_str()).collect();
+    missing
+        .filter_map(|character| {
+            let mut matches = character
+                .aliases
+                .iter()
+                .filter_map(|alias| owners.get(alias.as_str()));
+            let &Some(owner) = matches.next()? else {
+                return None;
+            };
+            (known.contains(owner) && matches.all(|id| *id == Some(owner)))
+                .then(|| [character.id.clone(), owner.to_owned()])
+        })
+        .collect()
 }
 
 /// Drop characters that no mention, line, relative or fact refers to.
@@ -448,7 +534,88 @@ pub(crate) fn note_articles(text: &str, document: &mut DocumentAnalysis) {
 
 #[cfg(test)]
 mod tests {
-    use super::starts_clause;
+    use super::{prefixed_variants, starts_clause, unmentioned_variants, WordTable};
+    use crate::{analyze_document, CharacterMention, CharacterProfile, MentionKind, Options};
+
+    fn profile(id: &str, alias: &str) -> CharacterProfile {
+        CharacterProfile {
+            id: id.to_owned(),
+            aliases: vec![alias.to_owned()],
+            gender: None,
+            family: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn aliases_keep_case_and_collapse_whitespace_between_emphasized_words() {
+        assert_eq!(
+            super::entities::surface(" *Nora*\u{2003}_de_\nVale "),
+            "Nora de Vale"
+        );
+        assert_eq!(super::entities::surface("_Émilie_"), "Émilie");
+        assert_eq!(super::entities::surface("* _ Vale"), "  Vale");
+    }
+
+    #[test]
+    fn prefix_counts_exclude_bare_mentions_and_use_the_first_matching_profile() {
+        let text = "poor poor Poor Jane Jane";
+        let words = WordTable::new(text);
+        let mut doc = analyze_document(text, &Options::default()).unwrap();
+        doc.characters = vec![
+            profile("long", "Poor Jane"),
+            profile("z", "Jane"),
+            profile("a", "Jane"),
+        ];
+        doc.mentions = [[10, 19], [20, 24]]
+            .map(|span| CharacterMention {
+                id: "long".into(),
+                kind: MentionKind::Name,
+                span,
+                confidence: None,
+            })
+            .to_vec();
+        assert_eq!(prefixed_variants(&words, &doc), [["long", "z"]]);
+        doc.characters.push(profile("prefix", "Poor"));
+        assert!(prefixed_variants(&words, &doc).is_empty());
+    }
+
+    #[test]
+    fn a_shared_surface_cannot_redirect_an_unused_identity() {
+        let text = "Nora _Nora_";
+        let mut doc = analyze_document(text, &Options::default()).unwrap();
+        doc.characters = vec![
+            profile("unused", "Nora"),
+            profile("a", "Nora Vale"),
+            profile("b", "Nora West"),
+        ];
+        doc.mentions = [[0, 4], [5, 11]]
+            .map(|span| CharacterMention {
+                id: "a".into(),
+                kind: MentionKind::Name,
+                span,
+                confidence: None,
+            })
+            .to_vec();
+        assert_eq!(unmentioned_variants(text, &doc), [["unused", "a"]]);
+        doc.mentions[1].id = "b".into();
+        assert!(unmentioned_variants(text, &doc).is_empty());
+    }
+
+    #[test]
+    fn a_participle_is_not_a_name() {
+        let names = |text: &str| -> Vec<String> {
+            let document = crate::analyze_document(text, &crate::Options::default()).unwrap();
+            document.characters.into_iter().map(|c| c.id).collect()
+        };
+        assert_eq!(
+            names("Nora sat down. Leaning back in her chair, she said, “Go on.”"),
+            ["nora"]
+        );
+        assert_eq!(
+            names("Nora sat down. Harding shut the door. “Go on,” said Harding."),
+            ["harding", "nora"]
+        );
+    }
 
     #[test]
     fn clause_starts() {

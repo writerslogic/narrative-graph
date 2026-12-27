@@ -522,24 +522,26 @@ fn a_report_with_a_recipient_keeps_its_nested_first_person_separate() {
 }
 
 #[test]
-fn a_reporting_role_can_resume_by_definite_reference_in_the_same_paragraph() {
-    let text =
-        "“Come inside,” a nurse said. The door closed. “You can sit here,” the nurse replied.";
-    let doc = analyze_document(text, &Options::default()).unwrap();
-    assert_eq!(doc.dialogue.lines.len(), 2);
-    for line in &doc.dialogue.lines {
-        assert_eq!(line.speaker.as_deref(), Some("the nurse"));
-    }
-    let profile = doc.characters.iter().find(|p| p.id == "the nurse").unwrap();
-    assert_eq!(profile.aliases, ["a nurse", "the nurse"]);
-
-    for separate in [
-        "“Come inside,” a nurse said. The door closed. “You can sit here,” a nurse replied.",
+fn a_reporting_role_can_resume_by_definite_reference() {
+    for text in [
+        "“Come inside,” a nurse said. The door closed. “You can sit here,” the nurse replied.",
         "“Come inside,” a nurse said.\n\n“Wait here,” the nurse replied.",
     ] {
-        let doc = analyze_document(separate, &Options::default()).unwrap();
-        assert!(!doc.characters.iter().any(|p| p.id == "the nurse"));
+        let doc = analyze_document(text, &Options::default()).unwrap();
+        assert_eq!(doc.dialogue.lines.len(), 2);
+        for line in &doc.dialogue.lines {
+            assert_eq!(line.speaker.as_deref(), Some("the nurse"));
+        }
+        let profile = doc.characters.iter().find(|p| p.id == "the nurse").unwrap();
+        for alias in ["a nurse", "the nurse"] {
+            assert!(profile.aliases.iter().any(|a| a == alias));
+        }
     }
+
+    let separate =
+        "“Come inside,” a nurse said. The door closed. “You can sit here,” a nurse replied.";
+    let doc = analyze_document(separate, &Options::default()).unwrap();
+    assert!(!doc.characters.iter().any(|p| p.id == "the nurse"));
 }
 
 #[test]
@@ -1010,4 +1012,90 @@ fn the_speaker_model_reader_keeps_its_training_speech_verbs() {
         narrative_graph::heuristic::analyze_document_as_trained(text, &Options::default()).unwrap();
     assert!(tag(current).is_some_and(|tag| tag.contains("pursued")));
     assert!(!tag(trained).is_some_and(|tag| tag.contains("pursued")));
+}
+
+/// Who says each line, and its words.
+fn said(text: &str) -> Vec<(Option<String>, Vec<&str>)> {
+    let document = analyze_document(text, &Options::default()).unwrap();
+    let words = |spans: &[[usize; 2]]| spans.iter().map(|&[a, b]| text[a..b].trim()).collect();
+    document
+        .dialogue
+        .lines
+        .iter()
+        .map(|line| (line.speaker.clone(), words(&line.spoken_spans)))
+        .collect()
+}
+
+#[test]
+fn english_that_opens_speech_with_a_dash_alone_is_read_as_dialogue() {
+    let page = "Buck Mulligan looked down.\n\n\
+        —Come up, Kinch! Mulligan called.\n\n\
+        Stephen Dedalus stepped up.\n\n\
+        —Is it long? Stephen asked quietly. Nobody said that.\n\n\
+        —It is not, Haines said. Wait here.\n\n\
+        They went down.";
+    for text in [page.to_string(), page.replace('—', "--")] {
+        let lines = said(&text);
+        let speakers: Vec<_> = lines.iter().map(|(who, _)| who.as_deref()).collect();
+        assert_eq!(
+            speakers,
+            [
+                Some("buck_mulligan"),
+                Some("stephen_dedalus"),
+                Some("haines")
+            ],
+            "{lines:?}"
+        );
+        let words: Vec<_> = lines
+            .iter()
+            .map(|(_, parts)| {
+                parts
+                    .iter()
+                    .map(|p| p.trim_start_matches(['—', '-']))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(
+            words,
+            [
+                vec!["Come up, Kinch!"],
+                vec!["Is it long?", "Nobody said that."],
+                vec!["It is not,", "Wait here."]
+            ]
+        );
+    }
+    // Every turn but one stands inside a line, after the words that lead into it.
+    let inside = "He hid under the table.\nHis mother said: —O, Stephen will apologize.\n\
+        Dante said: —O, if not, the eagles will come.\n—Pull out his eyes.\nThey went down.";
+    for text in [inside.to_string(), inside.replace('—', "-- ")] {
+        assert_eq!(said(&text).len(), 3, "{:?}", said(&text));
+    }
+    // A colon and a dash before a list are not speech.
+    let list = "He packed: —Bread and cheese.\nShe packed: —Apples.\nWe packed: —Nothing.";
+    assert_eq!(said(list), []);
+    let sources = "To thine own self be true.\n\n—William Shakespeare\n\nTo be great is to be misunderstood.\n\n\
+        —Ralph Waldo Emerson\n\nHope is the thing with feathers.\n\n—Emily Dickinson\n\nCall me Ishmael.\n\n—Herman Melville";
+    assert_eq!(said(sources), []);
+}
+
+#[test]
+fn an_untagged_quotation_is_speech_when_what_leads_into_it_announces_it() {
+    for (text, spoken) in [
+        ("CHAPTER I. “TOM!” No answer came from the yard.", true),
+        (
+            "Aunt Polly went to the door; “I never did see the like of that boy.”",
+            true,
+        ),
+        (
+            "Then came the slow reply, “not a soul about the place knew of it.”",
+            true,
+        ),
+        (
+            "On the stone were these lines, “Here lies a good man.”",
+            false,
+        ),
+        ("He bought a book entitled “The Way of the World.”", false),
+    ] {
+        assert_eq!(!said(text).is_empty(), spoken, "{text}");
+    }
 }

@@ -2,7 +2,7 @@ use crate::types::{CastMember, Dialogue, DocumentAnalysis, Options};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) const MALE_TITLES: &[&str] = &["mr", "mister", "monsieur", "herr", "signor", "señor"];
+pub(crate) const MALE_TITLES: &[&str] = &["mr", "mister", "monsieur", "herr", "signor", "señor"];
 pub(crate) const FEMALE_TITLES: &[&str] = &[
     "mrs",
     "madame",
@@ -178,7 +178,7 @@ pub(crate) fn with_cast(opts: &Options) -> Cow<'_, Options> {
     Cow::Owned(options)
 }
 
-fn separations(opts: &Options) -> Vec<[String; 2]> {
+pub(crate) fn separations(opts: &Options) -> Vec<[String; 2]> {
     opts.separate
         .iter()
         .map(|[a, b]| [form(a), form(b)])
@@ -186,7 +186,11 @@ fn separations(opts: &Options) -> Vec<[String; 2]> {
         .collect()
 }
 
-fn keeps_apart(a: &BTreeSet<String>, b: &BTreeSet<String>, separate: &[[String; 2]]) -> bool {
+pub(crate) fn keeps_apart(
+    a: &BTreeSet<String>,
+    b: &BTreeSet<String>,
+    separate: &[[String; 2]],
+) -> bool {
     separate
         .iter()
         .any(|[x, y]| a.contains(x) && b.contains(y) || a.contains(y) && b.contains(x))
@@ -231,13 +235,15 @@ fn full_name_key(form: &str) -> Option<String> {
     if form.contains(' ') || titled(form, MALE_TITLES) || titled(form, FEMALE_TITLES) {
         return None;
     }
-    Some(
-        DIMINUTIVES
-            .iter()
-            .find(|(short, _)| *short == form)
-            .map_or(form, |(_, full)| full)
-            .to_string(),
-    )
+    Some(full_given_name(form).to_string())
+}
+
+/// The given name a lowercase diminutive stands for, or the word itself.
+pub(crate) fn full_given_name(word: &str) -> &str {
+    DIMINUTIVES
+        .iter()
+        .find(|(short, _)| *short == word)
+        .map_or(word, |(_, full)| full)
 }
 
 fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usize> {

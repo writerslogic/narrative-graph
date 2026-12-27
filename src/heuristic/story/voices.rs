@@ -169,7 +169,7 @@ fn introduced(page: &Page<'_>, paragraph_start: usize, span: Span) -> Option<Voi
         before = Some(verb);
         verb = next;
     }
-    let (mode, role, cue_start) = match page.lower(verb).as_str() {
+    let (mode, role, cue_start) = match page.lower(verb).as_ref() {
         "wrote" => (
             VoiceMode::DirectWriting,
             VoiceRoleKind::SourceAuthor,

@@ -274,6 +274,18 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
                 }
             }
         }
+        // Whoever tells the story is named by those who talk to them, not by the story itself.
+        let told_of = |id: &str| {
+            let mut uses = [0usize; 2];
+            for m in &passage.raw_mentions {
+                if m.kind == MentionKind::Name && m.id == id {
+                    uses[usize::from(passage.quoted(m.span[0]))] += 1;
+                }
+            }
+            uses[0] * 20 > (uses[0] + uses[1]) * 3
+        };
+        votes.retain(|id: &&String, _| !told_of(id));
+        address.retain(|id: &&String, _| !told_of(id));
         let id = stated
             .or(existing)
             .or_else(|| {

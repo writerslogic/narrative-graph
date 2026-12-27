@@ -313,6 +313,55 @@ fn narrator_and_reporting_roles_are_bound_before_encoding() {
 }
 
 #[test]
+fn whoever_the_story_names_is_not_the_one_who_tells_it() {
+    // Three times somebody calls out a name next to a line of the narrator's.
+    let turn = "“Hurry, Hastings.”\n\n“I am coming,” I said.\n\n";
+    for (narration, teller) in [("", "hastings"), ("Hastings left. ", "narrator")] {
+        let text = format!("{}{}", narration.repeat(3), turn.repeat(3));
+        let source = Source::new(&text);
+        let mut lines = Vec::new();
+        for i in 0..3 {
+            for (quote, speaker, listener) in [
+                ("Hurry, Hastings.", None, Some("hastings")),
+                ("I am coming,", Some("narrator"), None),
+            ] {
+                let spoken = bytes(&text, quote, i);
+                lines.push(DialogueLine {
+                    speaker: speaker.map(str::to_owned),
+                    listener: listener.map(str::to_owned),
+                    span: [spoken[0] - '“'.len_utf8(), spoken[1] + '”'.len_utf8()],
+                    spoken_spans: vec![spoken],
+                    tag_span: None,
+                    supplied: false,
+                    confidence: None,
+                    listener_confidence: None,
+                });
+            }
+        }
+        let uses = text.matches("Hastings").count();
+        let mut passage = passage(
+            &source,
+            vec![
+                profile("hastings", &["Hastings"], None),
+                profile("narrator", &[], None),
+            ],
+            (0..uses)
+                .map(|i| mention(&text, "Hastings", i, "hastings"))
+                .collect(),
+            lines,
+        );
+        crate::joint::prepare_identities(
+            &mut passage,
+            &Default::default(),
+            &Default::default(),
+            true,
+            true,
+        );
+        assert_eq!(passage.narrator.as_deref(), Some(teller));
+    }
+}
+
+#[test]
 fn ambiguous_bare_title_never_merges_named_speakers() {
     let text = "“Yes,” said Mlle. Blanche. Mlle. Polina replied, “No.”\n\n\nMlle waited.";
     let mut document = crate::analyze_document(text, &Default::default()).unwrap();

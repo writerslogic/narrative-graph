@@ -13,6 +13,8 @@ pub(super) struct Line {
     speakers: BTreeMap<String, [usize; 2]>,
     listeners: BTreeSet<String>,
     reported: bool,
+    /// Narration follows its last words in the same turn, as in “—It is not, Haines said. Wait here.”
+    cut: bool,
 }
 
 impl Line {
@@ -63,7 +65,7 @@ impl Line {
     }
 
     fn append(&mut self, line: Self, continuous: bool) {
-        if continuous {
+        if continuous && !self.cut {
             self.spoken.last_mut().expect("open quoted span")[1] = line.spoken[0][1];
         } else {
             self.spoken.extend(line.spoken);
@@ -72,6 +74,7 @@ impl Line {
             self.speakers.entry(name).or_insert(tag);
         }
         self.listeners.extend(line.listeners);
+        self.cut = line.cut;
     }
 }
 
@@ -86,6 +89,9 @@ pub(super) fn observe(
 ) {
     let ranges = quotes.ranges();
     if ranges.is_empty() {
+        if let Some(line) = lines.last_mut().filter(|_| quotes.turn) {
+            line.cut = true;
+        }
         return;
     }
     let mut fragments = vec![Line::default(); ranges.len()];
@@ -162,6 +168,7 @@ pub(super) fn observe(
                 .any(|w| lists(pack.speech_verbs, w));
         if !(continuous
             || extends
+            || quotes.turn
             || start == 0
             || previous
             || introduced
@@ -172,6 +179,7 @@ pub(super) fn observe(
             continue;
         }
         line.spoken.push([offset + start, offset + end]);
+        line.cut = quotes.turn && end < sentence.trim_end().len();
         let continues_report = resumes[i] && !line.reported && line.speakers.is_empty();
         if let Some(previous) = lines.last_mut().filter(|_| continuous || continues_report) {
             previous.append(line, continuous);

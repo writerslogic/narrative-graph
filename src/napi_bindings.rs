@@ -12,6 +12,9 @@ pub mod series;
 // private-module functions unreferenced there.
 #[cfg(feature = "model")]
 #[cfg_attr(test, allow(dead_code))]
+mod dialogue;
+#[cfg(feature = "model")]
+#[cfg_attr(test, allow(dead_code))]
 mod speaker;
 mod story;
 

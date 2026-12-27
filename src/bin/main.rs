@@ -83,6 +83,12 @@ struct DocumentArgs {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["resolution", "speaker_candidates"])]
     resolved: Option<PathBuf>,
 
+    /// Folder of a dialogue model, which reads the scene around each English quotation and names
+    /// its speaker together with Graph
+    #[cfg(feature = "model")]
+    #[arg(long, value_name = "DIRECTORY", conflicts_with_all = ["resolution", "speaker_candidates"])]
+    dialogue_model: Option<PathBuf>,
+
     /// Most threads to read a long text with. The default is the available cores, up to six
     #[arg(long, conflicts_with_all = ["resolution", "speaker_candidates"])]
     threads: Option<usize>,
@@ -109,6 +115,10 @@ struct DocumentArgs {
     /// Combine Graph's confident speakers with an external reader's source quotes and speakers
     #[arg(long, value_name = "FILE", conflicts_with_all = ["ask", "names_dialogue_only", "passages", "speaker_candidates"])]
     reader_evidence: Option<PathBuf>,
+
+    /// Print what to ask the external reader about the lines where it and Graph differ
+    #[arg(long, requires = "reader_evidence")]
+    reader_questions: bool,
 
     /// JSON dependency tokens with half-open UTF-8 byte offsets
     #[arg(long, value_name = "FILE", conflicts_with = "parse_local")]
@@ -276,12 +286,15 @@ fn main() -> anyhow::Result<()> {
             language,
             selection,
             resolved,
+            #[cfg(feature = "model")]
+            dialogue_model,
             threads,
             ask,
             ask_model,
             ask_seconds,
             ask_trust,
             reader_evidence,
+            reader_questions,
             syntax,
             parse_local,
             parser_python,
@@ -299,8 +312,18 @@ fn main() -> anyhow::Result<()> {
             ..Options::default()
         };
         let mut out = BufWriter::new(io::stdout().lock());
+        let read_context = |resolved: Resolved| -> anyhow::Result<narrative_graph::Context> {
+            let context = resolved_context(resolved, threads);
+            #[cfg(feature = "model")]
+            if let Some(directory) = &dialogue_model {
+                let model = narrative_graph::DialogueModel::load(directory)
+                    .with_context(|| format!("Load {}", directory.display()))?;
+                return Ok(model.read(&text, &options, context)?);
+            }
+            Ok(context)
+        };
         if names_dialogue_only {
-            let context = resolved_context(read_resolved(resolved.as_deref())?, threads);
+            let context = read_context(read_resolved(resolved.as_deref())?)?;
             let result = analyze_names_and_dialogue_in(&text, &options, &context)?;
             return write_json_line(&mut out, &result);
         }
@@ -326,17 +349,15 @@ fn main() -> anyhow::Result<()> {
             } else {
                 parse_with_local_model(&text, &parser_python, &parser_model)?
             };
-            let context = resolved_context(read_resolved(resolved.as_deref())?, threads);
+            let context = read_context(read_resolved(resolved.as_deref())?)?;
             analyze_document_with_syntax_in(&text, &options, &context, &tokens, syntax_mode.into())?
         } else if let Some(mode) = resolution {
             analyze_document_with_resolution(&text, &options, mode.into(), merging)?
         } else {
             let resolved = read_resolved(resolved.as_deref())?;
-            let read = |resolved: Resolved| {
-                let context = resolved_context(resolved, threads);
-                analyze_document_in(&text, &options, &context)
-            };
-            let first = read(resolved.clone())?;
+            let given = resolved.speakers.clone();
+            let context = read_context(resolved)?;
+            let first = analyze_document_in(&text, &options, &context)?;
             match ask {
                 None => first,
                 Some(url) => {
@@ -344,11 +365,9 @@ fn main() -> anyhow::Result<()> {
                     let server = ask::Server::new(&url, ask_model.as_deref(), ask_trust, limit)?;
                     write_document(&mut out, &text, &first, passages.as_deref())?;
                     let mut speakers = server.ask(&text, &first);
-                    speakers.splice(0..0, resolved.speakers.iter().cloned());
-                    read(Resolved {
-                        speakers,
-                        ..resolved
-                    })?
+                    speakers.splice(0..0, given);
+                    let context = context.with_resolved_speakers(speakers);
+                    analyze_document_in(&text, &options, &context)?
                 }
             }
         };
@@ -357,9 +376,13 @@ fn main() -> anyhow::Result<()> {
             let evidence: ReaderEvidence =
                 serde_json::from_reader(BufReader::new(file.take(16 * TEXT_LIMIT as u64)))
                     .with_context(|| format!("Read reader evidence from {}", path.display()))?;
+            if reader_questions {
+                let questions = document.reader_questions(&text, &evidence, &options)?;
+                return write_json_line(&mut out, &questions);
+            }
             return write_json_line(
                 &mut out,
-                &document.reconcile_reader_dialogue(&text, &evidence)?,
+                &document.reconcile_reader_dialogue_with(&text, &evidence, &options)?,
             );
         }
         return write_document(&mut out, &text, &document, passages.as_deref());

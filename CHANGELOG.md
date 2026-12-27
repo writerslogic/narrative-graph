@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+Graph with the local reader and its new second question was tested once on 119 unseen
+passages of English fiction. It names the right speaker on 88.5% of turns, ModernBookNLP
+on 84.9%, and it groups lines by speaker better (87.0 against 84.0 CoNLL F1). Graph
+without a reader names 72.2%. See [the test](docs/EVALUATION.md#blind-test-of-speakers-and-grouping-2026-12-27).
+
+### Changed
+
+- **Breaking in Rust:** `ReaderEvidence` has a new field, `answers`. Code that builds it
+  field by field needs `answers: Vec::new()` or `..Default::default()`. JSON without the
+  field still loads.
+
+- The model that names who a line is spoken to was fitted again on more labelled
+  fiction and now reads each line a second time, knowing who probably says and
+  hears the lines around it. On authors it never saw it is right on 69% of lines
+  instead of 59%, and slightly more precise on the answers it gives at 0.85 or more.
+- The model that names speakers was fitted again, also on whole novels and on
+  passages with their speech tags taken out, and has a third look at each line. It now
+  weighs whom the narration around a line follows, whom the lines nearby talk about,
+  whether a tag such as `said the old squire` fits a person's names, who the
+  neighbouring lines are probably spoken to, and how each person has talked so far. On
+  untagged lines by authors it never saw it is right on 74.0% instead of 69.9% and
+  wrong on 16.1% instead of 19.2%.
+- Whether a character is a woman or a man is weighed from titles, given names and
+  every pronoun the text gives them. Pronouns no longer overrule a title.
+
+### Added
+
+- `DialogueModel` (feature `model`): a small network that reads the scene around each
+  English quotation and names its speaker together with Graph. `DialogueModel::read`
+  returns a `Context` that carries its answers into any analysis of the text. In Node,
+  `DialogueModel.load` and `fromBytes` with `analyzeDocument` and `analyzeDocumentAsync`;
+  on the command line, `document --dialogue-model`. No model is published yet.
+- `DocumentAnalysis::reconcile_reader_dialogue_with` takes the analysis options, so
+  that `separate`, `cast` and `aliases` also govern the reader's identities.
+- A second question for the reader. `DocumentAnalysis::reader_questions`
+  (`readerQuestionsNapi`, `document --reader-questions`) shows the passage once more
+  with the agreed speakers written in and asks about the lines where Graph and the
+  reader differ. `ReaderEvidence::answers` carries the choices back, and
+  `examples/local_reader.py --settle` does both steps. On 190 development passages the
+  right speaker is named on 89.7% of turns instead of 88.9%.
+
+### Fixed
+
+- A first-person narrator is no longer taken for a character the narration speaks of
+  by name. Lines said by `I` went to that character.
+- Speakers a tag only describes are recognised when the tag goes on
+  (`said the girl, her lips tense`) and when the narration has already mentioned them.
+- `Leaning` in `Leaning back, she sighed` and openers such as `Hereupon` are no longer
+  taken for characters.
+- A reader's short name for a person joins the full name when only one person fits. So
+  do `the captain` and `Captain Brady`, `the driver` and `the bus driver`, and the
+  narrator and the name the reader gives them.
+- Lines whose speaker neither Graph nor the reader can name have an ID that starts with
+  `u:`, shared by such lines close together. They had no speaker.
+- Spoken lines that were left out of the dialogue: English that opens speech with a
+  dash alone (`—Come up, Kinch!`, `--Come up` or `Dante said: —Pull out his eyes`),
+  quotations that follow a chapter heading, a semicolon or a bracket, and quotations a
+  comma or a word such as `voice` or `chorus` leads into without a reporting clause.
+- Reconciling a reader's dialogue gives each person one ID. Graph and the reader
+  previously kept separate characters, which split a speaker whenever both
+  systems answered some of that person's lines. A person known to both now has a
+  `g:` ID on lines the reader answers.
+
 ## [0.9.1] - 2026-12-23
 
 ### Fixed

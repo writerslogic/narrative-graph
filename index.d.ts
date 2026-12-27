@@ -5,6 +5,7 @@ import type {
   NapiDocumentAnalysis,
   NapiNamesDialogueAnalysis,
   NapiOptions,
+  NapiResolvedEvidence,
   NapiSeriesAggregate,
   NapiSeriesDelta,
 } from './native.js'
@@ -15,6 +16,7 @@ export {
   analyzeDocumentNapi,
   analyzeDocumentAsyncNapi,
   analyzeReaderDialogueNapi,
+  readerQuestionsNapi,
   analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   analyzeNapi,
@@ -72,10 +74,13 @@ export type {
   NapiOptions,
   NapiPossession,
   NapiPosSpan,
+  NapiReaderAnswer,
   NapiReaderAttribution,
+  NapiReaderChoice,
   NapiReaderDialogue,
   NapiReaderEvidence,
   NapiReaderIdentity,
+  NapiReaderQuestion,
   NapiReaderQuote,
   NapiPosTagging,
   NapiPresence,
@@ -112,6 +117,23 @@ export declare class NarrativeSeries {
   aggregates(): NapiSeriesAggregate[]
   relationshipHistory(person: string, other: string): NapiChapterFactOccurrence[]
   characters(): NapiCharacterProfile[]
+}
+
+/**
+ * A verified dialogue model: a network that reads the scene around each English quotation and
+ * names its speaker together with Graph. The answers replace Graph's own speakers, and listeners,
+ * pronouns, facts and story follow from them. Failures throw an Error whose message is the model's
+ * stable failure code. A lean build has no model runtime: load and fromBytes throw there.
+ */
+export declare class DialogueModel {
+  #private
+  private constructor()
+  /** Reads manifest.json, model.onnx and tokenizer.json from a directory. */
+  static load(directory: string): DialogueModel
+  static fromBytes(manifest: Uint8Array, model: Uint8Array, tokenizer: Uint8Array): DialogueModel
+  /** Synchronous: it blocks the event loop, for seconds on a long chapter. */
+  analyzeDocument(text: string, opts?: NapiOptions | null, evidence?: NapiResolvedEvidence | null): NapiDocumentAnalysis
+  analyzeDocumentAsync(text: string, opts?: NapiOptions | null, evidence?: NapiResolvedEvidence | null): Promise<NapiDocumentAnalysis>
 }
 
 /**

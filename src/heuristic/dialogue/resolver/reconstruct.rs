@@ -474,7 +474,7 @@ fn boundary_before(text: &str, at: usize) -> usize {
 }
 
 /// Nouns and verbs whose quotation is read, sung or thought rather than spoken.
-const UNSPOKEN_LEADS: [&str; 23] = [
+const UNSPOKEN_LEADS: [&str; 32] = [
     "illustration",
     "sign",
     "signed",
@@ -498,16 +498,53 @@ const UNSPOKEN_LEADS: [&str; 23] = [
     "think",
     "thinking",
     "meant",
+    "entitled",
+    "expression",
+    "sang",
+    "singing",
+    "ditty",
+    "verse",
+    "lines",
+    "epitaph",
+    "writing",
+];
+
+/// Words that announce speech without a reporting clause: `a chorus of “Ong, ong,” followed`.
+const VOICED_LEADS: [&str; 26] = [
+    "said",
+    "say",
+    "saying",
+    "told",
+    "uttered",
+    "announced",
+    "declared",
+    "spoke",
+    "murmured",
+    "whispered",
+    "muttered",
+    "repeated",
+    "repeating",
+    "replied",
+    "answered",
+    "answer",
+    "heard",
+    "cry",
+    "cries",
+    "cried",
+    "shout",
+    "shouts",
+    "shouted",
+    "voice",
+    "chorus",
+    "exclamation",
 ];
 
 /// Whether narration leads into a quotation that no reporting clause was read for: a whole
-/// utterance after a comma, colon or dash (`a voice chanted out of the dusk: “Why?”`), or words
-/// that directly follow a verb of speaking (`Laura had to say “yes”`).
+/// utterance that opens a paragraph, follows a pause (`a voice chanted out of the dusk: “Why?”`) or
+/// comes after a word that announces speech, or words that directly follow a verb of speaking
+/// (`Laura had to say “yes”`).
 fn introduced(before: &str, content: &str) -> bool {
     let lead = before.trim_end();
-    if paragraph_break(&before[lead.len()..]) && !lead.ends_with([':', '—', '–', '-']) {
-        return false;
-    }
     let mut words = lead
         .rsplit(|c: char| !c.is_alphabetic())
         .filter(|word| !word.is_empty());
@@ -521,13 +558,29 @@ fn introduced(before: &str, content: &str) -> bool {
     let capital = content
         .trim_start_matches(|c: char| !c.is_alphanumeric())
         .starts_with(|c: char| c.is_uppercase() || c.is_numeric());
+    let content = content.trim_end_matches('_');
     let finished = content.ends_with(['.', '!', '?', '…', '—', '-']);
-    if lead.ends_with([',', ':', '—', '–']) || lead.ends_with("--") {
-        return capital && finished;
+    let paused = finished || content.ends_with(',');
+    let whole = capital || content.split_whitespace().nth(2).is_some();
+    if lead.ends_with([',', ':', ';', '—', '–', ')']) || lead.ends_with("--") {
+        return paused && whole;
     }
+    if paragraph_break(&before[lead.len()..]) || heading(lead) {
+        return paused && capital;
+    }
+    if !lead.ends_with(char::is_alphabetic) {
+        return false;
+    }
+    let voiced = paused
+        && content.split_whitespace().nth(2).is_some()
+        && words.clone().take(5).any(|word| lists(&VOICED_LEADS, word))
+        && !words
+            .clone()
+            .next()
+            .is_some_and(|word| among(&["the", "a", "an", "of", "as", "called", "or"], word));
     let verb = words.find(|word| !word.ends_with("ly") && *word != "out");
-    lead.ends_with(char::is_alphabetic)
-        && verb.is_some_and(|word| {
+    voiced
+        || verb.is_some_and(|word| {
             lists(ENGLISH.speech_verbs, word)
                 && if among(&["called", "call", "calls"], word) {
                     content.ends_with(['!', '?'])
@@ -535,6 +588,12 @@ fn introduced(before: &str, content: &str) -> bool {
                     capital && finished || content.split_whitespace().nth(3).is_none()
                 }
         })
+}
+
+/// Whether the line before a quotation is a heading that runs into it: `CHAPTER I “TOM!”`.
+fn heading(lead: &str) -> bool {
+    let line = lead.rsplit('\n').next().unwrap_or(lead);
+    line.chars().filter(|c| c.is_uppercase()).nth(2).is_some() && !line.contains(char::is_lowercase)
 }
 
 fn silent_tag(tail: &str) -> bool {
@@ -628,6 +687,9 @@ fn non_speech(text: &str, [start, end]: [usize; 2], anchored: bool) -> bool {
         }
     }
     if content.split_whitespace().take(15).count() > 14 {
+        return false;
+    }
+    if prefix.trim_end().ends_with(['.', '!', '?']) {
         return false;
     }
     let mut left = prefix
@@ -756,7 +818,7 @@ mod tests {
         let repeated = "The old sailor left.\n\n“The latch broke,” the old sailor replied.";
         assert!(self::lines(repeated, QuoteMerging::Reconstructed)
             .iter()
-            .all(|line| line.speaker.as_deref() != Some("the old sailor")));
+            .all(|line| line.speaker.as_deref() == Some("the old sailor")));
     }
 
     #[test]

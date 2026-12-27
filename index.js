@@ -46,12 +46,12 @@ class SpeakerModel {
   }
 
   static load(directory) {
-    requireSpeakerModel()
+    requireModel('speaker')
     return new SpeakerModel(binding.loadSpeakerModel(directory))
   }
 
   static fromBytes(manifest, model, tokenizer) {
-    requireSpeakerModel()
+    requireModel('speaker')
     return new SpeakerModel(binding.speakerModelFromBytes(manifest, model, tokenizer))
   }
 
@@ -60,10 +60,36 @@ class SpeakerModel {
   }
 }
 
-function requireSpeakerModel() {
+class DialogueModel {
+  #handle
+
+  constructor(handle) {
+    this.#handle = handle
+  }
+
+  static load(directory) {
+    requireModel('dialogue')
+    return new DialogueModel(binding.loadDialogueModel(directory))
+  }
+
+  static fromBytes(manifest, model, tokenizer) {
+    requireModel('dialogue')
+    return new DialogueModel(binding.dialogueModelFromBytes(manifest, model, tokenizer))
+  }
+
+  analyzeDocument(text, opts, evidence) {
+    return binding.analyzeDocumentWithModelNapi(this.#handle, text, opts, evidence)
+  }
+
+  analyzeDocumentAsync(text, opts, evidence) {
+    return binding.analyzeDocumentWithModelAsyncNapi(this.#handle, text, opts, evidence)
+  }
+}
+
+function requireModel(kind) {
   if (typeof binding.loadSpeakerModel !== 'function') {
     throw new Error(
-      'this build of narrative-graph has no speaker model; it was built without the ' +
+      `this build of narrative-graph has no ${kind} model; it was built without the ` +
         '`model` feature (`npm run build:lean`); rebuild with `npm run build`'
     )
   }
@@ -80,11 +106,13 @@ function tagPartsOfSpeech(text, language) {
 }
 
 module.exports.NarrativeSeries = NarrativeSeries
+module.exports.DialogueModel = DialogueModel
 module.exports.SpeakerModel = SpeakerModel
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
 module.exports.analyzeDocumentAsyncNapi = binding.analyzeDocumentAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi
 module.exports.analyzeReaderDialogueNapi = binding.analyzeReaderDialogueNapi
+module.exports.readerQuestionsNapi = binding.readerQuestionsNapi
 module.exports.analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi
 module.exports.analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 module.exports.analyzeNapi = binding.analyzeNapi

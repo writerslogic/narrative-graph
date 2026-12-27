@@ -292,6 +292,178 @@ lists DCLM among its sources; the [DCLM-Baseline card](https://huggingface.co/da
 marks that dataset intended for research use only. No Ettin checkpoint is
 distributed with Narrative Graph.
 
+### Who speaks a line, development only (2026-12-27)
+
+The whole program without a reader, against 0.9.1, on the labelled lines of 1,714
+training passages. The speaker and listener trees were fitted five times, each time
+without a fifth of the authors, and every line is answered by the trees that never saw
+its author. Most labels are machine-assisted. Intervals resample authors.
+
+| Lines | Number | Right in 0.9.1 | Right now | Difference | Wrong in 0.9.1 | Wrong now | Difference |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| All | 82,392 | 78.81% | 81.62% | +2.80 [+2.39, +3.18] | 13.73% | 11.65% | −2.09 [−2.39, −1.74] |
+| Without a speech tag | 56,079 | 69.88% | 74.00% | +4.12 [+3.59, +4.69] | 19.17% | 16.10% | −3.07 [−3.46, −2.69] |
+| Passages of 20 novels | 33,176 | 80.03% | 82.80% | +2.77 [+1.89, +3.39] | 13.40% | 11.21% | −2.19 [−2.64, −1.52] |
+| Passages of other books | 49,216 | 77.99% | 80.82% | +2.82 [+2.41, +3.27] | 13.96% | 11.94% | −2.02 [−2.40, −1.68] |
+
+The changes were chosen on these lines, so the table is a development result. On 190
+passages used to compare whole systems, 7,577 turns, also with trees that never saw the
+author. Characters are matched to the answer key by their names only, which costs Joint
+about six points (see the blind test of 2026-12-27):
+
+| System | Right | Wrong |
+|---|---:|---:|
+| Graph 0.9.1 alone | 74.61% | 16.31% |
+| Graph alone now | 76.71% | 14.76% |
+| Graph with the dialogue model | 78.51% | 14.27% |
+| ModernBookNLP Joint, evaluation only | 80.24% | 16.63% |
+
+Graph alone still names 3.54 points fewer speakers than Joint [−5.74, −1.14]. The last
+step of this work, the clues about whom the narration follows, gained 0.69 points on the
+training lines [+0.51, +0.87] but nothing clear on these passages (+0.13 right
+[−0.42, +0.70], +0.44 wrong [−0.21, +1.14]).
+
+The optional dialogue model reads the passage with a 32-million-weight encoder and joins its
+chances with the trees'. Over Graph alone it names 1.81 points more speakers rightly
+[+1.17, +2.49] and 0.49 points fewer wrongly [−1.24, +0.22]. On 20,273 lines of authors it
+never saw it also raises right listeners from 79.68% to 82.14% [+2.00, +3.17]. A chapter
+of 2,700 words took 4.9 s on 6 threads and 2.7 s on 8, with 0.5 to 0.7 GB of memory. The
+model measured here is fitted on an Ettin checkpoint and is not distributed.
+
+### Who a line is spoken to, development only (2026-12-26)
+
+The listener trees were fitted again on the same labelled passages as the speaker
+trees, random cuts of them down to 250 bytes, and whole novels. A second set of trees
+reads each line again with nine more clues: how likely each person is to say this line
+and the two on either side, and to be the one spoken to in those two on either side.
+Every line below is scored by trees that never saw its author, on speakers the program
+found itself. The labels are machine-assisted. The first row was held back while the
+setting of the first set was chosen, but has been scored several times since, so this
+is a development result, not a blind test.
+
+| Text | Lines | Authors | Right in 0.9.1 | Right now | Wrong in 0.9.1 | Wrong now | Right at 0.85 or more, 0.9.1 | Now |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Passages of about 10 KB | 41,206 | 746 | 59.25% | 68.96% | 13.74% | 13.59% | 92.66% | 93.42% |
+| Cuts of 250 bytes to 5 KB | 18,697 | 734 | 52.30% | 60.31% | 13.25% | 13.82% | 92.52% | 92.86% |
+| Whole novels | 31,848 | 14 | 70.23% | 73.95% | 12.74% | 12.44% | 93.37% | 93.62% |
+
+On the passages the gain is 9.71 points, with a 95% interval over authors of 8.68 to
+10.80. The second set of trees accounts for 0.29 of it over all 81,001 labelled lines
+[0.04, 0.54]. The trees grow from 31 KB to 386 KB. On very short texts a chance
+between 0.75 and 0.85 is still only a guess: after a change of scene it can name
+someone nobody established as the listener.
+
+### One character list for Graph and the reader, development only (2026-12-24)
+
+Reconciling a reader's dialogue used to keep Graph's and the reader's characters
+apart, so a person whose lines were answered by both systems had two IDs. The
+change links them and leaves every span, source and confidence as it was. Both
+rows score the native CLI output on the same 70 works, with CoNLL F1 over
+quotations grouped by speaker. Intervals resample the 58 authors 300 times.
+
+| Tier | Quote-turn CoNLL F1 | Difference from Joint | Correct | Wrong | People split over several IDs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ModernBookNLP Joint, evaluation only | 82.32 | Reference | 2,477 | 372 | 53 of 309 |
+| Graph plus reader, separate characters (0.9.1) | 74.69 | −7.64 [−10.35, −5.42] | 2,578 | 227 | 167 of 323 |
+| Graph plus reader, one character list | 86.07 | +3.75 [+1.50, +5.67] | 2,602 | 203 | 53 of 323 |
+
+The first rules were chosen on 38 works. On the other 32 they reached 87.37 F1 but
+lost 30 correct attributions by joining different people, for example an interpreter
+with an officer. The guards that prevent this, and the three-line
+minimum for joining two Graph characters, were chosen with all 70 works in view.
+The change was then scored once on 120 further passages by 120 other authors, 4,710
+turns, that no rule had been chosen on. Correct speakers are matched by names only:
+
+| Tier | Quote-turn CoNLL F1 | Difference from Joint | Correct |
+| --- | ---: | ---: | ---: |
+| ModernBookNLP Joint, evaluation only | 80.17 | Reference | 79.83% |
+| Graph plus reader, separate characters (0.9.1) | 71.16 | −9.01 | 89.53% |
+| Graph plus reader, one character list | 85.34 | +5.17 [+2.54, +7.25] | 89.15% |
+
+The 0.38 points of correct speakers that it costs come from merges that join two people
+of the answer key. The labels of these passages are machine-assisted. The blind
+evaluation of 2026-12-23 predates the change. The one of 2026-12-27 includes it.
+
+Later changes (2026-12-27) join the narrator with the name the reader gives them, a wife
+with her married name, and a rank or a description with the one speaker it fits. Lines
+nobody names share an ID when they are close together. All rows use the same 190
+development passages by 178 authors, 7,577 turns, and trees that never saw the author.
+Correct and wrong are matched by names only, which costs Joint about six points.
+Intervals resample authors:
+
+| Tier | Correct | Wrong | Quote-turn CoNLL F1 |
+| --- | ---: | ---: | ---: |
+| ModernBookNLP Joint, evaluation only | 80.24% | 16.63% | 80.96 |
+| Graph plus reader, before | 88.74% | 9.79% | 86.36 |
+| Graph plus reader, now | 88.91% | 9.62% | 86.92 |
+| Graph plus reader with the second question | 89.65% | 8.88% | 88.10 |
+
+The rules were chosen on these passages. On 120 others, 4,898 turns, opened once under a
+rule written first, correct speakers rose from 88.61% to 88.91%, wrong ones fell from
+9.21% to 8.90%, and F1 rose from 85.55 to 86.54. Joint has 79.54%, 16.07% and 80.58
+there, so the differences are +9.37 points correct [+6.44, +12.45], −7.17 wrong
+[−9.74, −4.38] and +5.97 F1 [+3.83, +8.11].
+
+The second question adds 0.74 points of correct speakers [+0.30, +1.29] and 1.18 points of
+F1 [+0.76, +1.63] on the 190 passages, on which its six weights were fitted. An earlier
+form that asked about more lines was opened once on the 120 others and gained 0.90 points
+of correct speakers there [+0.34, +1.49].
+
+On 77 LitBank passages, scored with LitBank's own quotation groups after their errors had been
+looked at, Graph plus reader without the second question reaches 77.99 F1 and Joint 77.39,
+a difference of +0.60 [−4.78, +6.12]: level, not ahead. The reader alone has 76.40 and Graph alone 60.17. The
+entity and coreference models of Joint were trained on data that includes LitBank. Every
+passage here is answered by trees that never saw its author.
+
+### Blind test of speakers and grouping (2026-12-27)
+
+One passage each of 120 English works of fiction from Project Gutenberg, 500 to 3,000
+words, drawn at random by a program. No author had been used before for training, tuning
+or testing. The two endpoints, the rule for a win, the scorer, the answer key and every
+program were fixed by hash before any system read a passage. A check before the freeze
+found that one author had been used after all, so that passage is left out: 119 passages,
+119 authors, 1,803 turns. Every system starts from the raw text and finds the quotations
+and the characters itself.
+
+The tested system is this version of Graph with the pinned local Qwen3.5-9B reader and its
+second question, as `examples/local_reader.py --settle` runs them. The test was opened and
+scored once.
+
+| System | Correct | Wrong | Unnamed | Abstained | Missed | False detections | Quote-turn CoNLL F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Graph with the reader and its second question | 1,596 (88.52%) | 122 | 37 | 0 | 48 | 205 | 87.03 |
+| ModernBookNLP Joint | 1,530 (84.86%) | 193 | 3 | 0 | 77 | 211 | 84.04 |
+| Reader alone | 1,565 (86.80%) | 149 | 0 | 41 | 48 | 205 | 84.56 |
+| Graph alone | 1,301 (72.16%) | 266 | 0 | 175 | 61 | 98 | 72.78 |
+
+- Correct speakers: +3.66 points over Joint [+1.20, +6.54], with 71 fewer wrong answers
+  (−3.94 points [−7.26, −0.81]).
+- Grouping: +2.99 points of F1 over Joint [+0.80, +5.49].
+
+Both had to hold for a win, and both do. They also hold with the removed passage (+3.57
+[+1.12, +6.37] and +2.81 [+0.51, +5.25]) and without five authors who share part of a
+surname with an earlier one (+3.86 [+1.28, +6.73] and +3.14 [+0.88, +5.84]). Intervals are
+95% and resample authors.
+
+Characters whose names the answer key does not list were matched to its people by judges
+who read the passage and did not see which system made the character. That step gives Joint
+105 more correct turns and Graph with the reader 8. By names only the scores are 88.08%
+and 79.03%.
+
+What the test does not show:
+
+- Graph alone names fewer speakers than Joint. The result needs the reader, which took
+  about 87 s per 1,000 words on the integrated GPU of an Intel Core Ultra 9 185H, with two
+  passages at a time.
+- The reader alone is not shown to be better than Joint: +1.94 points correct
+  [−0.34, +4.38] and +0.51 F1 [−1.78, +3.14]. Together with Graph it is better than alone:
+  +1.72 [+0.49, +3.23] and +2.47 [+1.26, +3.84]. These two comparisons were not planned.
+- Two language-model annotators labelled the answer key, a third settled their
+  differences, and one person then checked and corrected all of it with the labels in view.
+- The published 94.5% of ModernBookNLP is for novels with the quotations and the character
+  lists given. Graph has not been measured that way.
+- The reader may have met these public-domain books when it was trained.
+
 ### Blind raw-fiction speaker attribution (2026-12-23)
 
 Each system read the same 72 unseen passages by 72 authors, beginning
@@ -1025,6 +1197,7 @@ tests that read none are slow in debug builds.
 | `src/heuristic/dialogue/script.rs` `apply_on_a_long_script_with_one_speaker_runs` | none |
 | `src/heuristic/chinese.rs` `vocatives_in_one_comma_only_sentence` | none |
 | `src/heuristic/relations.rs` `extract_relations_on_an_unpunctuated_name_list` | none |
+| `src/dialogue_model/tests.rs` `write_chances` | `DIALOGUE_MODEL_DIR`, `DIALOGUE_IN`, `DIALOGUE_OUT` |
 | `src/speaker_model/runtime/tests.rs` `a_real_export_names_the_speakers_of_a_scene` | `SPEAKER_MODEL_DIR` |
 | `src/speaker_model/runtime/tests.rs` `analyze_writes_the_scored_prediction_format` | `SPEAKER_MODEL_DIR`, `SPEAKER_PARITY_IN`, `SPEAKER_PARITY_OUT` |
 | `src/speaker_model/runtime/tests.rs` `a_real_export_gives_one_result_serial_reordered_and_threaded` | `SPEAKER_MODEL_DIR` |

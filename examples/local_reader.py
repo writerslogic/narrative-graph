@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -165,7 +166,8 @@ def collect(text, graph, model, complete, workers, progress=None):
         user = f'Quotations {first + 1} to {last}.\n\n' + marked(
             text, quotes, start, end, range(first, last),
         )
-        return answers(complete(make_request(model, system, user, keys)), keys)
+        choice = complete(make_request(model, system, user, keys))
+        return answers(choice['message']['content'], keys)
 
     raw = text.encode()
     identities = {}
@@ -203,6 +205,45 @@ def collect(text, graph, model, complete, workers, progress=None):
     return {'identities': list(identities.values()), 'quotes': reports}
 
 
+def choices(result, count):
+    """How much likelier A is than B for each numbered line, from the probabilities of the answers"""
+    tokens = result['logprobs']['content']
+    margins = []
+    for before, token in zip([None, *tokens], tokens):
+        letter = token['token'].strip()
+        if letter in ('A', 'B', 'C') and before and before['token'].rstrip().endswith(':'):
+            chance = {}
+            for option in token['top_logprobs']:
+                chance.setdefault(option['token'].strip(), option['logprob'])
+            margins.append(chance.get('A', -15.0) - chance.get('B', -15.0))
+    if len(margins) != count:
+        raise ValueError(f'Reader answered {len(margins)} of {count} lines')
+    return margins
+
+
+def settle(questions, model, complete):
+    """The reader's choices between its speaker and Graph's, each asked with the names in both orders"""
+    settled = []
+    for question in questions:
+        numbers = [line['number'] for line in question['lines']]
+        grammar = 'root ::= ' + ' '.join(f'"{n}:" l "\\n"' for n in numbers) + '\nl ::= " A" | " B" | " C"'
+        first, second = (choices(complete({
+            'messages': [{'role': 'system', 'content': question['instructions']},
+                         {'role': 'user', 'content': prompt}],
+            'model': model,
+            'temperature': 0,
+            'seed': 7,
+            'max_tokens': 12 * len(numbers) + 20,
+            'logprobs': True,
+            'top_logprobs': 12,
+            'grammar': grammar,
+            'chat_template_kwargs': {'enable_thinking': False},
+        }), len(numbers)) for prompt in question['prompts'])
+        settled.extend({'span': line['span'], 'graph_over_reader': (a - b) / 2}
+                       for line, a, b in zip(question['lines'], first, second))
+    return settled
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path)
@@ -210,6 +251,8 @@ def main():
     parser.add_argument('--port', type=int, default=8080)
     parser.add_argument('--model', default='qwen35-9b')
     parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--settle', action='store_true',
+                        help='ask again about the lines where Graph and the reader differ')
     parser.add_argument('--progress', action='store_true', help='write progress to stderr')
     args = parser.parse_args()
     if not 1 <= args.workers <= 8 or not 1 <= args.port <= 65535:
@@ -223,13 +266,21 @@ def main():
                           headers={'Content-Type': 'application/json'})
         with build_opener(ProxyHandler({})).open(request, timeout=900) as response:
             result = json.load(response)
-        return result['choices'][0]['message']['content']
+        return result['choices'][0]
 
     def progress(processed, total):
         print(json.dumps({'processed': processed, 'total': total}), file=sys.stderr, flush=True)
 
     result = collect(text, graph, args.model, complete, args.workers,
                      progress if args.progress else None)
+    if args.settle:
+        with tempfile.TemporaryDirectory() as folder:
+            evidence = Path(folder) / 'reader.json'
+            evidence.write_text(json.dumps(result, ensure_ascii=False))
+            questions = json.loads(subprocess.check_output([
+                args.binary, 'document', str(args.input), '--reader-evidence', str(evidence), '--reader-questions',
+            ]))
+        result['answers'] = settle(questions, args.model, complete)
     print(json.dumps(result, ensure_ascii=False))
 
 

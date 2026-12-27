@@ -13,12 +13,28 @@ pub(super) fn read(
     text: &str,
     document: &DocumentAnalysis,
     supplied: &BTreeSet<[usize; 2]>,
+    threads: usize,
 ) -> Story {
     let page = page::Page::new(text, document);
-    let (scenes, movements, thoughts) = scenes::read(&page);
-    let states = states::read(&page);
-    let turns = turns::read(text, document);
-    let voices = voices::read(&page, &turns, &thoughts, supplied);
+    let (scenes, movements, thoughts, states, turns, voices) = std::thread::scope(|scope| {
+        let worker = (threads > 1)
+            .then(|| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, || states::read(&page))
+                    .ok()
+            })
+            .flatten();
+        let (scenes, movements, thoughts) = scenes::read(&page);
+        let turns = turns::read(text, document);
+        let voices = voices::read(&page, &turns, &thoughts, supplied);
+        let states = match worker {
+            Some(handle) => handle
+                .join()
+                .unwrap_or_else(|err| std::panic::resume_unwind(err)),
+            None => states::read(&page),
+        };
+        (scenes, movements, thoughts, states, turns, voices)
+    });
     Story {
         turns,
         scenes,
@@ -73,6 +89,63 @@ mod tests {
         assert_eq!(story.possessions[0].kind, PossessionKind::Finds);
         assert_eq!(story.movements[0].kind, MovementKind::Leaves);
         assert_eq!(at(story.movements[0].trigger), "left the room");
+    }
+
+    #[test]
+    fn presence_keeps_the_first_evidence_in_each_scene() {
+        let text = "Mary entered the room. Tom entered the room. Mary left the room.\n\nThe next morning Mary entered the room.";
+        let result = story(text);
+        let names = |index: usize| {
+            result.scenes[index]
+                .present
+                .iter()
+                .map(|p| p.character.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(0), ["mary", "tom"]);
+        assert_eq!(names(1), ["mary"]);
+        assert_eq!(result.scenes[0].present[0].evidence, [0, 4]);
+        let start = text.rfind("Mary").unwrap();
+        assert_eq!(result.scenes[1].present[0].evidence, [start, start + 4]);
+    }
+
+    #[test]
+    fn a_quoted_first_person_can_have_questions_but_a_narrator_cannot() {
+        let text = "Mary thought that Jane had returned. Mary wondered whether Jane was well. Where had Jane gone? Why did she leave? \"I left at dawn,\" Mary said. I walked back.";
+        let mut doc = analyze_document(text, &Options::default()).unwrap();
+        let questions = |doc: &crate::DocumentAnalysis| {
+            super::read(text, doc, &Default::default(), 1)
+                .thoughts
+                .into_iter()
+                .filter(|t| t.cue.is_none())
+                .map(|t| t.character)
+                .collect::<Vec<_>>()
+        };
+        let mut first = doc
+            .mentions
+            .iter()
+            .find(|m| &text[m.span[0]..m.span[1]] == "I")
+            .unwrap()
+            .clone();
+        assert_eq!(questions(&doc), ["mary", "mary"]);
+        let start = text.rfind("I walked").unwrap();
+        first.span = [start, start + 1];
+        doc.mentions.push(first);
+        assert!(questions(&doc).is_empty());
+    }
+
+    #[test]
+    fn phrase_matching_keeps_original_spans_and_prefers_longer_cues() {
+        let text = "Mary Hale CAME INTO THE ROOM. Mary Hale FOUND OUT THAT Tom Reed had lied. Mary Hale didn’t know that Tom Reed had left.";
+        let result = story(text);
+        let at = |[a, b]: [usize; 2]| &text[a..b];
+        assert_eq!(at(result.movements[0].trigger), "CAME INTO THE ROOM");
+        let cues = result
+            .knowledge
+            .iter()
+            .map(|item| at(item.cue))
+            .collect::<Vec<_>>();
+        assert_eq!(cues, ["FOUND OUT THAT", "didn’t know"]);
     }
 
     #[test]

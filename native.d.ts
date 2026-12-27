@@ -9,6 +9,11 @@ export declare function analyzeDocumentAsyncNapi(text: string, opts?: NapiOption
 /** `evidence` fills what the text leaves unresolved and never replaces what it states. */
 export declare function analyzeDocumentNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
+export declare function analyzeDocumentWithModelAsyncNapi(model: unknown, text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Promise<NapiDocumentAnalysis>
+
+/** `analyzeDocumentNapi` with the speakers that the model and Graph find together. */
+export declare function analyzeDocumentWithModelNapi(model: unknown, text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
+
 export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Array<NapiSyntaxToken>, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiDocumentAnalysis
 
 /** Read character mentions and attributed dialogue lines without events or relations. */
@@ -24,6 +29,8 @@ export declare function analyzeSpeakersNapi(model: unknown, text: string): strin
 
 export declare function createSeries(opts?: NapiOptions | undefined | null): unknown
 
+export declare function dialogueModelFromBytes(manifest: Buffer, model: Buffer, tokenizer: Buffer): unknown
+
 /** Includes all supporting spans. Facts are ordered by their first occurrence. */
 export declare function extractAggregatesNapi(text: string, opts?: NapiOptions | undefined | null): Array<NapiAggregateTriple>
 
@@ -31,6 +38,8 @@ export declare function extractCandidateTriplesNapi(text: string, opts?: NapiOpt
 
 /** Returns both claims and their spans for denials and single-subject cardinality conflicts. */
 export declare function findConflictsNapi(text: string, opts?: NapiOptions | undefined | null): Array<NapiConflict>
+
+export declare function loadDialogueModel(directory: string): unknown
 
 export declare function loadSpeakerModel(directory: string): unknown
 
@@ -389,11 +398,26 @@ export interface NapiPropositionQualifier {
   cue: [number, number]
 }
 
+export interface NapiReaderAnswer {
+  /** The range of the reader's quotation. */
+  span: [number, number]
+  /** The log probability of Graph's speaker less that of the reader's own, averaged over both prompts. */
+  graphOverReader: number
+}
+
 export interface NapiReaderAttribution {
   span: [number, number]
   speaker?: string
   confidence?: number
   source: 'graph' | 'reader'
+}
+
+/** A numbered line of a question. In the first prompt answer A is Graph's speaker and B the reader's; in the second they change places. C is somebody else. */
+export interface NapiReaderChoice {
+  number: number
+  span: [number, number]
+  graph: string
+  reader: string
 }
 
 export interface NapiReaderDialogue {
@@ -404,11 +428,20 @@ export interface NapiReaderDialogue {
 export interface NapiReaderEvidence {
   identities: Array<NapiReaderIdentity>
   quotes: Array<NapiReaderQuote>
+  /** Answers to `readerQuestionsNapi`, when they were asked. */
+  answers?: Array<NapiReaderAnswer>
 }
 
 export interface NapiReaderIdentity {
   id: string
   aliases: Array<string>
+}
+
+/** A stretch of the text with the speakers that Graph and the reader agree on written in, and numbered lines to choose a speaker for. */
+export interface NapiReaderQuestion {
+  instructions: string
+  prompts: [string, string]
+  lines: Array<NapiReaderChoice>
 }
 
 export interface NapiReaderQuote {
@@ -577,6 +610,9 @@ export interface NapiUntruth {
   /** What is said or pretended. */
   content: Array<number>
 }
+
+/** What to ask an external reader about the lines whose speaker it and Graph disagree on. Put its choices in `answers` and call `analyzeReaderDialogueNapi` with the same evidence. All ranges use UTF-16. */
+export declare function readerQuestionsNapi(text: string, reader: NapiReaderEvidence, opts?: NapiOptions | undefined | null): Promise<Array<NapiReaderQuestion>>
 
 /**
  * Reads each chapter whose text or evidence changed, on at most `workers` threads, and returns

@@ -4,6 +4,7 @@ import binding, {
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
   NarrativeSeries,
+  DialogueModel,
   SpeakerModel,
   speakerAnswers,
   speakerQuestions,
@@ -16,6 +17,7 @@ import binding, {
   type NapiOptions,
   type NapiNamesDialogueAnalysis,
   type NapiDialogueResponse,
+  type NapiDocumentAnalysis,
   type NapiPosSpan,
   type NapiPosTagging,
   type NapiPropositionQualifier,
@@ -127,6 +129,11 @@ const firstQuote: SpeakerQuote | undefined = analysis.quotes[0]
 const firstCharacter: SpeakerCharacter | undefined = analysis.characters[0]
 const chosen: number | null | undefined = firstQuote?.speaker
 void [firstCharacter, chosen]
+
+const reader = DialogueModel.load('unused')
+const modelled: NapiDocumentAnalysis = reader.analyzeDocument('x', { language: 'english' }, evidence)
+const later: Promise<NapiDocumentAnalysis> = reader.analyzeDocumentAsync('x')
+void [modelled, later]
 
 const tagging: NapiPosTagging = tagPartsOfSpeech('Zoë ran.', 'en')
 const quality: PosQuality | undefined = tagging.quality

@@ -26,8 +26,11 @@ const LOW_SINGLE_OPENER: char = '\u{201A}';
 pub(crate) const TURN_DASH: char = '\u{2014}';
 const SINGLE_CLOSER: char = '\u{2019}';
 
+/// What `--` reads as in a text that opens speech with it: the dash of Windows-1252, which is as long.
+const HYPHEN_DASH: &str = "\u{97}";
+
 fn is_dash(c: char) -> bool {
-    matches!(c, '\u{2014}' | '\u{2013}')
+    matches!(c, '\u{2014}' | '\u{2013}' | '\u{97}')
 }
 
 pub fn is_quote_mark(c: char) -> bool {
@@ -99,6 +102,10 @@ pub(crate) struct Carry {
     line_paragraphs: bool,
     /// The quotations of a text that marks speech with `'`; empty for any other text.
     singles: Vec<[usize; 2]>,
+    /// The text marks speech with an opening dash alone, whatever its language does.
+    dashes: bool,
+    /// That dash is written `--`.
+    hyphens: bool,
 }
 
 /// Fewer closing marks than this do not show that a text marks speech with `'`.
@@ -115,12 +122,15 @@ pub(crate) struct Scanned {
 }
 
 impl Carry {
-    pub(crate) fn new(text: &str) -> Self {
+    pub(crate) fn new(text: &str, pack: &LanguagePack) -> Self {
         let line_paragraphs = crate::text::lines_are_paragraphs(text);
+        let hyphens = text.contains("--") && dash_speech(&join_hyphens(text), pack);
         Self {
             open: None,
             previous_end: 0,
             singles: straight_single_speech(text),
+            dashes: hyphens || dash_speech(text, pack),
+            hyphens,
             line_paragraphs,
             paragraph_break: if crate::heuristic::context::has_blank_line(text) && !line_paragraphs
             {
@@ -170,7 +180,13 @@ impl Carry {
             !paragraph_start
                 || opener != TURN_DASH && !sentence.trim_start().starts_with(is_speech_mark)
         });
-        let quotes = QuoteMap::scan_in(sentence, opened, pack);
+        let joined = self.hyphens.then(|| join_hyphens(sentence));
+        let marked = joined.as_deref().unwrap_or(sentence);
+        // “—Is it long? Stephen asked.” is two sentences, the second of them the tag.
+        let asked = pack.is_english()
+            && opened == Some(TURN_DASH)
+            && text[..start].trim_end().ends_with(['?', '!']);
+        let quotes = QuoteMap::scan_marked(marked, opened, pack, self.dashes, asked);
         self.open = quotes.opener_at_end;
         self.previous_end = start + sentence.len();
         Scanned {
@@ -180,6 +196,35 @@ impl Carry {
             breaks,
         }
     }
+}
+
+/// Fewer turns than this do not show that a text marks speech with an opening dash.
+const MIN_DASH_TURNS: usize = 3;
+
+/// Whether a text marks speech with an opening dash alone, as Joyce does: a dash and a capital open
+/// lines or follow a colon, one such line has a verb of speaking, and hardly any quotation mark is in
+/// use.
+fn dash_speech(text: &str, pack: &LanguagePack) -> bool {
+    let turns = text.lines().filter(|line| {
+        let line = line.trim_start();
+        let at = (!line.starts_with(is_dash)).then(|| inner_turn(line));
+        at.unwrap_or(Some(0)).is_some_and(|at| {
+            let turn = line[at..].trim_start_matches(|c: char| is_dash(c) || c.is_whitespace());
+            turn.starts_with(char::is_uppercase)
+        })
+    });
+    let count = turns.clone().count();
+    count >= MIN_DASH_TURNS
+        && turns.clone().any(|turn| {
+            turn.split(|c: char| !c.is_alphabetic())
+                .any(|word| lists(pack.speech_verbs, word))
+        })
+        && text.chars().filter(|&c| is_speech_mark(c)).count() < count
+}
+
+/// `text` with every `--` as one dash of the same length in bytes, so that positions hold.
+fn join_hyphens(text: &str) -> String {
+    text.replace("--", HYPHEN_DASH)
 }
 
 /// The quotations of a text whose speech stands between straight single quotes, or none when it
@@ -304,15 +349,28 @@ impl QuoteMap {
     /// `scan_dialogue` for a pack, which also splits the tags that French writes inside a quotation
     /// and the tags that follow a comma in a dash turn: “— Non voglio, disse Elena.”
     pub fn scan_in(text: &str, carried: Option<char>, pack: &LanguagePack) -> Self {
-        let mut map = Self::scan_dialogue(text, carried, pack.dash_dialogue);
+        Self::scan_marked(text, carried, pack, false, false)
+    }
+
+    /// `scan_in` for a text that may mark speech with dashes though its language does not. `asked`: the
+    /// turn's last sentence was a question or an exclamation, so that this one may be its tag.
+    fn scan_marked(
+        text: &str,
+        carried: Option<char>,
+        pack: &LanguagePack,
+        dashes: bool,
+        asked: bool,
+    ) -> Self {
+        let mut map = Self::scan_dialogue(text, carried, dashes || pack.dash_dialogue);
         if pack.inverted_tags || map.turn {
-            map.ranges = split_tags(text, &map.ranges, map.turn, pack);
-            // Outside French, speech after a turn's tag needs a new dash, as it does after “— disse Ana.”
+            map.ranges = split_tags(text, &map.ranges, map.turn, asked, pack);
+            // Outside French and English, speech after a turn's tag needs a new dash, as it does after
+            // “— disse Ana.”
             let cut = map
                 .ranges
                 .last()
                 .map_or(true, |&(_, end)| end < text.trim_end().len());
-            if map.turn && !pack.inverted_tags && cut {
+            if map.turn && !pack.inverted_tags && !pack.is_english() && cut {
                 map.open_at_end = false;
                 map.opener_at_end = None;
             }
@@ -516,14 +574,15 @@ fn split_tags(
     text: &str,
     ranges: &[(usize, usize)],
     turn: bool,
+    asked: bool,
     pack: &LanguagePack,
 ) -> Vec<(usize, usize)> {
     let mut out = Vec::with_capacity(ranges.len());
     for &(from, to) in ranges {
         let opens = turn || pack.inverted_tags && text[from..].starts_with('\u{ab}');
-        match opens.then(|| incise(text, from, to, pack)).flatten() {
+        match opens.then(|| incise(text, from, to, asked, pack)).flatten() {
             Some((before, after)) => {
-                out.push((from, before));
+                out.extend((before > from).then_some((from, before)));
                 out.extend(after.map(|after| (after, to)));
             }
             None => out.push((from, to)),
@@ -532,11 +591,40 @@ fn split_tags(
     out
 }
 
+/// Whether what follows a verb of speaking makes it a statement and no tag: `Nobody said that.`
+fn states(tail: &str) -> bool {
+    let next = tail
+        .trim_start()
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or("");
+    lists(
+        &[
+            "that",
+            "this",
+            "it",
+            "so",
+            "what",
+            "nothing",
+            "how",
+            "why",
+            "if",
+            "whether",
+            "no",
+            "yes",
+            "anything",
+            "something",
+        ],
+        next,
+    )
+}
+
 /// Where the speech before an embedded tag ends and, if the speech resumes after it, where.
 fn incise(
     text: &str,
     from: usize,
     to: usize,
+    asked: bool,
     pack: &LanguagePack,
 ) -> Option<(usize, Option<usize>)> {
     let body = &text[from..to];
@@ -559,8 +647,27 @@ fn incise(
         if let Some(elided) = head.strip_suffix(['\'', '\u{2019}']) {
             head = elided.strip_suffix('s').unwrap_or(elided);
         }
-        let prefix = head.trim_end();
-        if !prefix.ends_with([',', '?', '!']) || prefix.len() < 2 {
+        // English names the subject first: “he said”, “Buck Mulligan told his face”.
+        let named = pack
+            .is_english()
+            .then(|| match head.rfind([',', '?', '!', '.']) {
+                None => asked.then_some(0).filter(|_| !states(&body[i..])),
+                at => at.map(|at| at + 1),
+            })
+            .flatten()
+            .filter(|&at| {
+                let subject = head[at..].trim();
+                let first = subject.split(' ').next().unwrap_or("");
+                (1..=4).contains(&subject.split_whitespace().count())
+                    && (first.starts_with(char::is_uppercase)
+                        || lists(pack.subject_pronouns, first)
+                        || lists(pack.determiners, first))
+            });
+        let prefix = head[..named.unwrap_or(head.len())].trim_end();
+        if named != Some(0) && (!prefix.ends_with([',', '?', '!', '.']) || prefix.len() < 2) {
+            continue;
+        }
+        if named.is_none() && prefix.ends_with('.') {
             continue;
         }
         let tail = &body[i..];
@@ -576,7 +683,8 @@ fn incise(
             .split(|c: char| !c.is_alphabetic())
             .next()
             .unwrap_or("");
-        if !pack.inverted_tags
+        if named.is_none()
+            && !pack.inverted_tags
             && !subject.starts_with(['.', ',', '!', '?', '\u{2014}', '\u{2013}'])
             && !first.starts_with(char::is_uppercase)
             && !lists(pack.subject_pronouns, first)
@@ -587,7 +695,7 @@ fn incise(
         let tag = tail
             .find([',', '.', '!', '?', '\u{bb}'])
             .unwrap_or(tail.len());
-        if tail[..tag].split_whitespace().count() > 5 {
+        if tail[..tag].split_whitespace().count() > if named.is_some() { 8 } else { 5 } {
             return None;
         }
         let resumes = tail[tag..].starts_with(',');

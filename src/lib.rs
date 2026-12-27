@@ -1,4 +1,6 @@
 mod calibration;
+#[cfg(feature = "model")]
+pub mod dialogue_model;
 pub mod error;
 mod evidence;
 pub mod heuristic;
@@ -29,6 +31,8 @@ pub mod ud;
 mod voice;
 
 pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
+#[cfg(feature = "model")]
+pub use dialogue_model::{DialogueManifest, DialogueModel, JoinWeights};
 pub use error::{NarrativeGraphError, Result};
 pub use evidence::{
     EarlierStateMatch, EvidenceAnchor, EvidenceCoverage, OwnedDialogueResponse, OwnedProposition,
@@ -47,8 +51,8 @@ pub use heuristic::{
 pub use narrative_model::NarrativeModel;
 pub use questions::{AskedLine, AskedPerson, SpeakerQuestion};
 pub use reader_attribution::{
-    AttributionSource, ReaderAttribution, ReaderDialogue, ReaderEvidence, ReaderIdentity,
-    ReaderQuote,
+    AttributionSource, ReaderAnswer, ReaderAttribution, ReaderChoice, ReaderDialogue,
+    ReaderEvidence, ReaderIdentity, ReaderQuestion, ReaderQuote,
 };
 pub use series::{
     ChapterInput, ChapterPosition, ChapterSpan, Series, SeriesAggregate, SeriesDelta,
