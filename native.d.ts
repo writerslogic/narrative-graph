@@ -39,6 +39,9 @@ export declare function extractCandidateTriplesNapi(text: string, opts?: NapiOpt
 /** Returns both claims and their spans for denials and single-subject cardinality conflicts. */
 export declare function findConflictsNapi(text: string, opts?: NapiOptions | undefined | null): Array<NapiConflict>
 
+/** The model installed on this machine, looked for in `package` first, or null without one. */
+export declare function installedDialogueModel(package: string): unknown
+
 export declare function loadDialogueModel(directory: string): unknown
 
 export declare function loadSpeakerModel(directory: string): unknown
@@ -177,6 +180,11 @@ export interface NapiDialogueLine {
   confidence?: number
   /** How likely `listener` is right, where the reader weighed it. */
   listenerConfidence?: number
+  /**
+   * `speaker` and the next likeliest person, where the text leaves it open between the two.
+   * Empty on every other line.
+   */
+  possibleSpeakers: Array<NapiPossibleSpeaker>
 }
 
 export interface NapiDialogueResponse {
@@ -330,6 +338,12 @@ export interface NapiPossession {
   from?: string
   to?: string
   trigger: Array<number>
+}
+
+/** Someone who may say a line, and the chance from 0 to 1 that they do. */
+export interface NapiPossibleSpeaker {
+  speaker: string
+  confidence: number
 }
 
 export interface NapiPosSpan {
@@ -610,6 +624,9 @@ export interface NapiUntruth {
   /** What is said or pretended. */
   content: Array<number>
 }
+
+/** `analyzeDocumentAsyncNapi` with the installed model where there is one and the text is English. */
+export declare function readDocumentNapi(package: string, text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Promise<NapiDocumentAnalysis>
 
 /** What to ask an external reader about the lines whose speaker it and Graph disagree on. Put its choices in `answers` and call `analyzeReaderDialogueNapi` with the same evidence. All ranges use UTF-16. */
 export declare function readerQuestionsNapi(text: string, reader: NapiReaderEvidence, opts?: NapiOptions | undefined | null): Promise<Array<NapiReaderQuestion>>

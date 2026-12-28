@@ -6,8 +6,10 @@
 
 use super::diction::{Diction, DICTION};
 use super::focus::{Focus, Place, FOCUS};
+use super::patterns::{self, Mark};
 use super::speech::{Turn, FEATURE_COUNT};
 use super::{Identity, Occurrence, People};
+use crate::heuristic::dialogue::guesses;
 use crate::heuristic::entities::{coreference::role_gender, gender, given, register::Register};
 use crate::heuristic::forest;
 use crate::heuristic::pack::{among, lists};
@@ -36,7 +38,7 @@ const BESIDE: [isize; HEARD] = [-1, 1];
 /// How often a speech tag's speaker is right on public fiction.
 pub(super) const TAGGED: f32 = 0.97;
 /// A speaker less likely than this is not named at all.
-pub(super) const WORTH_NAMING: f32 = 0.35;
+pub(crate) const WORTH_NAMING: f32 = 0.35;
 
 /// Narration longer than this many bytes ends an exchange.
 const EXCHANGE_GAP: usize = 700;
@@ -1239,17 +1241,61 @@ impl Reading {
                 line.confidence = Some(TAGGED);
                 continue;
             }
+            line.possible_speakers.clear();
+            if !self.unnamed[i] {
+                let named = self.possible[i].iter().map(|p| self.names[p.id].as_str());
+                line.possible_speakers = guesses::likeliest(named.zip(chances[i].iter().copied()));
+            }
             let best = self.possible[i]
                 .iter()
                 .zip(&chances[i])
                 .max_by(|a, b| a.1.total_cmp(b.1))
                 .filter(|&(_, &chance)| chance >= WORTH_NAMING && !self.unnamed[i]);
             line.speaker = best.map(|(p, _)| self.names[p.id].clone());
-            line.confidence = best.map(|(_, chance)| (chance * 1_000.0).round() / 1_000.0);
+            line.confidence = best.map(|(_, chance)| guesses::rounded(*chance));
             if line.listener == line.speaker {
                 line.listener = None;
             }
         }
+    }
+
+    /// Weigh the speakers of untagged lines once more by the wording around each line.
+    fn weigh_wording(
+        &self,
+        text: &str,
+        lines: &[DialogueLine],
+        marks: &[Mark<'_>],
+        mut chances: Vec<Vec<f32>>,
+    ) -> Vec<Vec<f32>> {
+        let mut spoken: Vec<&[[usize; 2]]> = vec![&[]; self.possible.len()];
+        for line in lines {
+            if let Some(&i) = self.at.get(&line.span) {
+                spoken[i] = &line.spoken_spans;
+            }
+        }
+        let found = {
+            let rows: Vec<_> = (0..self.possible.len())
+                .map(|i| {
+                    let possible = self.possible[i].iter().map(|p| self.names[p.id].as_str());
+                    let best = possible.clone().zip(chances[i].iter().copied());
+                    patterns::Line {
+                        spoken: spoken[i],
+                        tagged: self.standing[i].tagged,
+                        possible: possible.collect(),
+                        said: best
+                            .max_by(|a, b| a.1.total_cmp(&b.1))
+                            .filter(|&(_, chance)| chance >= WORTH_NAMING && !self.unnamed[i]),
+                    }
+                })
+                .collect();
+            patterns::evidence(text, &rows, marks)
+        };
+        for (i, found) in found.iter().enumerate() {
+            if !self.standing[i].tagged {
+                patterns::weigh(&mut chances[i], found, patterns::table());
+            }
+        }
+        chances
     }
 
     /// Weigh the speakers again, knowing whom the lines around each are spoken to: the one spoken to
@@ -1257,7 +1303,9 @@ impl Reading {
     /// the chance of each possible speaker of each line.
     pub(in crate::heuristic) fn reconsider(
         &self,
+        text: &str,
         lines: &mut [DialogueLine],
+        marks: Option<&[Mark<'_>]>,
         hearers: &[BTreeMap<&str, f32>],
         trace: Option<&mut [super::Rereading]>,
         threads: usize,
@@ -1269,6 +1317,10 @@ impl Reading {
             }
         }
         let chances = self.chances(Some(&heard), threads)?;
+        let chances = match marks {
+            Some(marks) => self.weigh_wording(text, lines, marks, chances),
+            None => chances,
+        };
         for (line, chances) in trace.into_iter().flatten().zip(&chances) {
             for (possible, &chance) in line.possible.iter_mut().zip(chances) {
                 possible.2 = chance;

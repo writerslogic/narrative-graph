@@ -4,6 +4,7 @@ import argparse
 from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import re
 import subprocess
 import sys
@@ -258,7 +259,9 @@ def main():
     if not 1 <= args.workers <= 8 or not 1 <= args.port <= 65535:
         parser.error('require 1–8 workers and a port between 1 and 65535')
     text = args.input.read_bytes().decode()
-    graph = json.loads(subprocess.check_output([args.binary, 'document', str(args.input)]))
+    # The reader is combined with Graph alone, so an installed dialogue model is left out here too.
+    alone = {**os.environ, 'NARRATIVE_GRAPH_MODEL': 'off'}
+    graph = json.loads(subprocess.check_output([args.binary, 'document', str(args.input)], env=alone))
     endpoint = f'http://127.0.0.1:{args.port}/v1/chat/completions'
 
     def complete(payload):

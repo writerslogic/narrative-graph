@@ -91,7 +91,12 @@ pub(crate) fn rewrite_ids(
         if speaker_gone {
             line.tag_span = None;
             line.supplied = false;
+            line.possible_speakers.clear();
         }
+        for possible in &mut line.possible_speakers {
+            renamed(&mut possible.speaker);
+        }
+        line.possible_speakers.retain(|p| !gone(&p.speaker));
         clear(&mut line.listener);
         if line.listener.is_some() && line.listener == line.speaker {
             line.listener = None;
@@ -303,6 +308,7 @@ mod tests {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         }]);
         doc
     }

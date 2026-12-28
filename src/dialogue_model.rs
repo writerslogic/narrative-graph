@@ -14,11 +14,15 @@
 //! let document = analyze_document_in(&text, &options, &context)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`read_document`] does all of this with the model installed on the machine.
 
+mod installed;
 mod manifest;
 mod network;
 mod people;
 
+pub use installed::read_document;
 pub use manifest::{DialogueManifest, JoinWeights};
 
 use crate::heuristic::{analyze_document_weighed, Context, Decision};
@@ -36,6 +40,13 @@ use std::path::Path;
 use tokenizers::Tokenizer;
 
 type Failure = NarrativeModelError;
+
+fn failed(error: &NarrativeGraphError, code: &str) -> Failure {
+    Failure::execution(match error {
+        NarrativeGraphError::Cancelled => "dialogue_cancelled",
+        _ => code,
+    })
+}
 
 /// Chances below this count as this when their logarithms are weighed.
 const LEAST_CHANCE: f64 = 1e-4;
@@ -88,13 +99,19 @@ impl DialogueModel {
         manifest.verify(model, tokenizer)?;
         let tokenizer = tokenizer_from_bytes(tokenizer, manifest.max_tokens)
             .map_err(|_| Failure::incompatible("dialogue_tokenizer_invalid"))?;
-        let network = Network::from_bytes(model, manifest.max_tokens).map_err(|error| {
-            Failure::incompatible(
-                error
-                    .downcast_ref::<UnexpectedGraph>()
-                    .map_or("dialogue_model_load_failed", |graph| graph.code),
-            )
-        })?;
+        let padding = manifest.padding_token_id;
+        let special = tokenizer.get_added_tokens_decoder();
+        if !u32::try_from(padding).is_ok_and(|id| special.get(&id).is_some_and(|t| t.special)) {
+            return Err(Failure::incompatible("dialogue_manifest_padding"));
+        }
+        let network =
+            Network::from_bytes(model, manifest.max_tokens, padding).map_err(|error| {
+                Failure::incompatible(
+                    error
+                        .downcast_ref::<UnexpectedGraph>()
+                        .map_or("dialogue_model_load_failed", |graph| graph.code),
+                )
+            })?;
         Ok(Self {
             manifest,
             tokenizer,
@@ -140,12 +157,8 @@ impl DialogueModel {
         context: &Context,
         finish: impl FnOnce(&[Scene], &[Vec<Row>], &People<'_>) -> T,
     ) -> Result<T, NarrativeModelError> {
-        let failed = |error, code| match error {
-            NarrativeGraphError::Cancelled => Failure::execution("dialogue_cancelled"),
-            _ => Failure::execution(code),
-        };
         let (graph, weighed) = analyze_document_weighed(text, opts, &context.without_speakers())
-            .map_err(|error| failed(error, "dialogue_text_analysis"))?;
+            .map_err(|error| failed(&error, "dialogue_text_analysis"))?;
         let mut prepared = graph.clone();
         let source = Source::new(text);
         let mut anchors = Vec::new();
@@ -163,7 +176,7 @@ impl DialogueModel {
             context.proceed()?;
             Ok(self.score(&windows[index], &people.chances(&windows[index])))
         })
-        .map_err(|error| failed(error, "dialogue_model_execution"))?
+        .map_err(|error| failed(&error, "dialogue_model_execution"))?
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
         Ok(finish(&windows, &rows, &people))

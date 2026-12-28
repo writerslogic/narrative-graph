@@ -16,7 +16,7 @@ Extract source-grounded propositions, identities and relationship evidence from 
 
 ---
 
-narrative-graph reads prose and returns candidate `(subject, relation, object)` facts with a confidence score and the exact source span each one came from. No API key, no network call, no model download. It stores nothing and queries nothing — it's a producer you point at any store, or at no store at all.
+narrative-graph reads prose and returns candidate `(subject, relation, object)` facts with a confidence score and the exact source span each one came from. No API key and no network call. Facts need no model. A small one that names speakers better is optional and runs on your CPU. It stores nothing and queries nothing — it's a producer you point at any store, or at no store at all.
 
 **The default build has zero dependencies.** `cargo tree` prints the crate and nothing else; the extraction core compiles against the standard library alone, and CI fails if that ever stops being true. Serde, TypeScript bindings, the Node addon, and the CLI are each opt-in features that serve a boundary, never the core.
 
@@ -138,13 +138,27 @@ For names and attributed dialogue alone, use `analyze_names_and_dialogue` in Rus
 
 A line attributed by a speech tag carries the tag's range in `tag_span` (`tagSpan` in Node), such as `said Elena to Marco`. A line whose speaker comes from turn-taking has none.
 
-`confidence` says how likely the speaker is right, and `listener_confidence` (`listenerConfidence` in Node) does the same for the listener. Treat 0.85 or more as an answer to rely on, and show the rest as a guess. Linked pronouns in `mentions` carry a `confidence` too. These chances come from small decision-tree models built into the library, so they need no download and are the same on every machine. They are measured for English prose only.
+`confidence` says how likely the speaker is right, and `listener_confidence` (`listenerConfidence` in Node) does the same for the listener. Treat 0.85 or more as an answer to rely on. A speaker below 0.35 is only a guess, which `DialogueLine::is_guess` tells: about four in ten are right. Where nobody is likely enough even for that, the line has no speaker. Linked pronouns in `mentions` carry a `confidence` too. These chances come from small decision-tree models built into the library, so they need no download and are the same on every machine. They are measured for English prose only.
+
+When a line may well belong to one of two people, `possible_speakers` (`possibleSpeakers` in Node) names both with their chances, the likelier first. It is empty on every other line.
 
 #### Ask a language model about the rest
 
-Lines below that bar can go to anyone who can weigh a whole scene: a language model on your machine, a service, or a person. `speaker_questions` writes one question per passage with the possible speakers, `answers` reads the reply, and a second reading weighs the replies against the text. [Uncertain speakers](./docs/INTEGRATION.md#uncertain-speakers)
+Lines below 0.85 can go to anyone who can weigh a whole scene: a language model on your machine, a service, or a person. `speaker_questions` writes one question per passage with the possible speakers, `answers` reads the reply, and a second reading weighs the replies against the text. [Uncertain speakers](./docs/INTEGRATION.md#uncertain-speakers)
 
-For the best accuracy, let a local model read the whole passage beside Graph and answer a second question where the two disagree. In a blind test on 119 passages of English fiction, Graph with a local Qwen3.5-9B reader named the right speaker on 88.5% of turns. [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) named 84.9% (difference 3.7 points, 95% interval 1.2 to 6.5). Graph alone answers at once and named 72.2%. [Set up the reader](./docs/INTEGRATION.md#using-a-reader-that-detects-its-own-quotations), [the test](./docs/EVALUATION.md#blind-test-of-speakers-and-grouping-2026-12-27)
+For the best accuracy, let a local model read the whole passage beside Graph and answer a second question where the two disagree. In a blind test on 117 passages of English fiction, Graph with a local Qwen3.5-9B reader named the right speaker on 88.4% of turns. [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) named 84.9% (difference 3.6 points, 95% interval 1.1 to 6.4). Graph alone answers at once and named 72.1%. [Set up the reader](./docs/INTEGRATION.md#using-a-reader-that-detects-its-own-quotations), [the test](./docs/EVALUATION.md#blind-test-of-speakers-and-grouping-2026-12-27)
+
+#### Name more speakers with the dialogue model
+
+The [dialogue model](./docs/INTEGRATION.md#dialogue-model) is an 82 MB network that runs on the CPU and names speakers together with Graph. The npm package brings it along, and `readDocument` uses it. For the command line and Rust, unpack it once:
+
+```bash
+# On macOS the folder is ~/Library/Application Support/narrative-graph
+mkdir -p ~/.local/share/narrative-graph
+curl -L https://github.com/writerslogic/narrative-graph/releases/download/v0.11.0/dialogue-model.tar.gz | tar -xz -C ~/.local/share/narrative-graph
+```
+
+From then on `narrative-graph document` and `read_document` use it for English. Without it, or with `--graph-only`, Graph reads alone. On 182 development passages the right speaker is named on 86.7% of turns with the model and on 80.9% without it, and a wrong one on 10.3% and 14.7%. That is not a blind test. The model takes about a second for 1,000 words, Graph alone about a hundredth of that. [Details](./docs/EVALUATION.md#graph-with-the-dialogue-model-development-only-2026-12-28)
 
 Pass `cast` when the characters are known: each member's id and the names the text uses for them. Every alias resolves to the member, names that match a member by title or diminutive join it ("Mr. Voss" joins an alias "Voss", "Ned" joins "Edward"), and speakers and listeners outside the cast are left unknown. Pass `separate` with pairs of names, taken from the ids and aliases the output shows, to keep two people apart that the reader joined. `aliases` and `cast` merge names; `separate` splits them.
 
@@ -170,6 +184,8 @@ Use `Series` in Rust or `NarrativeSeries` in Node to analyze a chapter at a time
 | `Conflict { kind, left, right }` | Both sides with their evidence; the crate does not decide which one the manuscript meant |
 | `analyze(text, &Options)` | Candidates, aggregates and conflicts from one pass, as `Analysis { candidates, aggregates, conflicts }` |
 | `analyze_document(text, &Options)` | Propositions and links, relationships, linked mentions, character profiles, dialogue, events, and knowledge |
+| `read_document(text, &Options, Context)` | `analyze_document` with the installed dialogue model for English, or with Graph alone where there is none (feature `model`) |
+| `DialogueLine { speaker, confidence, possible_speakers, .. }` | One line of dialogue; `is_guess()` tells a guessed speaker, and `possible_speakers` names two people where the line may be either's |
 | `Series::update_chapter(position, revision, text)` | Add or replace a chapter and keep its current evidence in `Series::aggregates()` |
 | `Series::refresh_all(chapters, workers)` | Read only the chapters whose text or context changed and return the facts added, changed and removed |
 | `Context` | Narrator, shared name evidence, identities resolved elsewhere, the most threads to use, and a cancellation flag for the `_in` functions |
@@ -215,7 +231,7 @@ cargo run --release --features model --example narrative_model -- /path/to/expor
 
 The speaker model is a second, separate export. It reads the raw text itself and returns every quotation with its speaker, a probability, and byte offsets, with a window plan API for caching and parallel runs. `SpeakerModel::load` verifies the export against its manifest digests. The npm binaries include the model runtime; no speaker model export is published yet, so you supply your own export directory or bytes. See [Speaker model](./docs/INTEGRATION.md#speaker-model).
 
-The dialogue model is a small network that improves Graph's own speakers. `DialogueModel::read` returns a `Context` for `analyze_document_in`, and listeners, pronouns, facts and story follow from its answers. It runs on the CPU, and no dialogue model is published yet. See [Dialogue model](./docs/INTEGRATION.md#dialogue-model).
+The dialogue model is a small network that improves Graph's own speakers. `read_document(text, &options, Context::default())` uses the installed one, and reads with Graph alone where there is none. `DialogueModel::load` takes a folder of your own, and `DialogueModel::read` returns a `Context` for `analyze_document_in`, from which listeners, pronouns, facts and story follow. [Dialogue model](./docs/INTEGRATION.md#dialogue-model)
 
 </details>
 
@@ -231,7 +247,8 @@ The dialogue model is a small network that improves Graph's own speakers. `Dialo
 | `analyzeDocumentNapi(text, opts?, evidence?)` | Relation analysis, linked mentions, character profiles, dialogue, timeline, events, and knowledge |
 | `analyzeNamesAndDialogueNapi(text, opts?, evidence?)` | Linked mentions and attributed dialogue lines without event or relation extraction |
 | `speakerQuestions(text, opts?, certain?, evidence?)` / `speakerAnswers(question, reply, confidence)` | Ask about uncertain speakers, and turn a reply into `evidence` for `analyzeDocumentNapi` |
-| `DialogueModel.load(directory)`, then `analyzeDocument(text, opts?, evidence?)` or `analyzeDocumentAsync` | `analyzeDocumentNapi` with the speakers that a dialogue model and Graph find together |
+| `readDocument(text, opts?, evidence?)` | `analyzeDocumentNapi` with the dialogue model of this package for English, on the worker pool; returns a `Promise` |
+| `DialogueModel.installed()` or `DialogueModel.load(directory)`, then `analyzeDocument(text, opts?, evidence?)` or `analyzeDocumentAsync` | `analyzeDocumentNapi` with the speakers that a dialogue model and Graph find together |
 | `new NarrativeSeries(opts?)` | Incrementally index chapters with `updateChapter(book, chapter, revision, text)`, or `refreshChapters(chapters, workers?)` to read what changed and get the difference |
 
 Spans in Node are UTF-16 code unit offsets, so `text.slice(span[0], span[1])` returns the evidence. The Rust API reports UTF-8 byte offsets; the two differ on non-ASCII text.

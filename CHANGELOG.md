@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A dialogue model: an 82 MB network on the CPU that names speakers together with Graph. The npm
+  package holds it, and the release page has it as `dialogue-model.tar.gz` for the program and for
+  Rust. On 182 development passages the right speaker is named on 86.7% of turns with it and on
+  80.9% without it, and a wrong one on 10.3% and 14.7%. It reads 19,400 words in 21 s.
+  See [the figures](docs/EVALUATION.md#graph-with-the-dialogue-model-development-only-2026-12-28).
+- `read_document` in Rust and `readDocument` in Node read with the installed dialogue model, and with
+  Graph alone where there is none. `DialogueModel::installed` finds it. See
+  [where to install it](docs/INTEGRATION.md#install).
+- Graph guesses at a speaker for lines it left open, where somebody has a chance of at least 0.28.
+  Such a speaker has a `confidence` below 0.35, and `DialogueLine::is_guess` tells it. About four in
+  ten are right. Nothing else is drawn from them.
+- `DialogueLine::possible_speakers` names two people where the line may be either's.
+
+### Changed
+
+- A line that had no speaker may now have a guessed one, also in `analyze_document` and
+  `analyzeDocumentNapi`. On 182 development passages this raises the right speakers from 79.8% to
+  80.9% of turns and the wrong ones from 12.9% to 14.7%. Take a speaker with a `confidence` below
+  0.35 as none to keep the earlier behaviour.
+- `narrative-graph document` uses the dialogue model for English when one is installed. `--graph-only`
+  or `NARRATIVE_GRAPH_MODEL=off` reads with Graph alone.
+- A dialogue model may use any vocabulary: `paddingTokenId` in its manifest names the special
+  token of its own `tokenizer.json` that fills up a window. Only ModernBERT's worked before.
+  A manifest whose id is not a special token is refused with `dialogue_manifest_padding`.
+- People the text only describes (`the druggist`, `an old camel-driver`) are recognised as
+  possible speakers from a list of 6,176 nouns for persons, most of them from WordNet, and
+  up to three sentences away from speech. The model that names speakers was fitted again
+  with them. On authors it never saw it is right on 84.4% of lines instead of 83.0% and
+  wrong on 10.3% instead of 10.7%; on lines spoken by people who are only described it is
+  right on 56.5% instead of 47.8%.
+- 98 more English speech verbs are read as naming the speaker (`responded`, `protested`,
+  `grumbled`, `sighed`). On the same unseen authors the right speaker rises from 84.4% to
+  84.8% of lines and the wrong one falls from 10.3% to 10.0%.
+- A last step weighs the wording around each untagged line: short runs of words with the
+  possible speaker marked in them, who speaks beside it, whom it calls, and rare words it
+  shares with a person's other lines. What each is worth was learned from labelled fiction
+  and takes 64 KB. On the same unseen authors the right speaker rises from 84.8% to 85.4%
+  of lines and the wrong one falls from 10.0% to 9.8%. The whole analysis takes about a
+  fifth longer: half a second for a novel of 107,000 words.
+
+### Fixed
+
+- With a dialogue model, speech quoted inside a line keeps the speaker found for it. It took
+  the speaker of the line around it.
+- Documentation: two of the 119 passages of the blind test in 0.10.0 are by authors who had been
+  used during development. Without them Graph with the reader names 88.4% of speakers and
+  ModernBookNLP 84.9%, and both endpoints still hold. See [the correction](docs/EVALUATION.md#blind-test-of-speakers-and-grouping-2026-12-27).
+- Two people who share part of a name are no longer made one: Molly and Polly (both short
+  for Mary), `Atherley` beside `Lady Atherley`, `Carter` beside `Mrs. Carter`, and `Kano` beside
+  his daughter `Miss Kano Ume-ko`.
+- `Castle`, `Hotel`, `Villa` and `Loch` before a name make it a place, not a person.
+- A storyteller introduced by an unquoted frame (`I am an old sailor, said Brisbane, and as
+  I have ...`) speaks under that name.
+- A given cast (`Options::cast`) that lists the narrator under the id `narrator` no longer
+  leaves the lines of an “I” who tells the story without a speaker.
+- “Merivale” beside “Mrs. Merivale” is her husband and no longer joined to her.
+- “O” before a remark, “Will you ...?” and “May I ...?” name nobody.
+- An “I” who tells the story is no longer taken for somebody called several times in one
+  speech or named mostly by the narration, and goes by the name given in “My name is
+  Cameron,” I said.
+
 ## [0.10.0] - 2026-12-27
 
 Graph with the local reader and its new second question was tested once on 119 unseen

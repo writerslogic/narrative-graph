@@ -73,6 +73,7 @@ export type {
   NapiNamesDialogueAnalysis,
   NapiOptions,
   NapiPossession,
+  NapiPossibleSpeaker,
   NapiPosSpan,
   NapiReaderAnswer,
   NapiReaderAttribution,
@@ -131,10 +132,23 @@ export declare class DialogueModel {
   /** Reads manifest.json, model.onnx and tokenizer.json from a directory. */
   static load(directory: string): DialogueModel
   static fromBytes(manifest: Uint8Array, model: Uint8Array, tokenizer: Uint8Array): DialogueModel
+  /**
+   * The model installed on this machine, or null without one: the folder that the environment
+   * variable NARRATIVE_GRAPH_MODEL names (`off` for none), the one in this package, or the one in
+   * the user's data folder. It is loaded once and shared.
+   */
+  static installed(): DialogueModel | null
   /** Synchronous: it blocks the event loop, for seconds on a long chapter. */
   analyzeDocument(text: string, opts?: NapiOptions | null, evidence?: NapiResolvedEvidence | null): NapiDocumentAnalysis
   analyzeDocumentAsync(text: string, opts?: NapiOptions | null, evidence?: NapiResolvedEvidence | null): Promise<NapiDocumentAnalysis>
 }
+
+/**
+ * Analyze a document as well as this machine can: with the installed dialogue model where there is
+ * one and the text is English, and otherwise with Graph alone, which leaves more lines without a
+ * speaker. The model takes about a second for 1,000 words.
+ */
+export declare function readDocument(text: string, opts?: NapiOptions | null, evidence?: NapiResolvedEvidence | null): Promise<NapiDocumentAnalysis>
 
 /**
  * A verified speaker model. Offsets in the analysis are UTF-16 code units into the analysed

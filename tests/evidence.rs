@@ -104,6 +104,75 @@ fn a_cast_attributes_dialogue_within_its_members() {
 }
 
 #[test]
+fn a_cast_that_lists_the_narrator_keeps_the_narrators_lines() {
+    let text = concat!(
+        "I came down to the harbour at six. I had slept badly, and I was cold. ",
+        "I found Mr. Okafor by the boats. I asked him for the key.\n\n",
+        "“Have you been up long?” I said.\n\n",
+        "“Since four,” said Mr. Okafor.\n\n",
+        "I sat down on a crate. I did not know what to say, so I looked at the water. ",
+        "I thought of my brother.\n\n",
+        "“I will wait here,” I said.\n\n",
+        "“Please yourself,” said Mr. Okafor.\n\n",
+        "I waited an hour. I heard the bell, and I got up.",
+    );
+    let doc = analyze_document(
+        text,
+        &Options {
+            cast: vec![
+                member("narrator", &["narrator"]),
+                member("okafor", &["Mr. Okafor"]),
+            ],
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let lines: Vec<_> = doc
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            Some("narrator"),
+            Some("okafor"),
+            Some("narrator"),
+            Some("okafor")
+        ]
+    );
+}
+
+#[test]
+fn people_who_are_only_described_speak() {
+    let text = concat!(
+        "Nora pushed the door open. ",
+        "A druggist in a grey coat was counting pills behind the counter.\n\n",
+        "“Is there anything for a cough?” asked Nora.\n\n",
+        "The druggist put down his spoon. “There is syrup,” he said.\n\n",
+        "“I will take it,” said Nora.\n\n",
+        "The druggist wrapped the bottle. “Two shillings.”",
+    );
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    let lines: Vec<_> = doc
+        .dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            Some("nora"),
+            Some("the druggist"),
+            Some("nora"),
+            Some("the druggist")
+        ]
+    );
+}
+
+#[test]
 fn an_author_corrects_identities_with_names_the_output_shows() {
     let joined = "Ned lit the lamp. Edward watched.\n\n“Ready?” said Ned.\n\n“Yes,” said Edward.";
     let doc = analyze_document(joined, &Options::default()).unwrap();

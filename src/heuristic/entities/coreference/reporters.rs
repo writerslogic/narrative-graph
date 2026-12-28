@@ -11,6 +11,7 @@ use crate::heuristic::{
 };
 use crate::types::{CharacterProfile, FamilyLink};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 const NON_PERSON: &[&str] = &[
     "voice", "reply", "answer", "song", "saying", "sound", "sign", "notice", "letter", "note",
@@ -109,244 +110,41 @@ const AFTER_SPEAKER: &[&str] = &[
     "while", "who", "whom", "whose", "with", "without",
 ];
 
-/// Callings that name a person as well as “man” does.
-const CALLINGS: &[&str] = &[
-    "actor",
-    "actress",
-    "agent",
-    "apprentice",
-    "artist",
-    "attendant",
-    "baker",
-    "barber",
-    "bartender",
-    "beggar",
-    "bishop",
-    "blacksmith",
-    "boatswain",
-    "bride",
-    "bridegroom",
-    "burglar",
-    "butcher",
-    "butler",
-    "cabby",
-    "captive",
-    "carpenter",
-    "carrier",
-    "cashier",
-    "chauffeur",
-    "chef",
-    "clerk",
-    "clown",
-    "coachman",
-    "colonel",
-    "commander",
-    "conductor",
-    "constable",
-    "cook",
-    "corporal",
-    "courier",
-    "cowboy",
-    "dealer",
-    "deputy",
-    "driver",
-    "duchess",
-    "duke",
-    "dwarf",
-    "editor",
-    "emperor",
-    "engineer",
-    "farmer",
-    "ferryman",
-    "fisherman",
-    "gardener",
-    "gatekeeper",
-    "giant",
-    "governor",
-    "groom",
-    "guard",
-    "gunner",
-    "hermit",
-    "host",
-    "hostess",
-    "housekeeper",
-    "hunter",
-    "innkeeper",
-    "inspector",
-    "intruder",
-    "invalid",
-    "jailer",
-    "janitor",
-    "jeweler",
-    "jeweller",
-    "jockey",
-    "journalist",
-    "judge",
-    "king",
-    "knight",
-    "landlady",
-    "landlord",
-    "lawyer",
-    "lieutenant",
-    "magician",
-    "magistrate",
-    "maid",
-    "marshal",
-    "mayor",
-    "mechanic",
-    "merchant",
-    "messenger",
-    "miller",
-    "miner",
-    "minister",
-    "monk",
-    "newcomer",
-    "nun",
-    "officer",
-    "operator",
-    "orderly",
-    "parson",
-    "passenger",
-    "patient",
-    "peasant",
-    "peddler",
-    "physician",
-    "pilot",
-    "pirate",
-    "planter",
-    "plumber",
-    "poet",
-    "porter",
-    "postmaster",
-    "priest",
-    "prince",
-    "princess",
-    "prisoner",
-    "professor",
-    "proprietor",
-    "queen",
-    "receptionist",
-    "reporter",
-    "robber",
-    "sailor",
-    "salesgirl",
-    "sculptor",
-    "secretary",
-    "sentinel",
-    "sentry",
-    "sergeant",
-    "servant",
-    "shepherd",
-    "sheriff",
-    "shopkeeper",
-    "skipper",
-    "squire",
-    "steward",
-    "stewardess",
-    "surgeon",
-    "tailor",
-    "teller",
-    "thief",
-    "trader",
-    "tramp",
-    "traveler",
-    "traveller",
-    "trooper",
-    "vicar",
-    "villager",
-    "visitor",
-    "waiter",
-    "waitress",
-    "warden",
-    "warrior",
-    "watchman",
-    "widow",
-    "widower",
-    "witch",
-    "wizard",
-    "workman",
-    "youngster",
-    "youth",
+/// How many sentences away from speech somebody described may still take part in it.
+const REACH: usize = 3;
+
+const DEFINITE: &[&str] = &["the", "this", "that"];
+
+const INDEFINITE: &[&str] = &[
+    "a", "an", "another", "one", "both", "several", "some", "two", "three",
 ];
 
-/// What somebody in a scene does. With a noun for a person these introduce a participant, as in
-/// “An old woman came and opened it.”
-const SCENE_VERBS: &[&str] = &[
-    "answered",
-    "appeared",
-    "approached",
-    "bent",
-    "blushed",
-    "bowed",
-    "brought",
-    "came",
-    "caught",
-    "chuckled",
-    "crossed",
-    "drew",
-    "entered",
-    "gazed",
-    "gave",
-    "glanced",
-    "glared",
-    "got",
-    "grunted",
-    "handed",
-    "held",
-    "hesitated",
-    "hurried",
-    "jumped",
-    "leaned",
-    "led",
-    "lifted",
-    "listened",
-    "looked",
-    "motioned",
-    "moved",
-    "opened",
-    "paused",
-    "picked",
-    "placed",
-    "pointed",
-    "pulled",
-    "pushed",
-    "put",
-    "raised",
-    "ran",
-    "reached",
-    "returned",
-    "rose",
-    "rubbed",
-    "sat",
-    "scratched",
-    "scowled",
-    "seemed",
-    "seized",
-    "set",
-    "shook",
-    "sighed",
-    "sprang",
-    "squinted",
-    "stared",
-    "started",
-    "stepped",
-    "stood",
-    "stooped",
-    "stopped",
-    "straightened",
-    "strode",
-    "threw",
-    "took",
-    "tossed",
-    "touched",
-    "turned",
-    "waited",
-    "walked",
-    "watched",
-    "waved",
-    "went",
-    "winked",
+/// Several people who speak as one: `cried the crowd`.
+const GATHERINGS: &[&str] = &[
+    "audience", "children", "chorus", "company", "crowd", "folk", "folks", "group", "mob", "party",
+    "people", "throng",
 ];
+
+/// Whether a noun names a person: callings, kin and the nouns whose commonest sense in WordNet is
+/// a person, also as the last part of a compound such as `camel-driver`.
+fn person_noun(word: &str) -> bool {
+    static PEOPLE: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    let people = PEOPLE.get_or_init(|| include_str!("reporters/people.txt").lines().collect());
+    people.contains(word)
+        || word
+            .rsplit_once('-')
+            .is_some_and(|(_, last)| people.contains(last) || last.ends_with("man"))
+}
+
+fn person_nouns(word: &str) -> bool {
+    GATHERINGS.contains(&word)
+        || word.ends_with("men")
+        || word
+            .strip_suffix("ies")
+            .is_some_and(|stem| person_noun(&format!("{stem}y")))
+        || word.strip_suffix('s').is_some_and(person_noun)
+        || word.strip_suffix("es").is_some_and(person_noun)
+}
 
 struct Nominal {
     profile: CharacterProfile,
@@ -374,11 +172,11 @@ impl Document<'_> {
             .collect();
         let mut bare_reports: BTreeMap<&str, Vec<(usize, usize, usize)>> = BTreeMap::new();
         for (i, (s, row)) in self.sentences.iter().zip(mentions).enumerate() {
-            let speech = |s: &Sentence<'_>| !s.quotes.ranges().is_empty();
-            let nearby = speech(s)
-                || i.checked_sub(1).is_some_and(|j| speech(&self.sentences[j]))
-                || self.sentences.get(i + 1).is_some_and(speech);
-            if !nearby {
+            let around = i.saturating_sub(REACH)..(i + REACH + 1).min(self.sentences.len());
+            if self.sentences[around]
+                .iter()
+                .all(|s| s.quotes.ranges().is_empty())
+            {
                 continue;
             }
             for (mut a, det) in words(s.text) {
@@ -426,12 +224,9 @@ impl Document<'_> {
                     None
                 };
                 let kin = owner.is_some();
-                let definite = det.eq_ignore_ascii_case("the");
-                if !kin
-                    && !definite
-                    && !det.eq_ignore_ascii_case("a")
-                    && !det.eq_ignore_ascii_case("an")
-                {
+                let among = |list: &[&str]| list.iter().any(|w| det.eq_ignore_ascii_case(w));
+                let definite = among(DEFINITE);
+                if !kin && !definite && !among(INDEFINITE) {
                     if bare_report(s, row, a, det, pack) {
                         bare_reports.entry(det).or_default().push((i, a, det_end));
                     }
@@ -497,9 +292,9 @@ impl Document<'_> {
                     })
                 });
                 let Some(participant) = group else { continue };
-                // A second indefinite introduces another possible bearer of the same role.
+                // A second indefinite may introduce another bearer of the same role, so it is not
+                // taken as a mention of the first.
                 if !kin && !participant.mentions.is_empty() && !definite {
-                    *group = None;
                     continue;
                 }
                 participant.established |= grounded;
@@ -646,9 +441,17 @@ fn participant_phrase<'a>(
             && rest[next.len()..]
                 .trim_start()
                 .starts_with(crate::heuristic::dialogue::quotes::is_speech_mark);
+        let person = role || person_noun(word);
+        // In “the boy scout” the last noun is the person.
+        let compound = i < 3
+            && text[end..].starts_with(' ')
+            && (person_noun(next) || next.ends_with("man"))
+            && !next.ends_with("ing")
+            && !next.ends_with("ed");
         if !NON_PERSON.contains(&word)
             && !titled
-            && !(governed && !known && !addressed)
+            && !compound
+            && (person || addressed || !governed)
             && !matches!(word, "other" | "same" | "first" | "second" | "last" | "own")
         {
             let follows_comma = rest.strip_prefix(',').map(str::trim_start);
@@ -659,20 +462,14 @@ fn participant_phrase<'a>(
                     || next.ends_with("ing")
                     || next.ends_with("ly")
             });
-            let person = known || role || CALLINGS.contains(&word);
-            let present = (role || CALLINGS.contains(&word))
-                && !inverted
-                && !governed
-                && SCENE_VERBS.contains(&next);
-            if adverb_report
-                || present
+            if person
+                || adverb_report
+                || acting
                 || (direct
                     && (!inverted
                         || (next.is_empty() && clause)
                         || next.ends_with("ly")
-                        || person && AFTER_SPEAKER.contains(&next)))
-                || acting
-                || role && addressed
+                        || person_nouns(word) && AFTER_SPEAKER.contains(&next)))
             {
                 let mut close = end;
                 if addressed && role && matches!(next, "at" | "in" | "behind" | "by") {
@@ -691,12 +488,6 @@ fn participant_phrase<'a>(
                     }
                 }
                 return Some((word, close, true));
-            }
-            if role
-                && matches!(next, "walking" | "standing" | "sitting" | "listening")
-                && matches!(preceding, "saw" | "found" | "met")
-            {
-                return Some((word, end, true));
             }
         }
         previous = end;

@@ -61,6 +61,7 @@ impl Line {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         }
     }
 

@@ -1122,6 +1122,7 @@ mod tests {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         };
         let dialogue = crate::types::Dialogue {
             lines: vec![line(hush), line((run.0, run.1 - 1))],
@@ -1156,6 +1157,7 @@ mod quotation_overlap_tests {
                     supplied: false,
                     confidence: None,
                     listener_confidence: None,
+                    possible_speakers: Vec::new(),
                 })
                 .collect(),
             ..Default::default()

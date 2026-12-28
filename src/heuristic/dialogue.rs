@@ -1,3 +1,4 @@
+pub(super) mod guesses;
 pub(super) mod listeners;
 pub(super) mod quotes;
 pub(super) mod resolver;
@@ -266,7 +267,9 @@ impl Turn {
     }
 
     fn vote(&mut self, para: &Para) {
-        let names: Vec<String> = para.vocatives.iter().map(|(n, _, _)| n.clone()).collect();
+        // “Toni! Toni! Toni!” calls once.
+        let names: BTreeSet<&String> = para.vocatives.iter().map(|(n, _, _)| n).collect();
+        let names: Vec<String> = names.into_iter().cloned().collect();
         if let Some((last_first_person, last_names)) = self.last_turn.take() {
             let votes = match (last_first_person, para.first_person) {
                 (false, true) => last_names,
@@ -315,7 +318,17 @@ pub(super) fn infer_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) ->
         );
     }
     turn.close_paragraph(true);
-    turn.narrator()
+    // Somebody the narration names more often than the talk does is not the one telling it.
+    turn.narrator().filter(|name| {
+        let uses = |quoted: bool| {
+            sentences
+                .iter()
+                .flat_map(|s| &s.named)
+                .filter(|m| m.quoted == quoted && m.normalized == *name)
+                .count()
+        };
+        uses(false) <= uses(true)
+    })
 }
 
 fn solve(
@@ -1042,6 +1055,7 @@ mod tests {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         }
     }
 

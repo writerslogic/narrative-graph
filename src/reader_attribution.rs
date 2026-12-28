@@ -88,7 +88,7 @@ impl<'a> SpokenLines<'a> {
     fn new(lines: &'a [DialogueLine], keep: impl Fn(&DialogueLine) -> bool) -> Self {
         let mut spoken: Vec<_> = lines
             .iter()
-            .filter(|line| keep(line))
+            .filter(|line| !line.is_guess() && keep(line))
             .filter_map(|line| {
                 let end = line.spoken_spans.iter().map(|span| span[1]).max()?;
                 Some((line, line.speaker.as_deref()?, end))

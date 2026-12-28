@@ -18,6 +18,11 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Stdio};
 
+/// How to install the dialogue model.
+#[cfg(feature = "model")]
+const MODEL_GUIDE: &str =
+    "https://github.com/writerslogic/narrative-graph#name-more-speakers-with-the-dialogue-model";
+
 #[derive(Parser, Debug)]
 #[command(name = "narrative-graph")]
 #[command(about = "Extract relational facts from prose")]
@@ -88,6 +93,12 @@ struct DocumentArgs {
     #[cfg(feature = "model")]
     #[arg(long, value_name = "DIRECTORY", conflicts_with_all = ["resolution", "speaker_candidates"])]
     dialogue_model: Option<PathBuf>,
+
+    /// Read with Graph alone, without the installed dialogue model. It is a hundred times as fast and
+    /// names fewer speakers
+    #[cfg(feature = "model")]
+    #[arg(long, conflicts_with = "dialogue_model")]
+    graph_only: bool,
 
     /// Most threads to read a long text with. The default is the available cores, up to six
     #[arg(long, conflicts_with_all = ["resolution", "speaker_candidates"])]
@@ -288,6 +299,8 @@ fn main() -> anyhow::Result<()> {
             resolved,
             #[cfg(feature = "model")]
             dialogue_model,
+            #[cfg(feature = "model")]
+            graph_only,
             threads,
             ask,
             ask_model,
@@ -312,6 +325,14 @@ fn main() -> anyhow::Result<()> {
             ..Options::default()
         };
         let mut out = BufWriter::new(io::stdout().lock());
+        // The model server, the external reader and the parser are measured with Graph alone.
+        #[cfg(feature = "model")]
+        let automatic = options.language == Language::English
+            && !(graph_only
+                || ask.is_some()
+                || reader_evidence.is_some()
+                || syntax.is_some()
+                || parse_local);
         let read_context = |resolved: Resolved| -> anyhow::Result<narrative_graph::Context> {
             let context = resolved_context(resolved, threads);
             #[cfg(feature = "model")]
@@ -319,6 +340,17 @@ fn main() -> anyhow::Result<()> {
                 let model = narrative_graph::DialogueModel::load(directory)
                     .with_context(|| format!("Load {}", directory.display()))?;
                 return Ok(model.read(&text, &options, context)?);
+            }
+            #[cfg(feature = "model")]
+            if automatic {
+                let model = narrative_graph::DialogueModel::installed()
+                    .context("Load the installed dialogue model (--graph-only reads without it)")?;
+                if let Some(model) = model {
+                    return Ok(model.read(&text, &options, context)?);
+                }
+                if io::IsTerminal::is_terminal(&io::stderr()) {
+                    eprintln!("No dialogue model is installed, so fewer speakers are named. See {MODEL_GUIDE}");
+                }
             }
             Ok(context)
         };

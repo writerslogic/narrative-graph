@@ -331,9 +331,32 @@ pub struct DialogueLine {
     pub confidence: Option<f32>,
     /// How likely `listener` is right, from 0 to 1, where the reader weighed it.
     pub listener_confidence: Option<f32>,
+    /// `speaker` and the next likeliest person, where the text leaves it open between the two.
+    /// Empty on every other line.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub possible_speakers: Vec<PossibleSpeaker>,
+}
+
+/// Someone who may say a line, and the chance from 0 to 1 that they do.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct PossibleSpeaker {
+    pub speaker: String,
+    pub confidence: f32,
 }
 
 impl DialogueLine {
+    /// Whether `speaker` is only the likeliest person, with a chance under 0.35. About two guesses in
+    /// five are right. Facts, propositions, listeners and the story never rest on a guess.
+    pub fn is_guess(&self) -> bool {
+        self.speaker.is_some()
+            && !self.supplied
+            && self
+                .confidence
+                .is_some_and(|chance| chance < crate::heuristic::WORTH_NAMING)
+    }
+
     /// Whether both measured attribution chances meet the bar for dialogue evidence.
     /// An unmeasured chance counts as sure.
     pub fn is_surely_attributed(&self) -> bool {

@@ -74,9 +74,11 @@ fn graph(tokens: u64, first: &str, output: &str) -> Vec<u8> {
 }
 
 /// A word-level tokenizer; every word is unknown, which is enough to window a text.
-const TOKENIZER: &[u8] = br#"{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],
+const TOKENIZER: &[u8] = br#"{"version":"1.0","truncation":null,"padding":null,
+"added_tokens":[{"id":1,"content":"[PAD]","single_word":false,"lstrip":false,"rstrip":false,
+"normalized":false,"special":true}],
 "normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,"decoder":null,
-"model":{"type":"WordLevel","vocab":{"[UNK]":0},"unk_token":"[UNK]"}}"#;
+"model":{"type":"WordLevel","vocab":{"[UNK]":0,"[PAD]":1},"unk_token":"[UNK]"}}"#;
 
 fn weights(model: f64, graph: f64, nobody: f64) -> JoinWeights {
     JoinWeights {
@@ -87,7 +89,11 @@ fn weights(model: f64, graph: f64, nobody: f64) -> JoinWeights {
 }
 
 fn manifest(model: &[u8], weights: JoinWeights, threshold: f64) -> DialogueManifest {
-    DialogueManifest::for_artifacts(model, TOKENIZER, [TOKENS as usize, 64], weights, threshold)
+    let window = [TOKENS as usize, 64];
+    let mut manifest =
+        DialogueManifest::for_artifacts(model, TOKENIZER, window, weights, threshold);
+    manifest.padding_token_id = 1;
+    manifest
 }
 
 fn model(weights: JoinWeights, threshold: f64) -> DialogueModel {
@@ -201,6 +207,25 @@ fn a_decision_names_its_line_alone() {
 }
 
 #[test]
+fn speech_quoted_inside_a_line_keeps_its_own_decision() {
+    let text = "Mary and John sat with Ruth.\n\n\u{201c}It is cold,\u{201d} said Mary.\n\n\
+        \u{201c}I met Tom,\u{201d} said John. \u{201c}\u{2018}Shut the door,\u{2019} said Tom. \
+        So I did.\u{201d}\n";
+    let analyze = |context| analyze_document_in(text, &Options::default(), &context).unwrap();
+    let own = analyze(Context::default());
+    let expected = [Some("mary"), Some("john"), Some("tom")];
+    assert_eq!(speakers(&own), expected);
+    let decisions = own.dialogue.lines.iter().map(|line| Decision {
+        quotes: line.spoken_spans.clone(),
+        speaker: line.speaker.clone(),
+        chance: Some(0.9),
+        possible: Vec::new(),
+    });
+    let told = analyze(Context::default().with_decisions(decisions.collect()));
+    assert_eq!(speakers(&told), expected);
+}
+
+#[test]
 fn a_line_decided_to_be_nobodys_stays_nobodys() {
     let decisions = vec![decided("Shut the door.", None, None)];
     let told = analyze(&Context::default().with_decisions(decisions));
@@ -284,7 +309,7 @@ fn a_manifest_that_does_not_fit_the_runtime_is_rejected() {
         ("stride", "0", "dialogue_manifest_window"),
         ("stride", "97", "dialogue_manifest_window"),
         ("rosterSlots", "25", "dialogue_manifest_roster_slots"),
-        ("paddingTokenId", "0", "dialogue_manifest_padding"),
+        ("paddingTokenId", "-1", "dialogue_manifest_padding"),
         ("inputs", "[\"ids\"]", "dialogue_manifest_inputs"),
         (
             "weights",
@@ -328,6 +353,12 @@ fn artifacts_that_do_not_belong_together_are_rejected() {
     ] {
         assert_eq!(load(&of(&graph), &graph, TOKENIZER), code);
     }
+    let mut pads_with_a_word = of(&good);
+    pads_with_a_word.padding_token_id = 0;
+    assert_eq!(
+        load(&pads_with_a_word, &good, TOKENIZER),
+        "dialogue_manifest_padding"
+    );
     let error = DialogueModel::load("no such directory").unwrap_err();
     assert_eq!(error.kind, NarrativeFailureKind::Unavailable);
 }

@@ -136,6 +136,17 @@ fn is_opener(
     after_opener || opens_at(text, word_start, !joins)
 }
 
+/// “Will you sit down?” and “May I?” ask; they name nobody.
+fn asks(word: &str, rest: &str, pack: &LanguagePack) -> bool {
+    let next = rest.trim_start().split(|c: char| !c.is_alphabetic()).next();
+    matches!(word, "Will" | "May")
+        && next.is_some_and(|next| {
+            matches!(next, "I" | "you" | "we" | "there")
+                || lists(pack.pronouns, next)
+                || lists(pack.determiners, next)
+        })
+}
+
 fn push_entity(entities: &mut Vec<EntityCandidate>, run: &Run<'_>, pack: &LanguagePack) {
     if let [word] = run.words.as_slice() {
         if is_pronoun(word, pack) {
@@ -418,6 +429,8 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
                 && (is_pronoun(word, pack)
                     && !lists(pack.possessive_pronouns, word)
                     && !(word == "I" && c == '.')
+                    || word == "O" && c != '.'
+                    || c.is_whitespace() && asks(word, &text[byte_pos..], pack)
                     || is_opener(text, word, start, after_opener, pack));
             after_opener = opener && !lists(pack.determiners, word) && c.is_whitespace();
             let noun = name

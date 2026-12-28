@@ -1,6 +1,8 @@
 /target
 
 /node_modules
+# The dialogue model is a release file; the npm package is packed with it.
+/dialogue-model/
 *.node
 !index.js
 index.d.ts

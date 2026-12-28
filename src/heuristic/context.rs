@@ -1,3 +1,4 @@
+use super::dialogue::guesses;
 use super::entities::coreference::Sentence;
 use super::entities::register::Register;
 use super::entities::{self, identities, EntityCandidate};
@@ -394,13 +395,27 @@ impl<'c> Supplied<'c> {
             let ahead = self.decisions[next..]
                 .iter()
                 .take_while(|d| d.quotes.first().is_some_and(|q| q[0] < line.span[1]));
-            let Some(decision) = ahead.clone().find(|decision| shares(decision)) else {
+            // Speech quoted inside a line overlaps the answer for that line too.
+            let own = |decision: &&Decision| {
+                let mut quotes = decision.quotes.iter();
+                quotes.any(|quote| line.spoken_spans.contains(quote))
+            };
+            let Some(decision) = ahead
+                .clone()
+                .find(own)
+                .or_else(|| ahead.clone().find(|decision| shares(decision)))
+            else {
                 continue;
             };
             line.speaker.clone_from(&decision.speaker);
             line.confidence = decision.chance;
+            line.possible_speakers.clear();
             if line.speaker.is_none() {
                 line.tag_span = None;
+            } else {
+                let possible = decision.possible.iter();
+                line.possible_speakers =
+                    guesses::likeliest(possible.map(|(who, p)| (who.as_str(), *p)));
             }
             if line.listener == line.speaker {
                 line.listener = None;
@@ -478,6 +493,7 @@ impl<'c> Supplied<'c> {
             let Some((supplied, id)) = found else {
                 continue;
             };
+            line.possible_speakers.clear();
             let chance = match (&line.speaker, line.confidence) {
                 (None, _) => supplied.confidence,
                 // Nothing says how likely this speaker is, so there is nothing to weigh.

@@ -41,6 +41,9 @@ pub struct DocumentTask {
     evidence: Option<NapiResolvedEvidence>,
     #[cfg(feature = "model")]
     model: Option<std::sync::Arc<crate::DialogueModel>>,
+    /// The npm package, for a task that looks for the installed model when it runs.
+    #[cfg(feature = "model")]
+    package: Option<std::path::PathBuf>,
 }
 
 impl DocumentTask {
@@ -56,12 +59,20 @@ impl DocumentTask {
             evidence,
             #[cfg(feature = "model")]
             model: None,
+            #[cfg(feature = "model")]
+            package: None,
         })
     }
 
     #[cfg(feature = "model")]
     pub(super) fn with_model(mut self, model: std::sync::Arc<crate::DialogueModel>) -> Self {
         self.model = Some(model);
+        self
+    }
+
+    #[cfg(feature = "model")]
+    pub(super) fn with_installed_model(mut self, package: std::path::PathBuf) -> Self {
+        self.package = Some(package);
         self
     }
 }
@@ -72,6 +83,13 @@ impl Task for DocumentTask {
 
     fn compute(&mut self) -> napi::Result<Self::Output> {
         let context = to_context(&self.text, self.evidence.take())?;
+        #[cfg(feature = "model")]
+        if self.options.language == crate::Language::English {
+            if let Some(package) = self.package.take() {
+                self.model = crate::DialogueModel::installed_beside(Some(package))
+                    .map_err(super::speaker::model_failure)?;
+            }
+        }
         #[cfg(feature = "model")]
         let context = match &self.model {
             Some(model) => model
@@ -557,6 +575,16 @@ pub struct NapiDialogueLine {
     pub confidence: Option<f64>,
     /// How likely `listener` is right, where the reader weighed it.
     pub listener_confidence: Option<f64>,
+    /// `speaker` and the next likeliest person, where the text leaves it open between the two.
+    /// Empty on every other line.
+    pub possible_speakers: Vec<NapiPossibleSpeaker>,
+}
+
+/// Someone who may say a line, and the chance from 0 to 1 that they do.
+#[napi(object)]
+pub struct NapiPossibleSpeaker {
+    pub speaker: String,
+    pub confidence: f64,
 }
 
 #[napi(object)]
@@ -816,6 +844,14 @@ fn to_napi_dialogue(dialogue: Dialogue, offsets: &Utf16Offsets) -> NapiDialogue 
                 supplied: line.supplied,
                 confidence: line.confidence.map(f64::from),
                 listener_confidence: line.listener_confidence.map(f64::from),
+                possible_speakers: line
+                    .possible_speakers
+                    .into_iter()
+                    .map(|possible| NapiPossibleSpeaker {
+                        speaker: possible.speaker,
+                        confidence: possible.confidence.into(),
+                    })
+                    .collect(),
             })
             .collect(),
     }

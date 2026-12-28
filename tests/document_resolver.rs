@@ -538,10 +538,15 @@ fn a_reporting_role_can_resume_by_definite_reference() {
         }
     }
 
-    let separate =
+    // A second indefinite may be somebody else: the first nurse stays, without it as evidence.
+    let again =
         "“Come inside,” a nurse said. The door closed. “You can sit here,” a nurse replied.";
-    let doc = analyze_document(separate, &Options::default()).unwrap();
-    assert!(!doc.characters.iter().any(|p| p.id == "the nurse"));
+    let doc = analyze_document(again, &Options::default()).unwrap();
+    let lines = &doc.dialogue.lines;
+    assert_eq!(lines[0].speaker.as_deref(), Some("the nurse"));
+    assert!(lines[1].confidence < lines[0].confidence);
+    let second = again.rfind("a nurse").unwrap();
+    assert!(!doc.mentions.iter().any(|m| m.span[0] == second));
 }
 
 #[test]
@@ -852,10 +857,6 @@ fn reporting_roles_require_an_identifiable_human_source() {
         .iter()
         .all(|q| q.speaker.as_deref() == Some("cook")));
     for (text, unsupported) in [
-        (
-            "“One,” said an inspector. “Two,” said an inspector.",
-            "the inspector",
-        ),
         ("“Once,” said cook.", "cook"),
         ("“Stop,” said a solemn voice.", "the solemn voice"),
         (
@@ -1002,16 +1003,21 @@ fn crlf_text_resolves_like_its_lf_original() {
 
 #[test]
 fn the_speaker_model_reader_keeps_its_training_speech_verbs() {
-    let text = "Nora and Dev reached the gate.\n\n“We go at dawn,” Nora pursued.";
-    let tag = |document: narrative_graph::DocumentAnalysis| {
-        let [a, b] = document.dialogue.lines.last()?.tag_span?;
-        Some(text[a..b].to_string())
+    let tag = |document: narrative_graph::DocumentAnalysis, text: &str, verb: &str| {
+        let line = document.dialogue.lines.last();
+        line.and_then(|line| line.tag_span)
+            .is_some_and(|[a, b]| text[a..b].contains(verb))
     };
-    let current = analyze_document(text, &Options::default()).unwrap();
-    let trained =
-        narrative_graph::heuristic::analyze_document_as_trained(text, &Options::default()).unwrap();
-    assert!(tag(current).is_some_and(|tag| tag.contains("pursued")));
-    assert!(!tag(trained).is_some_and(|tag| tag.contains("pursued")));
+    // The last verb the model was trained with, then the first and the last added since.
+    for (verb, in_training) in [("suggested", true), ("pursued", false), ("mutters", false)] {
+        let text = format!("Nora and Dev reached the gate.\n\n“We go at dawn,” Nora {verb}.");
+        let current = analyze_document(&text, &Options::default()).unwrap();
+        let trained =
+            narrative_graph::heuristic::analyze_document_as_trained(&text, &Options::default())
+                .unwrap();
+        assert!(tag(current, &text, verb), "{verb}");
+        assert_eq!(tag(trained, &text, verb), in_training, "{verb}");
+    }
 }
 
 /// Who says each line, and its words.
@@ -1098,4 +1104,152 @@ fn an_untagged_quotation_is_speech_when_what_leads_into_it_announces_it() {
     ] {
         assert_eq!(!said(text).is_empty(), spoken, "{text}");
     }
+}
+
+fn cast_and_speakers(text: &str) -> (Vec<String>, Vec<Option<String>>) {
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    (
+        doc.characters.into_iter().map(|c| c.id).collect(),
+        doc.dialogue.lines.into_iter().map(|l| l.speaker).collect(),
+    )
+}
+
+#[test]
+fn a_man_named_beside_his_wife_is_not_joined_to_her() {
+    let (cast, speakers) = cast_and_speakers(concat!(
+        "Mrs. Merivale poured the tea. Merivale lit a cigar by the window.\n\n",
+        "“Will you sit down?” said Mrs. Merivale.\n\n",
+        "“I shall stand,” said Merivale.\n\n",
+        "“As you like,” said Mrs. Merivale.\n\n",
+        "Merivale laughed at his wife.",
+    ));
+    assert_eq!(cast, ["merivale", "mrs_merivale"]);
+    assert_eq!(
+        speakers.iter().map(Option::as_deref).collect::<Vec<_>>(),
+        [Some("mrs_merivale"), Some("merivale"), Some("mrs_merivale")]
+    );
+}
+
+#[test]
+fn an_exclamation_and_a_question_name_nobody() {
+    let (cast, _) = cast_and_speakers(concat!(
+        "“O, not at all,” said Clara. “O, I am sure of it.”\n\n",
+        "“O, very well,” Edward said. “Will you come in? May I take your coat?”\n\n",
+        "“O, thank you,” said Clara.",
+    ));
+    assert_eq!(cast, ["clara", "edward"]);
+}
+
+#[test]
+fn whoever_tells_the_story_is_not_somebody_it_names() {
+    for text in [
+        concat!(
+            "I met George Darrow at the station. Darrow was late, and George Darrow never hurried.\n\n",
+            "“George Darrow!” I cried.\n\n“I am here,” said he.\n\n",
+            "I took George Darrow by the arm and we walked on.",
+        ),
+        concat!(
+            "I ran down the hill.\n\n“Toni! Toni! Toni!” my mother shouted.\n\n",
+            "“I am coming,” I said.\n\n",
+            "I ran faster, and Toni ran beside me, and my mother waited for us at the gate.",
+        ),
+    ] {
+        let doc = analyze_document(text, &Options::default()).unwrap();
+        let named = |id: &str| id.contains("darrow") || id == "toni";
+        assert!(
+            doc.mentions
+                .iter()
+                .filter(|m| &text[m.span[0]..m.span[1]] == "I" && m.span[0] < 60)
+                .all(|m| !named(&m.id)),
+            "{:?}",
+            doc.mentions
+        );
+    }
+}
+
+#[test]
+fn a_storyteller_who_gives_their_name_goes_by_it() {
+    let scene = |tag: &str| {
+        format!(
+            "I bowed to the lady at the desk.\n\n“My name is Cameron,” {tag}.\n\n\
+             “We expected you,” she answered.\n\nI put down my bag. I was tired."
+        )
+    };
+    let (_, own) = cast_and_speakers(&scene("I said"));
+    assert_eq!(own[0].as_deref(), Some("cameron"));
+    let told = scene("he said");
+    let doc = analyze_document(&told, &Options::default()).unwrap();
+    assert!(doc
+        .mentions
+        .iter()
+        .all(|m| &told[m.span[0]..m.span[1]] != "I" || m.id != "cameron"));
+}
+
+#[test]
+fn people_who_share_part_of_a_name_stay_apart() {
+    for (text, expected) in [
+        (
+            concat!(
+                "\"Well?\" inquired Molly, who was tranquilly rocking back and forth. ",
+                "\"Oh, Polly, I almost forgot to tell you,\" said Alan.\n\n",
+                "\"What is it?\" asked Polly.\n\n\"You must guess,\" said Alan.\n\n",
+                "\"I never guess,\" said Polly, and she laughed. Molly looked up at her.",
+            ),
+            &["molly", "alan", "polly", "alan", "polly"][..],
+        ),
+        (
+            concat!(
+                "Lady Atherley poured the tea. \"Pray, how do you do?\" said Lady Atherley.\n\n",
+                "\"Well enough,\" said Atherley. He put down his cup.\n\n",
+                "\"There is nothing to eat,\" said Lady Atherley.\n\n",
+                "\"Then we shall starve,\" said Atherley, and he laughed.",
+            ),
+            &["lady_atherley", "atherley", "lady_atherley", "atherley"],
+        ),
+        (
+            concat!(
+                "\"Mrs. Carter is here,\" said the nurse.\n\n\"Well,\" said Carter. He shook his head.\n\n",
+                "Mrs. Carter came in. \"I waited,\" said Mrs. Carter, and she sat down.\n\n",
+                "\"I know,\" said Carter.",
+            ),
+            &["the nurse", "carter", "mrs_carter", "carter"],
+        ),
+        (
+            concat!(
+                "Miss Kano Ume-ko sat by the door. \"I am tired,\" said Ume-ko.\n\n",
+                "\"Wait,\" said Kano in a troubled voice. He rose from the mat.\n\n",
+                "\"Father,\" said Miss Kano Ume-ko, \"let us go.\" Ume-ko took his hand.\n\n",
+                "\"Maybe,\" said Kano. He looked at the boy.",
+            ),
+            &["kano_ume-ko", "kano", "kano_ume-ko", "kano"],
+        ),
+    ] {
+        let (_, speakers) = cast_and_speakers(text);
+        let speakers = speakers.iter().map(|s| s.as_deref().unwrap_or("nobody"));
+        assert_eq!(speakers.collect::<Vec<_>>(), expected);
+    }
+}
+
+#[test]
+fn a_castle_is_no_character() {
+    let (cast, speakers) = cast_and_speakers(concat!(
+        "I asked my host whether I might walk to Castle Fyles before dinner.\n\n",
+        "“It is a long way,” said Mr. Dunne. “Castle Fyles lies beyond the bog.”\n\n",
+        "“I shall see Castle Fyles all the same,” I said.",
+    ));
+    assert!(!cast.iter().any(|id| id.contains("fyles")), "{cast:?}");
+    assert_eq!(speakers[0].as_deref(), Some("mr_dunne"));
+}
+
+#[test]
+fn a_storyteller_named_by_a_frame_goes_by_that_name() {
+    let (_, speakers) = cast_and_speakers(concat!(
+        "I am an old sailor, said Brisbane, and as I have no love for the land I kept to my ship.\n\n",
+        "The mate came to me that night.\n\n“Who is aft?” I asked.\n\n",
+        "“Nobody, sir,” said the mate.\n\n“Then who struck the bell?” I asked.",
+    ));
+    assert_eq!(
+        speakers.first().and_then(|s| s.as_deref()),
+        Some("brisbane")
+    );
 }

@@ -395,6 +395,7 @@ pub(crate) fn join_forcing(
         }
         i
     }
+    let named = forms.clone();
     let mut join = |members: &[usize]| {
         for &m in &members[1..] {
             let (a, b) = (root(&mut parent, members[0]), root(&mut parent, m));
@@ -432,13 +433,34 @@ pub(crate) fn join_forcing(
             join(members);
         }
     }
-    for members in by_full.values() {
-        let names: BTreeSet<_> = members
+    let mut mentions: BTreeMap<&str, usize> = BTreeMap::new();
+    for m in &document.mentions {
+        *mentions.entry(&m.id).or_default() += 1;
+    }
+    for (full, members) in &by_full {
+        let name = |i: usize| reduced[i].as_ref().map_or("", |r| r.name.as_str());
+        let id = |i: usize| document.characters[i].id.as_str();
+        let uses = |i: usize| mentions.get(id(i)).copied();
+        let apart = |i: usize, j: usize| {
+            cast.contains(id(i)) && cast.contains(id(j))
+                || keeps_apart(&named[i], &named[j], &separate)
+        };
+        let whole = |i: usize| full.starts_with(name(i));
+        // “Molly” and “Polly” are both short for Mary, but one text does not call one person by
+        // two unlike nicknames. The full name goes with the one it uses most, leaving out any that
+        // the caller holds apart from it.
+        let short = members
             .iter()
-            .filter_map(|&i| reduced[i].as_ref().map(|r| &r.name))
+            .filter(|&&i| !whole(i) && !members.iter().any(|&j| whole(j) && apart(i, j)))
+            .max_by_key(|&&i| (uses(i), std::cmp::Reverse(i)))
+            .and_then(|&i| name(i).chars().next());
+        let one: Vec<usize> = members
+            .iter()
+            .copied()
+            .filter(|&i| whole(i) || name(i).chars().next() == short)
             .collect();
-        if names.len() > 1 {
-            join(members);
+        if one.iter().map(|&i| name(i)).collect::<BTreeSet<_>>().len() > 1 {
+            join(&one);
         }
     }
 
@@ -447,10 +469,6 @@ pub(crate) fn join_forcing(
         groups.entry(root(&mut parent, i)).or_default().push(i);
     }
     let characters = &document.characters;
-    let mut mentions: BTreeMap<&str, usize> = BTreeMap::new();
-    for m in &document.mentions {
-        *mentions.entry(&m.id).or_default() += 1;
-    }
     let name = |i: usize| {
         reduced[i]
             .as_ref()
@@ -521,6 +539,7 @@ pub(crate) fn attribute_within_cast(document: &mut DocumentAnalysis, cast: &[Cas
             line.speaker = None;
             line.tag_span = None;
             line.confidence = None;
+            line.possible_speakers.clear();
         }
         if line.listener.as_deref().is_some_and(|l| !ids.contains(l)) {
             line.listener = None;
@@ -574,6 +593,7 @@ mod tests {
                 supplied: false,
                 confidence: None,
                 listener_confidence: None,
+                possible_speakers: Vec::new(),
             })
             .collect();
         let mut doc = crate::analyze_document("", &crate::Options::default()).expect("empty text");
@@ -668,21 +688,36 @@ mod tests {
     fn a_separation_holds_through_a_third_name() {
         let profiles = || {
             vec![
-                profile("ned", &["Ned"]),
+                profile("ted", &["Ted"]),
                 profile("edward", &["Edward"]),
                 profile("teddy", &["Teddy"]),
             ]
         };
         let mut joined = document(profiles(), &[]);
         join_identities(&mut joined, &Options::default());
-        assert_eq!(ids(&joined), ["ned"]);
+        assert_eq!(ids(&joined), ["ted"]);
 
         let mut doc = document(profiles(), &["teddy"]);
         let opts = Options {
-            separate: separate(&[["Ned", "teddy"]]),
+            separate: separate(&[["Ted", "teddy"]]),
             ..Options::default()
         };
         join_identities(&mut doc, &opts);
+        assert_eq!(ids(&doc), ["ted", "teddy"]);
+        assert_eq!(doc.characters[0].aliases, ["Edward", "Ted"]);
+    }
+
+    #[test]
+    fn two_unlike_nicknames_are_two_people() {
+        let mut doc = document(
+            vec![
+                profile("ned", &["Ned"]),
+                profile("edward", &["Edward"]),
+                profile("teddy", &["Teddy"]),
+            ],
+            &[],
+        );
+        join_identities(&mut doc, &Options::default());
         assert_eq!(ids(&doc), ["ned", "teddy"]);
         assert_eq!(doc.characters[0].aliases, ["Edward", "Ned"]);
     }

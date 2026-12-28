@@ -26,6 +26,28 @@ pub fn dialogue_model_from_bytes(
         .map_err(model_failure)
 }
 
+/// The model installed on this machine, looked for in `package` first, or null without one.
+#[napi(ts_return_type = "unknown")]
+pub fn installed_dialogue_model(
+    package: String,
+) -> napi::Result<Option<External<Arc<DialogueModel>>>> {
+    DialogueModel::installed_beside(Some(package.into()))
+        .map(|model| model.map(External::new))
+        .map_err(model_failure)
+}
+
+/// `analyzeDocumentAsyncNapi` with the installed model where there is one and the text is English.
+#[napi(ts_return_type = "Promise<NapiDocumentAnalysis>")]
+pub fn read_document_napi(
+    package: String,
+    text: String,
+    opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
+) -> napi::Result<AsyncTask<DocumentTask>> {
+    let task = DocumentTask::new(text, opts, evidence)?;
+    Ok(AsyncTask::new(task.with_installed_model(package.into())))
+}
+
 /// `analyzeDocumentNapi` with the speakers that the model and Graph find together.
 #[napi]
 pub fn analyze_document_with_model_napi(

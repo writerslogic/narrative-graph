@@ -159,6 +159,7 @@ pub(crate) fn apply(text: &str, document: &mut DocumentAnalysis) {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         });
         document.mentions.push(CharacterMention {
             id: t.id.clone(),
@@ -250,6 +251,7 @@ mod tests {
                 supplied: false,
                 confidence: None,
                 listener_confidence: None,
+                possible_speakers: Vec::new(),
             });
             document.mentions.push(CharacterMention {
                 id: t.id.clone(),
@@ -302,6 +304,7 @@ mod tests {
                     supplied: false,
                     confidence: None,
                     listener_confidence: None,
+                    possible_speakers: Vec::new(),
                 });
                 document.mentions.push(CharacterMention {
                     id: id("Bo"),
@@ -360,6 +363,7 @@ mod timing {
                     supplied: false,
                     confidence: None,
                     listener_confidence: None,
+                    possible_speakers: Vec::new(),
                 });
                 document.mentions.push(CharacterMention {
                     id: "alpha".to_string(),

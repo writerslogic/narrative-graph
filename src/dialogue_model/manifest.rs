@@ -50,7 +50,7 @@ pub struct DialogueManifest {
     pub stride: usize,
     /// The most people a window can list; `24`.
     pub roster_slots: usize,
-    /// Id the token inputs are padded with; `50283`.
+    /// Id of the special token of `tokenizer.json` that fills up a window.
     pub padding_token_id: i64,
     /// The graph's input names, in order.
     pub inputs: Vec<String>,
@@ -61,7 +61,8 @@ pub struct DialogueManifest {
 }
 
 impl DialogueManifest {
-    /// A manifest for the given artifact bytes.
+    /// A manifest for the given artifact bytes. It pads with ModernBERT's `50283`; set
+    /// `padding_token_id` for another vocabulary.
     pub fn for_artifacts(
         model: &[u8],
         tokenizer: &[u8],
@@ -127,7 +128,10 @@ impl DialogueManifest {
                 self.roster_slots == MAX_ROSTER,
                 "dialogue_manifest_roster_slots",
             ),
-            (self.padding_token_id == PAD_ID, "dialogue_manifest_padding"),
+            (
+                u32::try_from(self.padding_token_id).is_ok(),
+                "dialogue_manifest_padding",
+            ),
             (
                 self.inputs.iter().eq(INPUTS.iter().map(|(name, ..)| name)),
                 "dialogue_manifest_inputs",

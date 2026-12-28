@@ -3,7 +3,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
-const { DialogueModel, analyzeDocumentNapi } = require('../../index.js')
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { DialogueModel, analyzeDocumentNapi, readDocument } = require('../../index.js')
+
+process.env.NARRATIVE_GRAPH_MODEL = 'off'
 
 const hasModel = typeof require('../../native.js').loadDialogueModel === 'function'
 
@@ -24,12 +29,14 @@ const TOKENIZER = Buffer.from(
     version: '1.0',
     truncation: null,
     padding: null,
-    added_tokens: [],
+    added_tokens: [
+      { id: 1, content: '[PAD]', single_word: false, lstrip: false, rstrip: false, normalized: false, special: true },
+    ],
     normalizer: null,
     pre_tokenizer: { type: 'Whitespace' },
     post_processor: null,
     decoder: null,
-    model: { type: 'WordLevel', vocab: { '[UNK]': 0 }, unk_token: '[UNK]' },
+    model: { type: 'WordLevel', vocab: { '[UNK]': 0, '[PAD]': 1 }, unk_token: '[UNK]' },
   })
 )
 
@@ -45,7 +52,7 @@ function manifest(nobody) {
       maxTokens: 256,
       stride: 64,
       rosterSlots: 24,
-      paddingTokenId: 50283,
+      paddingTokenId: 1,
       inputs: ['ids', 'quote', 'name', 'mention', 'kind', 'linked', 'cue'],
       weights: { model: 0, graph: 1, nobody },
       threshold: 0,
@@ -76,6 +83,32 @@ test('a dialogue model reports a missing directory and foreign files by failure 
     () => DialogueModel.fromBytes(manifest(0), GRAPH, Buffer.from('{}')),
     /dialogue_tokenizer_digest/
   )
+})
+
+test('the installed model is found, shared and used', { skip: !hasModel }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'narrative-graph-'))
+  t.after(() => {
+    process.env.NARRATIVE_GRAPH_MODEL = 'off'
+    rmSync(folder, { recursive: true })
+  })
+  writeFileSync(join(folder, 'model.onnx'), GRAPH)
+  writeFileSync(join(folder, 'tokenizer.json'), TOKENIZER)
+  writeFileSync(join(folder, 'manifest.json'), manifest(100))
+  process.env.NARRATIVE_GRAPH_MODEL = folder
+  const installed = DialogueModel.installed()
+  assert.deepEqual(speakers(installed.analyzeDocument(text)), [null, null])
+  assert.deepEqual(await readDocument(text), installed.analyzeDocument(text))
+  const italian = { language: 'italian' }
+  assert.deepEqual(await readDocument(text, italian), analyzeDocumentNapi(text, italian))
+
+  process.env.NARRATIVE_GRAPH_MODEL = join(folder, 'missing')
+  assert.throws(() => DialogueModel.installed(), /./)
+  await assert.rejects(readDocument(text), /./)
+})
+
+test('without an installed model, Graph reads alone', async () => {
+  if (hasModel) assert.equal(DialogueModel.installed(), null)
+  assert.deepEqual(await readDocument(text), analyzeDocumentNapi(text))
 })
 
 test('lean build reports that the dialogue model is unavailable', { skip: hasModel }, () => {

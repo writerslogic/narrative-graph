@@ -3,6 +3,7 @@ import binding, {
   analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
+  readDocument,
   NarrativeSeries,
   DialogueModel,
   SpeakerModel,
@@ -19,6 +20,7 @@ import binding, {
   type NapiDialogueResponse,
   type NapiDocumentAnalysis,
   type NapiPosSpan,
+  type NapiPossibleSpeaker,
   type NapiPosTagging,
   type NapiPropositionQualifier,
   type NapiProposition,
@@ -79,10 +81,14 @@ const confidence: number | undefined = document.timeline[0]?.calibratedConfidenc
 const unattributed: number = document.dialogue.unattributed
 const speakerChance: number | undefined = document.dialogue.lines[0]?.confidence
 const listenerChance: number | undefined = document.dialogue.lines[0]?.listenerConfidence
+const installed: DialogueModel | null = DialogueModel.installed()
+const reading: Promise<NapiDocumentAnalysis> = readDocument('Cass met Nora.', { language: 'english' })
+void [installed, reading]
+const possibleSpeakers: NapiPossibleSpeaker[] | undefined = document.dialogue.lines[0]?.possibleSpeakers
 const pronounChance: number | undefined = document.mentions[0]?.confidence
 const question: NapiSpeakerQuestion | undefined = speakerQuestions('Cass met Nora.', opts, 0.85)[0]
 const answers: NapiResolvedSpeaker[] = question ? speakerAnswers(question, '{"1":"A"}', 0.6) : []
-void [speakerChance, listenerChance, pronounChance, answers]
+void [speakerChance, listenerChance, possibleSpeakers, pronounChance, answers]
 const speaker: string | undefined = document.dialogue.lines[0]?.speaker
 const spokenSpans: number[][] | undefined = document.dialogue.lines[0]?.spokenSpans
 const tagSpan: number[] | undefined | null = document.dialogue.lines[0]?.tagSpan

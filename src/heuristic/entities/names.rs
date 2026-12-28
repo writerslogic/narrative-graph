@@ -7,7 +7,7 @@ use super::{ids, EntityCandidate};
 use crate::heuristic::entities;
 use crate::heuristic::pack::{lists, LanguagePack};
 use crate::heuristic::words::WordTable;
-use crate::types::{CharacterProfile, DocumentAnalysis, MentionKind, TripleCandidate};
+use crate::types::{CharacterProfile, DocumentAnalysis, Gender, MentionKind, TripleCandidate};
 use crate::Options;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -361,6 +361,19 @@ pub(crate) fn is_lady<W: AsRef<str>>(words: &[W]) -> bool {
 pub(crate) fn is_wife(id: &str) -> bool {
     id.split_once('_')
         .is_some_and(|(title, name)| WIFE_TITLES.contains(&title) && name.contains('_'))
+}
+
+/// Whether an identity is a lady's under the surname of a house whose man may go by it alone:
+/// “Carter” is not Mrs. Carter, though “Judith” is Lady Judith.
+pub(crate) fn is_lady_of(id: &str, surname: &str) -> bool {
+    id.split_once('_').is_some_and(|(title, name)| {
+        name == surname
+            && if WIFE_TITLES.contains(&title) {
+                super::given::gender(surname) != Some(Gender::Feminine)
+            } else {
+                title == "lady" && !super::given::is_given_name(surname)
+            }
+    })
 }
 
 fn shouted(name: &str) -> bool {

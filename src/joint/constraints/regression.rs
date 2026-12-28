@@ -195,6 +195,7 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
         supplied: false,
         confidence: None,
         listener_confidence: None,
+        possible_speakers: Vec::new(),
     };
     let passage = passage(
         &source,
@@ -236,6 +237,7 @@ fn a_reporting_colon_belongs_to_the_quote_it_introduces() {
         supplied: false,
         confidence: None,
         listener_confidence: None,
+        possible_speakers: Vec::new(),
     };
     let mut passage = passage(
         &source,
@@ -335,6 +337,7 @@ fn whoever_the_story_names_is_not_the_one_who_tells_it() {
                     supplied: false,
                     confidence: None,
                     listener_confidence: None,
+                    possible_speakers: Vec::new(),
                 });
             }
         }
@@ -413,6 +416,7 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
                 supplied: false,
                 confidence: None,
                 listener_confidence: None,
+                possible_speakers: Vec::new(),
             });
         }
         let source = Source::new(&text);

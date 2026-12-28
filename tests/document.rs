@@ -15,6 +15,7 @@ fn dialogue_attribution_bar_checks_both_chances() {
         supplied: false,
         confidence: None,
         listener_confidence: None,
+        possible_speakers: Vec::new(),
     };
     assert!(line.is_surely_attributed());
     for (chance, sure) in [(0.84, false), (0.85, true), (0.86, true)] {

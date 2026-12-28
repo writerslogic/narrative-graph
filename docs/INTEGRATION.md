@@ -369,6 +369,32 @@ character the text or options already establish. `evidence.subject.supplied` and
 `dialogue.lines[].supplied` show where they were used. The CLI reads the same
 object from `--resolved FILE`, with UTF-8 byte offsets.
 
+### Guesses and two possible speakers
+
+A line gets a speaker when somebody is likely enough. On 182 development passages the speakers were
+right this often:
+
+| `confidence` | Meaning | Graph alone | With the dialogue model |
+|---|---|---:|---:|
+| 0.85 and more | an answer to rely on | 95% | 96% |
+| 0.70 to 0.85 | likely | 78% | 76% |
+| 0.50 to 0.70 | the likeliest of several | 63% | 70% |
+| 0.35 to 0.50 | uncertain | 53% | 56% |
+| below 0.35 | a guess | 37% | 44% |
+
+A line without a speaker had nobody likely enough even for a guess.
+
+`DialogueLine::is_guess` is true for the guesses. To leave them out, treat such a line as one without
+a speaker. Graph alone adds its guesses last, so no listener, pronoun, fact or other line is drawn
+from them, and a reader's answer always replaces one. The dialogue model's guesses count as its
+answers, and the rest of the reading follows from them.
+
+`possible_speakers` (`possibleSpeakers` in Node) names two people, the likelier first, where the
+second has a chance of at least 0.15. The first is always the line's `speaker`. The person spoken to
+is never one of them. An editor can offer both names for a click. On development passages one of the
+two is right on 75% of such lines with Graph alone and on 84% with the dialogue model. The first
+alone is right on 55% and 68%.
+
 ### Uncertain speakers
 
 `confidence` on a dialogue line is the chance that its speaker is right. Ask a
@@ -541,6 +567,24 @@ works on top of `analyze_document` instead of beside it: `DialogueModel::read` r
 that carries the speakers, and every analysis of that text with that context uses them, so
 listeners, pronouns, facts and story follow from the same answers.
 
+### Install
+
+The npm package brings the model along. For the program and for Rust, unpack
+[`dialogue-model.tar.gz`](https://github.com/writerslogic/narrative-graph/releases/download/v0.11.0/dialogue-model.tar.gz)
+in one of these places. The first that holds a model is used:
+
+1. the folder that the environment variable `NARRATIVE_GRAPH_MODEL` names. The value `off` means no
+   model, and a folder without a working one is an error;
+2. for Node, `dialogue-model` in the package;
+3. `dialogue-model` beside the running program;
+4. `dialogue-model` in the user's data folder: `~/.local/share/narrative-graph` (or under
+   `$XDG_DATA_HOME`) on Linux, `~/Library/Application Support/narrative-graph` on macOS and
+   `%LOCALAPPDATA%\narrative-graph` on Windows.
+
+`DialogueModel::installed` finds it there, loads it once and shares it. `read_document` analyzes a
+document with it, or with Graph alone where none is installed or the text is not English.
+`analyze_document` and `analyzeDocumentNapi` never use a model.
+
 ### Model directory
 
 ```
@@ -565,7 +609,7 @@ manifest (`DialogueManifest::from_json`; unknown fields are rejected) has these 
 | `maxTokens` | the fixed token axis of the graph, 256 to 2048 |
 | `stride` | tokens from the start of one window's own text to the next |
 | `rosterSlots` | `24`, the most people one window lists |
-| `paddingTokenId` | `50283` |
+| `paddingTokenId` | the id of the special token of `tokenizer.json` that fills up a window |
 | `inputs` | `ids`, `quote`, `name`, `mention`, `kind`, `linked`, `cue` |
 | `weights` | `model`, `graph` and `nobody`: how the network's chances are weighed with Graph's |
 | `threshold` | the least joined chance at which a speaker is named |
@@ -573,7 +617,8 @@ manifest (`DialogueManifest::from_json`; unknown fields are rejected) has these 
 ### What changes in the analysis
 
 - Each quotation the model read has the speaker the two agree on, or none where nobody reaches the
-  threshold. `confidence` is the joined chance of a named speaker and is absent without one.
+  threshold. `confidence` is the joined chance of a named speaker and is absent without one. A
+  speaker below 0.35 is a [guess](#guesses-and-two-possible-speakers).
 - Speakers and mentions the host supplies in the `Context` still count: a supplied speaker replaces
   the model's under the same rules as it replaces Graph's own.
 - A text in another language than English, and an empty one, get their context back unchanged.
@@ -589,36 +634,48 @@ by default the available cores up to six. No graphics card is used.
 ### Rust
 
 ```rust
-use narrative_graph::{analyze_document_in, Context, DialogueModel, Options};
+use narrative_graph::{read_document, Context, Options};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = DialogueModel::load(std::env::var("DIALOGUE_MODEL_DIR")?)?;
-    let (text, options) = (std::fs::read_to_string("chapter.txt")?, Options::default());
-
-    let context = model.read(&text, &options, Context::default())?;
-    let document = analyze_document_in(&text, &options, &context)?;
+    let text = std::fs::read_to_string("chapter.txt")?;
+    let document = read_document(&text, &Options::default(), Context::default())?;
 
     for line in &document.dialogue.lines {
-        println!("{:?} {:?}", line.speaker, line.confidence);
+        println!("{:?} {:?} {:?}", line.speaker, line.confidence, line.possible_speakers);
     }
     Ok(())
 }
 ```
 
-### Node and the command line
+With a model from a folder of your own, or to give its answers to several functions:
 
-No dialogue model is published yet: pass your own directory to `DialogueModel.load`, or its three
-files to `DialogueModel.fromBytes`. `analyzeDocument` takes the same arguments as
-`analyzeDocumentNapi` and blocks the event loop; `analyzeDocumentAsync` runs on the worker pool.
-
-```js
-const { DialogueModel } = require('narrative-graph');
-
-const model = DialogueModel.load(process.env.DIALOGUE_MODEL_DIR);
-const document = await model.analyzeDocumentAsync(text);
+```rust
+let model = DialogueModel::load("/path/to/dialogue-model")?;
+let context = model.read(&text, &options, Context::default())?;
+let document = analyze_document_in(&text, &options, &context)?;
 ```
 
+### Node and the command line
+
+The npm package holds the model in `dialogue-model/`. `readDocument` uses it on the worker pool
+and returns a `Promise`. `DialogueModel.installed()` gives the model itself, or `null` without one,
+and `DialogueModel.load` and `DialogueModel.fromBytes` take another. `analyzeDocument` takes the
+same arguments as `analyzeDocumentNapi` and blocks the event loop; `analyzeDocumentAsync` runs on
+the worker pool.
+
+```js
+const { readDocument } = require('narrative-graph');
+
+const document = await readDocument(text);
+```
+
+On the command line an installed model is used for English without being asked for. `--graph-only`
+leaves it out, and `--dialogue-model` takes one from another folder. It is not used together with
+`--ask`, `--reader-evidence`, `--syntax` or `--parse-local`, which work with Graph alone.
+
 ```bash
+narrative-graph document chapter.txt
+narrative-graph document chapter.txt --graph-only
 narrative-graph document chapter.txt --dialogue-model /path/to/dialogue-model
 ```
 

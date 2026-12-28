@@ -1,6 +1,6 @@
 //! The network of a dialogue model, run over one window at a time.
 
-use crate::joint::runtime::{UnexpectedGraph, MAX_ROSTER, PAD_ID};
+use crate::joint::runtime::{UnexpectedGraph, MAX_ROSTER};
 use crate::joint::scene::Scene;
 use anyhow::{anyhow, ensure, Result};
 use std::sync::Arc;
@@ -29,6 +29,7 @@ const NO_MENTION: i64 = 3;
 pub(super) struct Network {
     graph: Arc<TypedRunnableModel>,
     tokens: usize,
+    padding: i64,
 }
 
 fn unexpected(code: &'static str, detail: String) -> anyhow::Error {
@@ -36,8 +37,8 @@ fn unexpected(code: &'static str, detail: String) -> anyhow::Error {
 }
 
 impl Network {
-    /// Load a graph that takes windows of `tokens` tokens.
-    pub fn from_bytes(model: &[u8], tokens: usize) -> Result<Self> {
+    /// Load a graph that takes windows of `tokens` tokens, filled up with `padding`.
+    pub fn from_bytes(model: &[u8], tokens: usize, padding: i64) -> Result<Self> {
         let mut reader = model;
         let graph = tract_onnx::onnx()
             .model_for_read(&mut reader)
@@ -73,7 +74,11 @@ impl Network {
             .into_optimized()
             .and_then(IntoRunnable::into_runnable)
             .map_err(|e| anyhow!("optimizing the model: {e}"))?;
-        Ok(Self { graph, tokens })
+        Ok(Self {
+            graph,
+            tokens,
+            padding,
+        })
     }
 
     /// The chance of each listed person to say each quotation of `window`, and last the chance that
@@ -83,7 +88,7 @@ impl Network {
         ensure!(window.ids.len() <= self.tokens, "the window is too long");
         ensure!(people <= MAX_ROSTER, "the window lists too many people");
         let mut ids = window.ids.clone();
-        ids.resize(self.tokens, PAD_ID);
+        ids.resize(self.tokens, self.padding);
         let mut names = window.names.clone();
         names.resize(MAX_ROSTER, [0, 0]);
         let mut cue = vec![0.0_f32; quotes * MAX_ROSTER * 3];

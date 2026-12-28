@@ -187,6 +187,13 @@ impl<'a> Document<'a> {
             document.register = context.register().clone();
             document.observe_names(pack);
         }
+        // A given cast that lists the narrator says who “I” is, not that nobody is.
+        if revise_identities
+            && opts.cast.iter().any(|member| member.id == "narrator")
+            && narration::sustained_first_person(&document.sentences, &document.single_quotes, pack)
+        {
+            document.narrator = Some("narrator".to_string());
+        }
         if document.narrator.is_none() {
             let introduced = narrator_introductions(&document.sentences, &document.single_quotes);
             document.narrator = unique(introduced.iter().copied())
@@ -864,11 +871,30 @@ fn narrator_introductions<'a>(
             sentence.named.iter().filter_map(|m| {
                 let prefix = sentence.text[..m.start].trim();
                 let tail = sentence.text[m.end..].trim();
-                (!m.quoted
+                let told = !m.quoted
                     && !narration::inside_single_quote(singles, sentence.start + m.start)
-                    && [".", "!"].contains(&tail)
-                    && among(&["my name is", "call me"], prefix))
-                .then_some(m.normalized.as_str())
+                    && [".", "!"].contains(&tail);
+                // I am an old sailor, said Brisbane, and as I have to cross the Atlantic ...
+                let telling = !m.quoted
+                    && !sentence.text.contains(['"', '\u{201C}', '\u{201D}'])
+                    && !sentence.dashed
+                    && tail.starts_with([',', ';'])
+                    && prefix.starts_with("I ")
+                    && prefix.ends_with(", said")
+                    && tail.contains(" I ");
+                // “My name is Cameron,” I said.
+                let said = m.quoted
+                    && tail
+                        .strip_prefix([',', '.', '!'])
+                        .and_then(|rest| rest.strip_prefix(['"', '\u{201D}', '\'', '\u{2019}']))
+                        .is_some_and(|rest| rest.starts_with(" I "));
+                let opened = |c: char| matches!(c, '"' | '\u{201C}' | '\u{2018}' | '.' | ',');
+                let prefix = match said {
+                    true => prefix.rsplit(opened).next().unwrap_or_default().trim(),
+                    false => prefix,
+                };
+                (telling || (told || said) && among(&["my name is", "call me"], prefix))
+                    .then_some(m.normalized.as_str())
             })
         })
         .collect()
@@ -1441,8 +1467,28 @@ fn name_aliases(
             {
                 return None;
             }
-            (name != target && form.shortens(&forms[target]))
-                .then(|| (name.to_string(), target.to_string()))
+            // “Atherley” beside “Lady Atherley” or “Mrs. Atherley” is the man of the house.
+            let full = &forms[target];
+            let family = full.last == form.first && (!full.full || full.first != form.first);
+            let lady = |id: &str| register.title_gender(id) == Some(Gender::Feminine);
+            // Her title makes the surname look like a woman's wherever it stands.
+            let hers = form.gender == Some(Gender::Feminine)
+                && (form.uses[0] == 1 || !super::names::is_lady_of(target, name));
+            if family
+                && !hers
+                && (!super::given::is_given_name(name) || super::names::is_lady_of(target, name))
+                && (lady(target)
+                    || redirects
+                        .iter()
+                        .any(|(from, to)| to == target && lady(from)))
+            {
+                return None;
+            }
+            // “Miss Kano Ume-ko” is Ume-ko of the house of Kano.
+            if full.full && full.first == form.first && full.last.ends_with("-ko") {
+                return None;
+            }
+            (name != target && form.shortens(full)).then(|| (name.to_string(), target.to_string()))
         })
         .collect::<Vec<_>>();
     redirects.extend(short);

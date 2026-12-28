@@ -204,6 +204,7 @@ pub(super) fn recover_quoted_reports(
                     supplied: false,
                     confidence: None,
                     listener_confidence: None,
+                    possible_speakers: Vec::new(),
                 };
                 if container.is_some() {
                     recovered.embedded.push((line, cue));
@@ -1612,6 +1613,7 @@ mod tests {
                 supplied: false,
                 confidence: None,
                 listener_confidence: None,
+                possible_speakers: Vec::new(),
             };
             assert_eq!(
                 source_listener(&text, &people, &line, 0, &[]).is_some(),
@@ -1654,6 +1656,7 @@ mod tests {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         };
         let start = text.find('‘').unwrap();
         let end = text.find('’').unwrap() + '’'.len_utf8();

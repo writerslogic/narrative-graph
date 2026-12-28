@@ -72,6 +72,12 @@ class DialogueModel {
     return new DialogueModel(binding.loadDialogueModel(directory))
   }
 
+  static installed() {
+    requireModel('dialogue')
+    const handle = binding.installedDialogueModel(__dirname)
+    return handle ? new DialogueModel(handle) : null
+  }
+
   static fromBytes(manifest, model, tokenizer) {
     requireModel('dialogue')
     return new DialogueModel(binding.dialogueModelFromBytes(manifest, model, tokenizer))
@@ -95,6 +101,12 @@ function requireModel(kind) {
   }
 }
 
+function readDocument(text, opts, evidence) {
+  return typeof binding.readDocumentNapi === 'function'
+    ? binding.readDocumentNapi(__dirname, text, opts, evidence)
+    : binding.analyzeDocumentAsyncNapi(text, opts, evidence)
+}
+
 function tagPartsOfSpeech(text, language) {
   if (typeof binding.tagPartsOfSpeech !== 'function') {
     throw new Error(
@@ -108,6 +120,7 @@ function tagPartsOfSpeech(text, language) {
 module.exports.NarrativeSeries = NarrativeSeries
 module.exports.DialogueModel = DialogueModel
 module.exports.SpeakerModel = SpeakerModel
+module.exports.readDocument = readDocument
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
 module.exports.analyzeDocumentAsyncNapi = binding.analyzeDocumentAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi

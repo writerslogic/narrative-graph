@@ -14,6 +14,9 @@ permissions:
   contents: read
 
 env:
+  # The dialogue model packed into the npm package: a file of this release, pinned by its digest.
+  MODEL_RELEASE: v0.11.0
+  MODEL_SHA256: 1fa0c7b765bd84d5cf775d53c0e04011b89befa03c8dbf7575ff64f141761d3d
   ALPINE_RUST: rust:1-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33
   GNU_BASE: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
   PACKED_SMOKE: |
@@ -158,6 +161,20 @@ jobs:
       with:
         pattern: binding-*
         path: artifacts
+
+    - name: Add the dialogue model
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PUBLISHING: ${{ github.event_name == 'release' || inputs.publish-npm }}
+      run: |
+        if gh release download "$MODEL_RELEASE" --pattern dialogue-model.tar.gz; then
+          echo "$MODEL_SHA256  dialogue-model.tar.gz" | sha256sum --check
+          tar -xzf dialogue-model.tar.gz
+        elif [ "$PUBLISHING" = true ]; then
+          exit 1
+        else
+          echo "::warning::$MODEL_RELEASE has no dialogue model yet, so this package is checked without it"
+        fi
 
     - name: Pack and check exact addon filenames
       run: |

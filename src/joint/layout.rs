@@ -55,6 +55,7 @@ pub(super) fn recover(
                 supplied: false,
                 confidence: None,
                 listener_confidence: None,
+                possible_speakers: Vec::new(),
             });
             persistent.insert(span);
         }
@@ -279,6 +280,7 @@ mod tests {
             supplied: false,
             confidence: None,
             listener_confidence: None,
+            possible_speakers: Vec::new(),
         }];
         let mut persistent = BTreeSet::from([partial]);
         recover(&source, &mut lines, &mut persistent);

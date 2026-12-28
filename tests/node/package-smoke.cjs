@@ -1,10 +1,12 @@
 'use strict'
 
 const assert = require('node:assert/strict')
+const { existsSync } = require('node:fs')
 const { dirname, join } = require('node:path')
 const test = require('node:test')
 
 delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH
+delete process.env.NARRATIVE_GRAPH_MODEL
 
 test('installed package selects its bundled addon and exposes the same CJS and ESM API', async () => {
   const cjs = require('narrative-graph')
@@ -40,4 +42,13 @@ test('installed package selects its bundled addon and exposes the same CJS and E
   assert.equal(evidence.source, 'closed')
   assert.equal(evidence.state, 'open')
   assert.equal(evidence.time, 'at dawn')
+})
+
+const packed = join(dirname(require.resolve('narrative-graph')), 'dialogue-model')
+test('installed package reads with the dialogue model packed into it', { skip: !existsSync(packed) }, async () => {
+  const { DialogueModel, readDocument } = require('narrative-graph')
+  const text = '“It is late,” said Nora.\n\nTom looked up. “Is it?”\n'
+  const document = await readDocument(text)
+  assert.deepEqual(document.dialogue.lines.map(({ speaker }) => speaker), ['nora', 'tom'])
+  assert.deepEqual(DialogueModel.installed().analyzeDocument(text), document)
 })

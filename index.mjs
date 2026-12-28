@@ -20,4 +20,5 @@ export const analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNa
 export const NarrativeSeries = binding.NarrativeSeries
 export const DialogueModel = binding.DialogueModel
 export const SpeakerModel = binding.SpeakerModel
+export const readDocument = binding.readDocument
 export default binding

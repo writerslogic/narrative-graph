@@ -174,7 +174,8 @@ pub(super) const ORG_HEADS: &[&str] = &[
 ];
 
 pub(super) const PLACE_LEADS: &[&str] = &[
-    "lake", "mount", "mt", "fort", "port", "cape", "camp", "saint", "st", "san", "santa",
+    "lake", "mount", "mt", "fort", "port", "cape", "camp", "saint", "st", "san", "santa", "castle",
+    "chateau", "château", "hotel", "loch", "lough", "villa",
 ];
 
 pub(super) const PLACE_NAMES: &[&str] = &[

@@ -116,7 +116,8 @@ impl DocumentAnalysis {
             }
         }
         let around = range.start.saturating_sub(15)..(range.end + 8).min(lines.len());
-        for speaker in lines[around].iter().filter_map(|l| l.speaker.as_deref()) {
+        let named = lines[around].iter().filter(|line| !line.is_guess());
+        for speaker in named.filter_map(|line| line.speaker.as_deref()) {
             *near.entry(speaker).or_default() += 3;
         }
         let mut ranked: Vec<_> = near.into_iter().collect();
