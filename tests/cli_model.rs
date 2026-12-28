@@ -36,7 +36,6 @@ fn a_damaged_or_missing_model_is_an_error_unless_it_is_not_wanted() {
     }
     let alone = document(Path::new("off"), &[]);
     assert!(alone.status.success() && !alone.stdout.is_empty());
-    // Graph alone, or a text that the model does not read.
     for more in [&["--graph-only"][..], &["--language", "italian"]] {
         assert!(document(&folder, more).status.success(), "{more:?}");
     }

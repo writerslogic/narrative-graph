@@ -150,7 +150,6 @@ fn may_act(text: &str, [start, end]: [usize; 2], speech_verbs: &[&str]) -> bool 
         if bare.len() < trimmed.len() || word.is_empty() {
             return true;
         }
-        // `“No,” said Harry` and `“No,” Harry said` both show who acts.
         let before = bare[..bare.len() - word.len()].trim_end();
         return among(&LEADS, word)
             || word.len() > 4 && word.ends_with("ly")

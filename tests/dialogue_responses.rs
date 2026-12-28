@@ -195,8 +195,8 @@ fn yes_no_and_temporal_answers_fill_compatible_questions() {
         let [r] = doc.dialogue.responses.as_slice() else {
             panic!("{ask} {reply}: {doc:?}")
         };
-        assert_eq!(r.kind, DialogueResponseKind::Answer);
-        assert_eq!(r.argument.as_ref().map(|a| a.role), role);
+        assert_eq!(r.kind, DialogueResponseKind::Answer, "{ask} {reply}");
+        assert_eq!(r.argument.as_ref().map(|a| a.role), role, "{ask} {reply}");
     }
 }
 

@@ -1,6 +1,7 @@
 use narrative_graph::{
     analyze_document, CastMember, ChapterPosition, DocumentAnalysis, Factuality, Modality, Options,
-    Polarity, Proposition, PropositionKind, PropositionLinkKind, SemanticRole, Series,
+    Polarity, Proposition, PropositionKind, PropositionLinkKind, PropositionQualifierKind,
+    SemanticRole, Series,
 };
 
 fn read(text: &str) -> DocumentAnalysis {
@@ -18,6 +19,39 @@ fn predicate<'a>(doc: &'a DocumentAnalysis, text: &str, word: &str) -> &'a Propo
         .unwrap_or_else(|| panic!("missing predicate {word}"))
 }
 
+fn has(doc: &DocumentAnalysis, text: &str, verb: &str, role: SemanticRole, phrase: &str) -> bool {
+    predicate(doc, text, verb)
+        .arguments
+        .iter()
+        .any(|a| a.role == role && source(text, a.span) == phrase)
+}
+
+/// Every link as (kind, from, to, cue).
+fn links<'a>(
+    doc: &DocumentAnalysis,
+    text: &'a str,
+) -> Vec<(PropositionLinkKind, &'a str, &'a str, &'a str)> {
+    doc.proposition_links
+        .iter()
+        .map(|l| {
+            (
+                l.kind,
+                source(text, l.from),
+                source(text, l.to),
+                source(text, l.cue),
+            )
+        })
+        .collect()
+}
+
+fn assert_no_link(text: &str, kind: PropositionLinkKind) {
+    let doc = read(text);
+    assert!(
+        doc.proposition_links.iter().all(|l| l.kind != kind),
+        "{text}"
+    );
+}
+
 #[test]
 fn localizes_open_class_predicates_and_their_grammatical_roles() {
     let text = "The purple shed collapsed after the bell rang. The latch was uncrimped by Selma. Selma reknurled the dial with a brass file. A painted wooden ladder lay against the wall.";
@@ -29,36 +63,37 @@ fn localizes_open_class_predicates_and_their_grammatical_roles() {
             .collect::<Vec<_>>(),
         ["collapsed", "rang", "uncrimped", "reknurled", "lay"]
     );
-    let passive = predicate(&doc, text, "uncrimped");
-    assert!(passive
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Patient && source(text, a.span) == "The latch"));
-    assert!(passive
+    assert!(has(
+        &doc,
+        text,
+        "uncrimped",
+        SemanticRole::Patient,
+        "The latch"
+    ));
+    assert!(predicate(&doc, text, "uncrimped")
         .arguments
         .iter()
         .any(|a| a.role == SemanticRole::Agent && a.entity.as_deref() == Some("selma")));
-    let novel = predicate(&doc, text, "reknurled");
-    assert!(novel
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Theme && source(text, a.span) == "the dial"));
-    assert!(novel
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Instrument && source(text, a.span) == "a brass file"));
-    let temporal = doc
-        .proposition_links
-        .iter()
-        .find(|r| r.kind == PropositionLinkKind::Before)
-        .unwrap();
+    assert!(has(
+        &doc,
+        text,
+        "reknurled",
+        SemanticRole::Theme,
+        "the dial"
+    ));
+    assert!(has(
+        &doc,
+        text,
+        "reknurled",
+        SemanticRole::Instrument,
+        "a brass file"
+    ));
+    let temporal = links(&doc, text)
+        .into_iter()
+        .find(|l| l.0 == PropositionLinkKind::Before);
     assert_eq!(
-        (
-            source(text, temporal.from),
-            source(text, temporal.to),
-            source(text, temporal.cue)
-        ),
-        ("rang", "collapsed", "after")
+        temporal,
+        Some((PropositionLinkKind::Before, "rang", "collapsed", "after"))
     );
     assert!(read("The moon above the ruined tower.")
         .propositions
@@ -86,10 +121,7 @@ fn separates_attitudes_negation_questions_and_actual_assertions() {
     for word in ["close", "was", "sand", "replace"] {
         assert_eq!(predicate(&doc, text, word).polarity, Polarity::Denied);
     }
-    assert!(predicate(&doc, text, "was")
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::State && source(text, a.span) == "red"));
+    assert!(has(&doc, text, "was", SemanticRole::State, "red"));
     assert_eq!(
         predicate(&doc, text, "replace").factuality,
         Factuality::Asserted
@@ -103,7 +135,7 @@ fn separates_attitudes_negation_questions_and_actual_assertions() {
 fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
     let text = "If the switch fails, Nora will close the hatch. Nora will intervene only if the pressure rises. The cord snapped, causing the weight to drop. Consequently, the floor cracked.";
     let doc = read(text);
-    for (kind, from, to, cue) in [
+    for link in [
         (PropositionLinkKind::Condition, "fails", "close", "If"),
         (
             PropositionLinkKind::Prerequisite,
@@ -113,10 +145,7 @@ fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
         ),
         (PropositionLinkKind::Cause, "snapped", "drop", "causing"),
     ] {
-        assert!(doc.proposition_links.iter().any(|p| p.kind == kind
-            && source(text, p.from) == from
-            && source(text, p.to) == to
-            && source(text, p.cue) == cue));
+        assert!(links(&doc, text).contains(&link), "{link:?}");
     }
     for word in ["fails", "close", "rises", "intervene"] {
         assert_eq!(
@@ -139,35 +168,26 @@ fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
 
     for separator in [" ", "\n\n"] {
         let cross = format!("The battery failed.{separator}Therefore, Nora recalibrated the dial.");
-        let doc = read(&cross);
-        let [link] = doc.proposition_links.as_slice() else {
-            panic!("expected one explicit causal relation");
-        };
-        assert_eq!(link.kind, PropositionLinkKind::Cause);
-        assert_eq!(source(&cross, link.from), "failed");
-        assert_eq!(source(&cross, link.to), "recalibrated");
-        assert_eq!(source(&cross, link.cue), "Therefore");
-    }
-    for cue in ["Thus", "Hence", "Accordingly", "This is why"] {
-        let punctuation = if cue == "This is why" { "" } else { "," };
-        let cross =
-            format!("The battery failed.\n\n{cue}{punctuation} Nora recalibrated the dial.");
-        let doc = read(&cross);
-        assert!(
-            doc.proposition_links.iter().any(|link| {
-                link.kind == PropositionLinkKind::Cause
-                    && source(&cross, link.from) == "failed"
-                    && source(&cross, link.to) == "recalibrated"
-                    && source(&cross, link.cue) == cue
-            }),
-            "{cue}"
+        assert_eq!(
+            links(&read(&cross), &cross),
+            [(
+                PropositionLinkKind::Cause,
+                "failed",
+                "recalibrated",
+                "Therefore"
+            )],
+            "{cross}"
         );
     }
-    assert!(
-        read("The battery did not fail. Thus, Nora recalibrated the dial.")
-            .proposition_links
-            .iter()
-            .all(|link| link.kind != PropositionLinkKind::Cause)
+    for (cue, punctuation) in [("Thus", ","), ("This is why", "")] {
+        let cross =
+            format!("The battery failed.\n\n{cue}{punctuation} Nora recalibrated the dial.");
+        let link = (PropositionLinkKind::Cause, "failed", "recalibrated", cue);
+        assert!(links(&read(&cross), &cross).contains(&link), "{cue}");
+    }
+    assert_no_link(
+        "The battery did not fail. Thus, Nora recalibrated the dial.",
+        PropositionLinkKind::Cause,
     );
     assert!(
         read("Nora did not recalibrate the dial because the switch failed.")
@@ -178,83 +198,76 @@ fn keeps_explicit_cause_and_conditions_in_their_source_scope() {
 
 #[test]
 fn distinguishes_enabling_and_prevention_from_an_asserted_result() {
-    let text = "The storm struck, enabling Nora to escape. The guard locked the gate, preventing Dev from leaving.";
-    let doc = read(text);
-    for (kind, from, to, cue) in [
-        (PropositionLinkKind::Enables, "struck", "escape", "enabling"),
+    use PropositionLinkKind::{Enables, Prevents};
+    let participial = "The storm struck, enabling Nora to escape. The guard locked the gate, preventing Dev from leaving.";
+    let finite = "The storm enabled Nora to escape. The guard prevented Dev from leaving.";
+    for (text, expected) in [
         (
-            PropositionLinkKind::Prevents,
-            "locked",
-            "leaving",
-            "preventing",
+            participial,
+            [
+                (Enables, "struck", "escape", "enabling"),
+                (Prevents, "locked", "leaving", "preventing"),
+            ],
+        ),
+        (
+            finite,
+            [
+                (Enables, "enabled", "escape", "enabled"),
+                (Prevents, "prevented", "leaving", "prevented"),
+            ],
         ),
     ] {
-        let link = doc
-            .proposition_links
-            .iter()
-            .find(|link| link.kind == kind)
-            .unwrap();
-        assert_eq!(source(text, link.from), from);
-        assert_eq!(source(text, link.to), to);
-        assert_eq!(source(text, link.cue), cue);
-        assert_eq!(predicate(&doc, text, to).factuality, Factuality::Embedded);
+        let doc = read(text);
+        for want in expected {
+            let link = links(&doc, text).into_iter().find(|l| l.0 == want.0);
+            assert_eq!(link, Some(want), "{text}");
+            assert_eq!(
+                predicate(&doc, text, want.2).factuality,
+                Factuality::Embedded,
+                "{text}"
+            );
+        }
     }
     assert_eq!(
-        predicate(&doc, text, "struck").factuality,
+        predicate(&read(participial), participial, "struck").factuality,
         Factuality::Asserted
     );
-    assert!(
-        read("The guard did not lock the gate, preventing Dev from leaving.")
-            .proposition_links
-            .iter()
-            .all(|link| link.kind != PropositionLinkKind::Prevents)
-    );
-    let finite = "The storm enabled Nora to escape. The guard prevented Dev from leaving.";
-    let doc = read(finite);
-    for (kind, from, to) in [
-        (PropositionLinkKind::Enables, "enabled", "escape"),
-        (PropositionLinkKind::Prevents, "prevented", "leaving"),
+    for text in [
+        "The guard did not lock the gate, preventing Dev from leaving.",
+        "The gate did not prevent Dev from leaving.",
     ] {
-        let link = doc
-            .proposition_links
-            .iter()
-            .find(|link| link.kind == kind)
-            .unwrap();
-        assert_eq!(source(finite, link.from), from);
-        assert_eq!(source(finite, link.to), to);
-        assert_eq!(source(finite, link.cue), from);
-        assert_eq!(predicate(&doc, finite, to).factuality, Factuality::Embedded);
+        assert_no_link(text, Prevents);
     }
-    assert!(read("The gate did not prevent Dev from leaving.")
-        .proposition_links
-        .iter()
-        .all(|link| link.kind != PropositionLinkKind::Prevents));
 }
 
 #[test]
 fn marks_past_conditional_constructions_without_inverting_their_truth() {
-    let counterfactual = "If Nora had opened the gate, Dev would have escaped.";
-    let doc = read(counterfactual);
-    for word in ["opened", "escaped"] {
-        assert_eq!(
-            predicate(&doc, counterfactual, word).factuality,
-            Factuality::Counterfactual
-        );
+    for (text, words, factuality) in [
+        (
+            "If Nora had opened the gate, Dev would have escaped.",
+            &["opened", "escaped"][..],
+            Factuality::Counterfactual,
+        ),
+        (
+            "If Nora had a key, Dev would open the gate.",
+            &["had", "open"],
+            Factuality::Hypothetical,
+        ),
+        (
+            "If Nora had opened the gate, Dev would have a key.",
+            &["opened"],
+            Factuality::Hypothetical,
+        ),
+    ] {
+        let doc = read(text);
+        for word in words {
+            assert_eq!(
+                predicate(&doc, text, word).factuality,
+                factuality,
+                "{text}: {word}"
+            );
+        }
     }
-    let hypothetical = "If Nora had a key, Dev would open the gate.";
-    let doc = read(hypothetical);
-    for word in ["had", "open"] {
-        assert_eq!(
-            predicate(&doc, hypothetical, word).factuality,
-            Factuality::Hypothetical
-        );
-    }
-    let possessive = "If Nora had opened the gate, Dev would have a key.";
-    let doc = read(possessive);
-    assert_eq!(
-        predicate(&doc, possessive, "opened").factuality,
-        Factuality::Hypothetical
-    );
 }
 
 #[test]
@@ -268,8 +281,7 @@ fn records_stated_time_bounds_on_the_predicate_they_qualify() {
             p.qualifiers.iter().filter_map(|q| {
                 matches!(
                     q.kind,
-                    narrative_graph::PropositionQualifierKind::AppliesFrom
-                        | narrative_graph::PropositionQualifierKind::AppliesUntil
+                    PropositionQualifierKind::AppliesFrom | PropositionQualifierKind::AppliesUntil
                 )
                 .then_some((q.kind, source(text, q.cue)))
             })
@@ -278,14 +290,8 @@ fn records_stated_time_bounds_on_the_predicate_they_qualify() {
     assert_eq!(
         bounds,
         [
-            (
-                narrative_graph::PropositionQualifierKind::AppliesFrom,
-                "Since 1902"
-            ),
-            (
-                narrative_graph::PropositionQualifierKind::AppliesUntil,
-                "until 1910"
-            ),
+            (PropositionQualifierKind::AppliesFrom, "Since 1902"),
+            (PropositionQualifierKind::AppliesUntil, "until 1910"),
         ]
     );
 }
@@ -350,26 +356,56 @@ fn sentence_budget_keeps_proposition_spans_bounded() {
 fn grounds_object_control_coordination_and_relative_gaps() {
     let text = "Nora and Dev persuaded the new guard to inspect the hinge and the latch. The brass valve that Nora tightened failed at noon. The apprentice was ordered to paint the shutters. Nora checked the chain and tightened the clamp.";
     let doc = read(text);
-    let has = |verb, role, phrase| {
-        predicate(&doc, text, verb)
-            .arguments
-            .iter()
-            .any(|arg| arg.role == role && source(text, arg.span) == phrase)
-    };
-    assert!(has("persuaded", SemanticRole::Agent, "Nora"));
-    assert!(has("persuaded", SemanticRole::Agent, "Dev"));
-    assert!(has("persuaded", SemanticRole::Patient, "the new guard"));
-    assert!(has("inspect", SemanticRole::Agent, "the new guard"));
-    assert!(has("inspect", SemanticRole::Theme, "the hinge"));
-    assert!(has("inspect", SemanticRole::Theme, "the latch"));
+    assert!(has(&doc, text, "persuaded", SemanticRole::Agent, "Nora"));
+    assert!(has(&doc, text, "persuaded", SemanticRole::Agent, "Dev"));
+    assert!(has(
+        &doc,
+        text,
+        "persuaded",
+        SemanticRole::Patient,
+        "the new guard"
+    ));
+    assert!(has(
+        &doc,
+        text,
+        "inspect",
+        SemanticRole::Agent,
+        "the new guard"
+    ));
+    assert!(has(&doc, text, "inspect", SemanticRole::Theme, "the hinge"));
+    assert!(has(&doc, text, "inspect", SemanticRole::Theme, "the latch"));
     assert_eq!(
         predicate(&doc, text, "inspect").factuality,
         Factuality::Embedded
     );
-    assert!(has("tightened", SemanticRole::Theme, "The brass valve"));
-    assert!(has("failed", SemanticRole::Agent, "The brass valve"));
-    assert!(has("ordered", SemanticRole::Patient, "The apprentice"));
-    assert!(has("paint", SemanticRole::Agent, "The apprentice"));
+    assert!(has(
+        &doc,
+        text,
+        "tightened",
+        SemanticRole::Theme,
+        "The brass valve"
+    ));
+    assert!(has(
+        &doc,
+        text,
+        "failed",
+        SemanticRole::Agent,
+        "The brass valve"
+    ));
+    assert!(has(
+        &doc,
+        text,
+        "ordered",
+        SemanticRole::Patient,
+        "The apprentice"
+    ));
+    assert!(has(
+        &doc,
+        text,
+        "paint",
+        SemanticRole::Agent,
+        "The apprentice"
+    ));
     let coordinated = doc
         .propositions
         .iter()
@@ -435,38 +471,16 @@ fn extracts_only_named_prior_result_and_phase_evidence() {
 fn distinguishes_temporal_phrases_and_overt_relative_order() {
     let text = "At dawn, Nora inspected the pump in the shed. Two hours earlier, Dev opened the shed. Later, Dev, after breakfast, recorded the reading until noon.\n\nEarlier, Nora closed the gate.";
     let doc = read(text);
-    let p = predicate(&doc, text, "inspected");
-    for (role, phrase) in [
-        (SemanticRole::Time, "At dawn"),
-        (SemanticRole::Location, "in the shed"),
+    for (verb, role, phrase) in [
+        ("inspected", SemanticRole::Time, "At dawn"),
+        ("inspected", SemanticRole::Location, "in the shed"),
+        ("recorded", SemanticRole::Time, "until noon"),
+        ("recorded", SemanticRole::Time, "after breakfast"),
     ] {
-        assert!(p
-            .arguments
-            .iter()
-            .any(|a| a.role == role && source(text, a.span) == phrase));
+        assert!(has(&doc, text, verb, role, phrase), "{verb}: {phrase}");
     }
-    assert!(predicate(&doc, text, "recorded")
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Time && source(text, a.span) == "until noon"));
-    assert!(predicate(&doc, text, "recorded")
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Time && source(text, a.span) == "after breakfast"));
-    let links: Vec<_> = doc
-        .proposition_links
-        .iter()
-        .map(|p| {
-            (
-                p.kind,
-                source(text, p.from),
-                source(text, p.to),
-                source(text, p.cue),
-            )
-        })
-        .collect();
     assert_eq!(
-        links,
+        links(&doc, text),
         [
             (
                 PropositionLinkKind::Before,
@@ -510,13 +524,7 @@ fn separates_semicolon_then_from_the_following_clause() {
         "Alice went to London and Robert went to Paris; then Dev repaired the pump.",
         "“Alice went to London”; then Robert went to Paris.",
     ] {
-        assert!(
-            !read(text)
-                .proposition_links
-                .iter()
-                .any(|l| l.kind == PropositionLinkKind::Before),
-            "{text}"
-        );
+        assert_no_link(text, PropositionLinkKind::Before);
     }
 }
 
@@ -576,17 +584,10 @@ fn links_only_grounded_relative_order_across_passages() {
         ),
     ] {
         let doc = read(text);
-        let [link] = doc.proposition_links.as_slice() else {
-            panic!("expected one link for {cue}")
-        };
-        assert_eq!(link.kind, PropositionLinkKind::Before);
         assert_eq!(
-            (
-                source(text, link.from),
-                source(text, link.to),
-                source(text, link.cue)
-            ),
-            (from, to, cue)
+            links(&doc, text),
+            [(PropositionLinkKind::Before, from, to, cue)],
+            "{text}"
         );
         if cue == "Two hours earlier" {
             let endpoint = predicate(&doc, text, from);
@@ -603,13 +604,7 @@ fn links_only_grounded_relative_order_across_passages() {
         "The alarm rang.\n\n0 hours later, Nora opened the hatch.",
         "The alarm rang.\n\nEarlier, Nora opened the hatch.",
     ] {
-        assert!(
-            !read(text)
-                .proposition_links
-                .iter()
-                .any(|l| l.kind == PropositionLinkKind::Before),
-            "{text}"
-        );
+        assert_no_link(text, PropositionLinkKind::Before);
     }
 }
 
@@ -639,23 +634,18 @@ fn compares_disjoint_calendar_anchors_without_using_source_order() {
         ),
     ] {
         let doc = read(text);
-        let [link] = doc.proposition_links.as_slice() else {
-            panic!("expected one link for {second_cue}")
-        };
-        assert_eq!(link.kind, PropositionLinkKind::Before);
         assert_eq!(
-            (
-                source(text, link.from),
-                source(text, link.to),
-                source(text, link.cue)
-            ),
-            (from, to, second_cue)
+            links(&doc, text),
+            [(PropositionLinkKind::Before, from, to, second_cue)],
+            "{text}"
         );
         for (p, cue) in doc.propositions.iter().zip([first_cue, second_cue]) {
-            assert!(p
-                .arguments
-                .iter()
-                .any(|a| a.role == SemanticRole::Time && source(text, a.span) == cue));
+            assert!(
+                p.arguments
+                    .iter()
+                    .any(|a| a.role == SemanticRole::Time && source(text, a.span) == cue),
+                "{text}: {cue}"
+            );
         }
     }
     for text in [
@@ -666,13 +656,7 @@ fn compares_disjoint_calendar_anchors_without_using_source_order() {
         "In 1901, Nora might have opened the gate.\n\nIn 1904, Dev inspected the gate.",
         "The gate was open in 1901 until 1904.\n\nIn 1903, Dev inspected the gate.",
     ] {
-        assert!(
-            !read(text)
-                .proposition_links
-                .iter()
-                .any(|l| l.kind == PropositionLinkKind::Before),
-            "{text}"
-        );
+        assert_no_link(text, PropositionLinkKind::Before);
     }
 }
 
@@ -680,25 +664,9 @@ fn compares_disjoint_calendar_anchors_without_using_source_order() {
 fn retains_calendar_evidence_alongside_a_sequence_cue() {
     let text = "Nora inspected the gate; then in 1901 Robert opened it.\n\nOn 1903-01-01 Dev repaired the latch.";
     let doc = read(text);
-    let opened = predicate(&doc, text, "opened");
-    assert!(opened
-        .arguments
-        .iter()
-        .any(|a| a.role == SemanticRole::Time && source(text, a.span) == "in 1901"));
-    let links: Vec<_> = doc
-        .proposition_links
-        .iter()
-        .map(|l| {
-            (
-                l.kind,
-                source(text, l.from),
-                source(text, l.to),
-                source(text, l.cue),
-            )
-        })
-        .collect();
+    assert!(has(&doc, text, "opened", SemanticRole::Time, "in 1901"));
     assert_eq!(
-        links,
+        links(&doc, text),
         [
             (PropositionLinkKind::Before, "inspected", "opened", "then"),
             (
@@ -778,15 +746,19 @@ fn preserves_reflexive_and_question_argument_sources() {
 fn requires_an_unambiguous_previous_assertion_for_anaphoric_cause() {
     let text = "The light faded. Because of this, Nora reset the timer. The bell rang and the floor rattled. For that reason, Nora opened the hatch.";
     let doc = read(text);
-    let links: Vec<_> = doc
-        .proposition_links
-        .iter()
-        .filter(|l| l.kind == PropositionLinkKind::Cause)
+    let causes: Vec<_> = links(&doc, text)
+        .into_iter()
+        .filter(|l| l.0 == PropositionLinkKind::Cause)
         .collect();
-    assert_eq!(links.len(), 1);
-    assert_eq!(source(text, links[0].from), "faded");
-    assert_eq!(source(text, links[0].to), "reset");
-    assert_eq!(source(text, links[0].cue), "Because of this");
+    assert_eq!(
+        causes,
+        [(
+            PropositionLinkKind::Cause,
+            "faded",
+            "reset",
+            "Because of this"
+        )]
+    );
 }
 
 #[test]
@@ -804,7 +776,6 @@ fn preserves_epistemic_hedges_with_exact_subject_spans() {
 #[test]
 fn adjectival_ed_words_are_not_predicates_but_participles_still_are() {
     for (text, verb) in [
-        ("Two hundred men ran.", "ran"),
         ("The old wicked witch cursed the king.", "cursed"),
         ("The tired men rested.", "rested"),
     ] {

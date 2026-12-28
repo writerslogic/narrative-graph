@@ -6,19 +6,15 @@ use crate::{
     Thought, Untruth,
 };
 
-/// Words inside speech that call on the person spoken to.
 #[napi(object)]
 pub struct NapiAddressTerm {
     pub span: Vec<u32>,
     pub character: Option<String>,
-    /// Whether the term itself names `character`; otherwise it is the line's listener.
     pub named: bool,
 }
 
-/// What one line of dialogue does and how it is said.
 #[napi(object)]
 pub struct NapiTurnEvidence {
-    /// The span of the dialogue line, in UTF-16 code units.
     pub utterance: Vec<u32>,
     /// "question", "request", "order", "offer", "promise", "threat", "refusal", "agreement", "denial",
     /// "accusation", "apology", "thanks", "greeting" or "farewell".
@@ -28,28 +24,21 @@ pub struct NapiTurnEvidence {
     pub addressed: Vec<NapiAddressTerm>,
 }
 
-/// Somebody physically there in a scene.
 #[napi(object)]
 pub struct NapiPresence {
     pub character: String,
-    /// The first words that show it: a line spoken, a movement or an act.
     pub evidence: Vec<u32>,
 }
 
-/// A run of paragraphs in one place and time.
 #[napi(object)]
 pub struct NapiScene {
     pub span: Vec<u32>,
-    /// The words that move the story to this time.
     pub time: Option<Vec<u32>>,
-    /// The first place its narration names.
     pub place: Option<Vec<u32>>,
-    /// The character whose mind the narration follows, where one stands out.
     pub viewpoint: Option<String>,
     pub present: Vec<NapiPresence>,
 }
 
-/// Somebody comes into a scene or goes out of it.
 #[napi(object)]
 pub struct NapiMovement {
     pub character: String,
@@ -59,51 +48,41 @@ pub struct NapiMovement {
     pub span: Vec<u32>,
 }
 
-/// Narration that gives what a character thinks, without quotation marks.
 #[napi(object)]
 pub struct NapiThought {
     pub character: String,
-    /// The thought itself.
     pub span: Vec<u32>,
     /// The verb that reports it ("wondered"). Absent when the narration speaks in the character's voice.
     pub cue: Option<Vec<u32>>,
 }
 
-/// A feeling the text puts into words.
 #[napi(object)]
 pub struct NapiFeeling {
     pub character: String,
-    /// A common noun: "fear", "anger", "delight".
     pub emotion: String,
     pub trigger: Vec<u32>,
     pub toward: Option<String>,
-    /// Somebody says so; otherwise the narration does.
     pub spoken: bool,
 }
 
-/// A character learns, knows, lacks or hides a fact.
 #[napi(object)]
 pub struct NapiKnowledgeChange {
     pub character: String,
     /// "learns", "knows", "unaware" or "hides".
     pub step: String,
     pub cue: Vec<u32>,
-    /// The clause that states the fact.
     pub content: Vec<u32>,
 }
 
-/// A lasting quality of a character.
 #[napi(object)]
 pub struct NapiCharacterTrait {
     pub character: String,
     /// "age", "looks", "job", "wealth", "health" or "character".
     pub kind: String,
     pub value: Vec<u32>,
-    /// Somebody says so; otherwise the narration does.
     pub spoken: bool,
 }
 
-/// A thing somebody has, gets or loses.
 #[napi(object)]
 pub struct NapiPossession {
     pub thing: Vec<u32>,
@@ -114,19 +93,15 @@ pub struct NapiPossession {
     pub trigger: Vec<u32>,
 }
 
-/// Something the text itself marks as untrue.
 #[napi(object)]
 pub struct NapiUntruth {
     pub character: String,
     /// "lie", "pretence" or "joke".
     pub kind: String,
-    /// The word that marks it: "lied", "pretended".
     pub cue: Vec<u32>,
-    /// What is said or pretended.
     pub content: Vec<u32>,
 }
 
-/// What turns and scenes show beyond who speaks.
 #[napi(object)]
 pub struct NapiStory {
     pub turns: Vec<NapiTurnEvidence>,

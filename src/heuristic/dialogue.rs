@@ -33,7 +33,6 @@ pub(super) const REPORTING_GAP_BYTES: usize = 180;
 struct Para {
     speakers: Vec<String>,
     pronoun_tags: Vec<String>,
-    // Absolute byte spans in the source.
     vocatives: Vec<(String, usize, usize)>,
     speech: Vec<[usize; 2]>,
     lines: Vec<lines::Line>,
@@ -112,7 +111,6 @@ impl Turn {
                         .push((m.normalized.clone(), start + m.start, start + m.end));
                 }
             } else if m.pronoun && !first_person {
-                // A pronoun borrowed from the preceding sentence can belong to the other turn's reporting tag.
                 if tags_speech(sentence, m, quotes, pack) {
                     para.pronoun_tags.push(m.text.to_lowercase());
                 }
@@ -267,7 +265,6 @@ impl Turn {
     }
 
     fn vote(&mut self, para: &Para) {
-        // “Toni! Toni! Toni!” calls once.
         let names: BTreeSet<&String> = para.vocatives.iter().map(|(n, _, _)| n).collect();
         let names: Vec<String> = names.into_iter().cloned().collect();
         if let Some((last_first_person, last_names)) = self.last_turn.take() {
@@ -318,16 +315,23 @@ pub(super) fn infer_narrator(sentences: &[Sentence<'_>], pack: &LanguagePack) ->
         );
     }
     turn.close_paragraph(true);
-    // Somebody the narration names more often than the talk does is not the one telling it.
     turn.narrator().filter(|name| {
-        let uses = |quoted: bool| {
-            sentences
-                .iter()
-                .flat_map(|s| &s.named)
-                .filter(|m| m.quoted == quoted && m.normalized == *name)
-                .count()
-        };
-        uses(false) <= uses(true)
+        let [mut told, mut said, mut inside] = [0usize; 3];
+        for sentence in sentences {
+            for m in sentence.named.iter().filter(|m| m.normalized == *name) {
+                if m.quoted {
+                    let before = sentence.text[..m.start].trim_end();
+                    said += 1;
+                    inside += usize::from(
+                        before.ends_with(|c: char| c.is_alphanumeric() || ",，".contains(c)),
+                    );
+                } else {
+                    told += 1;
+                }
+            }
+        }
+        // "Ay, sir" comes as often as a name does, but only to open a speech.
+        told <= said && (said < 4 || 4 * inside >= said)
     })
 }
 
@@ -345,7 +349,6 @@ fn solve(
         })
         .collect();
     let tagged: Vec<bool> = anchors.iter().map(Option::is_some).collect();
-    // Either person may speak first after a paragraph of narration.
     let mut breaks: Vec<bool> = turns
         .iter()
         .map(|t| t.speakers.len() > 1 || t.after_narration)
@@ -376,7 +379,6 @@ fn solve(
                         || sides[1 - i % 2].as_ref() == Some(name)
                 }));
         if i == turns.len() || conflict {
-            // Each side needs its own tag before an alternation can propagate speakers.
             let pair = match &sides {
                 [Some(a), Some(b)] if sides_tagged == [true, true] => Some([a.clone(), b.clone()]),
                 _ => None,
@@ -959,14 +961,12 @@ fn speech_tag_span(
 ) -> Option<[usize; 2]> {
     let is_verb = |w: &str| pack.speech_verbs.contains(&w.to_lowercase().as_str());
     let head = sentence[..start].trim_end();
-    // French inversion: “dit-il”, “s'écria-t-elle”.
     let head = if pack.inverted_tags {
         let joined = head.strip_suffix('-').unwrap_or(head);
         joined.strip_suffix("-t").unwrap_or(joined)
     } else if pack.is_english() {
         qualified_name(head, pack).unwrap_or(head)
     } else {
-        // An enclitic pronoun follows its verb: “respondeu-lhe Helena”.
         match head.rsplit_once('-') {
             Some((verb, clitic))
                 if !clitic.is_empty() && clitic.chars().all(char::is_alphabetic) =>
@@ -982,7 +982,6 @@ fn speech_tag_span(
         .unwrap_or("");
     if !previous.is_empty() && is_verb(previous) {
         let mut at = head.len() - previous.len();
-        // The tag “s'écria” includes its elided pronoun.
         if pack.inverted_tags {
             let elided = sentence[..at]
                 .strip_suffix(['\'', '\u{2019}'])

@@ -338,7 +338,6 @@ fn plain_nested_quotes(
             }
         }
     }
-    // An unresolved end still limits where the outer participants can be grounded.
     if let Some(start) = open {
         ranges.push([offset + start, offset + body.len()]);
     }
@@ -486,7 +485,6 @@ pub(super) fn reading(
     let turns = crate::parallel::ranges(lines.len(), threads, |range| {
         let mut earlier_frequency = earlier.then(|| vec![0u8; people.frequency.len()]);
         let mut observed = 0;
-        // How often each character was named before this line ended.
         let mut observe = |i: usize, frequency: &mut Vec<u8>| {
             while let Some(mention) = people
                 .names
@@ -1259,7 +1257,6 @@ fn shortlist(
         }
     }
     if scope != Reading::Baseline {
-        // An explicit address keeps a participant in play across a long intervening utterance.
         let start_turn = scene.start.max(i.saturating_sub(4));
         let end_turn = scene.end.min(i + 5);
         for (offset, nearby) in evidence[start_turn..end_turn].iter().enumerate() {
@@ -1335,7 +1332,6 @@ fn shortlist(
     }
     let mut shortlist = Vec::with_capacity(candidates.len() + 1);
     for (id, c) in candidates {
-        // A person merely talked about has no evidence of participating in this exchange.
         if scope != Reading::Baseline
             && c.in_quote
             && !c.address

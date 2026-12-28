@@ -758,7 +758,6 @@ impl<'t> Anaphora<'t> {
         }
     }
 
-    // An anaphoric object needs a preceding source noun phrase to establish what changed hands.
     fn referent(
         &self,
         at: usize,

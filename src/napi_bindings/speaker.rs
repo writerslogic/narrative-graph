@@ -33,7 +33,6 @@ pub fn speaker_model_from_bytes(
         .map_err(model_failure)
 }
 
-/// Returns the analysis as JSON with UTF-16 offsets into `text`.
 #[napi]
 pub fn analyze_speakers_napi(
     #[napi(ts_arg_type = "unknown")] model: &External<SpeakerModel>,

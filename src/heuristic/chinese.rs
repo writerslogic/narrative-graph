@@ -223,7 +223,6 @@ const OPENERS: &[char] = &['“', '「', '『', '‘'];
 const CLOSERS: &[char] = &['”', '」', '』', '’'];
 const TERMINATORS: &[char] = &['。', '．', '！', '？', '!', '?', '…'];
 
-// Keep original UTF-8 byte ranges when dropping indentation and line breaks.
 #[derive(Default)]
 struct Paragraph {
     chars: Vec<char>,
@@ -281,8 +280,6 @@ pub(super) fn read(
             }
         }
         let mut remaining_quotes = ranges.as_slice();
-        // Mentions are sorted and sentences come in order, so one cursor
-        // walks both.
         let mut next = 0;
         for (from, to) in sentences(&para.chars) {
             while next < mentions.len() && mentions[next].start < from {
@@ -630,7 +627,6 @@ fn attribution<'m>(
         return None;
     }
     let end = tag_end(chars, from, open);
-    // A pair counts when its listener ends at the tag or a speech verb before it ends it.
     let reach = SPEECH_VERBS
         .iter()
         .map(|v| v.chars().count())
@@ -675,7 +671,6 @@ fn attribution<'m>(
             });
         starts_clause
             && match directed {
-                // 和 and 跟 may coordinate two speakers.
                 Some((a, b)) => !matches!(skip_adverbs(&chars[a.end..b.start]), ['和' | '跟']),
                 None => matches!(
                     skip_adverbs(&chars[m.end..verb.unwrap_or(end)]),
@@ -785,7 +780,6 @@ impl Quotation<'_> {
         out
     }
 
-    // A whole clause either states who holds a role or names its holder.
     fn role(
         &self,
         chars: &[char],
@@ -1217,21 +1211,5 @@ mod lookup_tests {
             speech_seen += fast.matches("speaks_to").count();
         }
         assert!(speech_seen > 50, "the passages exercised too little speech");
-    }
-
-    /// Wall-clock only; run with `--ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn vocatives_in_one_comma_only_sentence() {
-        for units in [20_000usize, 40_000, 80_000] {
-            let text = "王夫人說道：「李先生，」，".repeat(units);
-            let started = std::time::Instant::now();
-            let document = analyze_document(&text, &options()).unwrap();
-            eprintln!(
-                "vocatives: {units} units, {} lines, {:?}",
-                document.dialogue.lines.len(),
-                started.elapsed()
-            );
-        }
     }
 }

@@ -734,8 +734,24 @@ mod tests {
             .lines
     }
 
+    fn one_line(text: &str, merging: QuoteMerging) -> DialogueLine {
+        let mut lines = lines(text, merging);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        lines.remove(0)
+    }
+
+    fn pieces<'a>(text: &'a str, line: &DialogueLine) -> Vec<&'a str> {
+        let spans = line.spoken_spans.iter();
+        spans.map(|&[a, b]| &text[a..b]).collect()
+    }
+
+    fn tag<'a>(text: &'a str, line: &DialogueLine) -> &'a str {
+        let [a, b] = line.tag_span.expect("source attribution");
+        &text[a..b]
+    }
+
     #[test]
-    fn an_independently_reported_fragment_retains_its_own_source() {
+    fn a_separate_report_keeps_its_own_line_and_speaker() {
         for reporter in ["Nora", "she"] {
             let text = format!("“I need help,” Nora said, “so do I,” {reporter} replied.");
             let lines = lines(&text, QuoteMerging::Reconstructed);
@@ -743,8 +759,17 @@ mod tests {
                 .iter()
                 .map(|line| &text[line.span[0]..line.span[1]])
                 .collect();
-            assert_eq!(actual, ["“I need help,”", "“so do I,”"]);
+            assert_eq!(actual, ["“I need help,”", "“so do I,”"], "{reporter}");
         }
+        let text = "“Wait,” Nora said, “Go!” Dev demanded.";
+        let lines = lines(text, QuoteMerging::Reconstructed);
+        let [first, second] = lines.as_slice() else {
+            panic!("{lines:?}")
+        };
+        assert_eq!(first.speaker.as_deref(), Some("nora"));
+        assert_eq!(second.speaker.as_deref(), Some("dev"));
+        assert_eq!(first.spoken_spans.len(), 1);
+        assert_eq!(second.spoken_spans.len(), 1);
     }
 
     #[test]
@@ -752,18 +777,12 @@ mod tests {
         for (open, close) in [('‘', '’'), ('\'', '\'')] {
             let spoken = format!("{open}I can't carry James{close} bags,{close}");
             let text = format!("{open}Red River{close} was her novel. The label read {open}fragile{close}.\n\n{spoken} she said.");
-            let output = lines(&text, QuoteMerging::Reconstructed);
-            let [line] = output.as_slice() else {
-                panic!("{output:?}")
-            };
+            let line = one_line(&text, QuoteMerging::Reconstructed);
             assert_eq!(&text[line.span[0]..line.span[1]], spoken);
             assert!(line.tag_span.is_none());
         }
         let text = "“Red River” was her novel.\n\n“Safe” was a word she hated.\n\n“Are we safe?”";
-        let output = lines(text, QuoteMerging::Reconstructed);
-        let [line] = output.as_slice() else {
-            panic!("{output:?}")
-        };
+        let line = one_line(text, QuoteMerging::Reconstructed);
         assert_eq!(&text[line.span[0]..line.span[1]], "“Are we safe?”");
     }
 
@@ -773,51 +792,29 @@ mod tests {
         let original = lines(text, QuoteMerging::Continuation);
         assert!(!original.iter().any(|line| line.span[1] == text.len()));
 
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        let pieces: Vec<_> = line
-            .spoken_spans
-            .iter()
-            .map(|&[a, b]| &text[a..b])
-            .collect();
-        assert_eq!(pieces, ["“Résumé,”", "“à demain.”"]);
+        let line = one_line(text, QuoteMerging::Reconstructed);
+        assert_eq!(pieces(text, &line), ["“Résumé,”", "“à demain.”"]);
         assert_eq!(line.speaker.as_deref(), Some("nora"));
-        let [a, b] = line.tag_span.expect("source attribution");
-        assert_eq!(&text[a..b], "Nora said");
+        assert_eq!(tag(text, &line), "Nora said");
     }
 
     #[test]
     fn a_framed_narrative_action_can_interrupt_the_same_sentence() {
         let text = "“Éva,” the traveller straightened her coat, “would know.”";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        assert_eq!(
-            line.spoken_spans
-                .iter()
-                .map(|&[a, b]| &text[a..b])
-                .collect::<Vec<_>>(),
-            ["“Éva,”", "“would know.”"]
-        );
+        let line = one_line(text, QuoteMerging::Reconstructed);
+        assert_eq!(pieces(text, &line), ["“Éva,”", "“would know.”"]);
         assert!(line.tag_span.is_none());
     }
 
     #[test]
     fn a_unique_described_reporter_supplies_a_speaker_candidate() {
         let text = "“The latch broke,” the old sailor replied.";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
+        let line = one_line(text, QuoteMerging::Reconstructed);
         assert_eq!(line.speaker.as_deref(), Some("the old sailor"));
-        let [a, b] = line.tag_span.expect("source attribution");
-        assert_eq!(&text[a..b], "the old sailor replied");
+        assert_eq!(tag(text, &line), "the old sailor replied");
 
         let repeated = "The old sailor left.\n\n“The latch broke,” the old sailor replied.";
-        assert!(self::lines(repeated, QuoteMerging::Reconstructed)
+        assert!(lines(repeated, QuoteMerging::Reconstructed)
             .iter()
             .all(|line| line.speaker.as_deref() == Some("the old sailor")));
     }
@@ -826,18 +823,14 @@ mod tests {
     fn distinguishes_self_directed_thought_from_audible_speech() {
         let text =
             "“I must go,” she said to herself. “No one will miss me.”\n\n“Stay,” Nora said aloud.";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        let [a, b] = line.span;
-        assert_eq!(&text[a..b], "“Stay,”");
+        let line = one_line(text, QuoteMerging::Reconstructed);
+        assert_eq!(&text[line.span[0]..line.span[1]], "“Stay,”");
         assert_eq!(line.speaker.as_deref(), Some("nora"));
         for text in [
             "“Wait here,” Dev said to himself aloud.",
             "“Wait here,” Dev murmured to himself.",
         ] {
-            assert_eq!(self::lines(text, QuoteMerging::Reconstructed).len(), 1);
+            assert_eq!(lines(text, QuoteMerging::Reconstructed).len(), 1, "{text}");
         }
     }
 
@@ -845,37 +838,12 @@ mod tests {
     fn reads_double_dashes_as_interruption_punctuation() {
         let text =
             "“I was waiting,” Éva said--“just outside”--she tapped the wall--“by the window.”";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
+        let line = one_line(text, QuoteMerging::Reconstructed);
         assert_eq!(
-            line.spoken_spans
-                .iter()
-                .map(|&[a, b]| &text[a..b])
-                .collect::<Vec<_>>(),
+            pieces(text, &line),
             ["“I was waiting,”", "“just outside”", "“by the window.”"]
         );
         assert_eq!(line.speaker.as_deref(), Some("éva"));
-    }
-
-    #[test]
-    fn repeated_openers_continue_unclosed_paragraph_speech() {
-        let text = "Nora said: “We waited a long time.\n\n“Then the río flooded.”";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        let pieces: Vec<_> = line
-            .spoken_spans
-            .iter()
-            .map(|&[a, b]| &text[a..b])
-            .collect();
-        assert_eq!(
-            pieces,
-            ["“We waited a long time.", "“Then the río flooded.”"]
-        );
-        assert_eq!(line.speaker.as_deref(), Some("nora"));
     }
 
     #[test]
@@ -920,44 +888,19 @@ mod tests {
                 let mut paragraphs = vec!["“We waited."; count - 1];
                 paragraphs.push("“Then we left.”");
                 let text = format!("Nora said: {}", paragraphs.join(gap));
-                let result = lines(&text, QuoteMerging::Reconstructed);
-                let [line] = result.as_slice() else {
-                    panic!("{result:?}")
-                };
-                let spoken: Vec<_> = line
-                    .spoken_spans
-                    .iter()
-                    .map(|&[a, b]| &text[a..b])
-                    .collect();
-                assert_eq!(spoken, paragraphs);
+                let line = one_line(&text, QuoteMerging::Reconstructed);
+                assert_eq!(pieces(&text, &line), paragraphs);
                 assert_eq!(line.speaker.as_deref(), Some("nora"));
             }
         }
     }
 
     #[test]
-    fn a_separate_report_keeps_a_new_speaker_distinct() {
-        let text = "“Wait,” Nora said, “Go!” Dev demanded.";
-        let lines = lines(text, QuoteMerging::Reconstructed);
-        let [first, second] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
-        assert_eq!(first.speaker.as_deref(), Some("nora"));
-        assert_eq!(second.speaker.as_deref(), Some("dev"));
-        assert_eq!(first.spoken_spans.len(), 1);
-        assert_eq!(second.spoken_spans.len(), 1);
-    }
-
-    #[test]
     fn the_guard_allows_a_new_named_reporting_clause() {
         let text = "Nora waited. “Go,” Dev said.";
-        let lines = lines(text, QuoteMerging::Guarded);
-        let [line] = lines.as_slice() else {
-            panic!("{lines:?}")
-        };
+        let line = one_line(text, QuoteMerging::Guarded);
         assert_eq!(line.speaker.as_deref(), Some("dev"));
-        let [a, b] = line.tag_span.expect("new source attribution");
-        assert_eq!(&text[a..b], "Dev said");
+        assert_eq!(tag(text, &line), "Dev said");
     }
 
     #[test]
@@ -1057,17 +1000,6 @@ mod tests {
     }
 
     #[test]
-    fn a_title_alone_or_a_described_name_reports_a_line() {
-        let text = "Professor de Worms sat down. “It is late,” said the Professor.\n\n\
-                    “Then go home,” said the burly Moze.";
-        assert_eq!(
-            speaker_of(text, "It is late").as_deref(),
-            Some("professor_de_worms")
-        );
-        assert_eq!(speaker_of(text, "Then go home").as_deref(), Some("moze"));
-    }
-
-    #[test]
     fn a_person_seen_acting_beside_speech_can_say_it() {
         let text = "I knocked at the lodge. An old woman came and opened the door.\n\n\
                     “What do you want?” she said.";
@@ -1079,9 +1011,17 @@ mod tests {
     }
 
     #[test]
-    fn a_question_and_its_answer_in_one_paragraph_have_two_speakers() {
-        let text = "Anna asked, “Is it far?” Peter said, “Not very.”";
-        assert_eq!(speaker_of(text, "Is it far").as_deref(), Some("anna"));
-        assert_eq!(speaker_of(text, "Not very").as_deref(), Some("peter"));
+    fn each_report_names_the_speaker_of_its_own_line() {
+        let titled = "Professor de Worms sat down. “It is late,” said the Professor.\n\n\
+                      “Then go home,” said the burly Moze.";
+        let exchange = "Anna asked, “Is it far?” Peter said, “Not very.”";
+        for (text, words, speaker) in [
+            (titled, "It is late", "professor_de_worms"),
+            (titled, "Then go home", "moze"),
+            (exchange, "Is it far", "anna"),
+            (exchange, "Not very", "peter"),
+        ] {
+            assert_eq!(speaker_of(text, words).as_deref(), Some(speaker), "{words}");
+        }
     }
 }

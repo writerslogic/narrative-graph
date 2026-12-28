@@ -340,16 +340,6 @@ state.
 content comparison. Use each occurrence's original predicate and source
 revision as its identity.
 
-### Narrative Lens
-
-The frozen projector consumes `events`, `knowledge`, and `timeline`.
-Upgrading the package alone preserves that path. A proposition-aware
-projector needs to map explicit supported roles and link endpoints to Lens
-facts and premises, retain attribution and stance, and resolve each anchor
-to an exact scene-local source span. Keep the inference engine unchanged
-when evaluating the projection. The evaluation harness exercises the
-existing annotation input as a separate mapping condition. [Evaluation](./EVALUATION.md)
-
 ### Supplying coreference and speakers
 
 Pass identities resolved elsewhere, such as `narrative-multitask` output, as the
@@ -497,18 +487,18 @@ text or evidence changed and returns `{ read, added, changed, removed }`. Apply
 text before them changes, so an edited chapter can report facts as `changed` for
 position alone. In Rust, use `Series::refresh_all`, or `refresh_chapter` for one.
 
-### StoryLogic
+### Storing evidence
 
-Use a release that includes the documented document-analysis fields.
-The existing paragraph importer gates document analysis on its legacy
-knowledge and state-end prefilters. Read propositions through the document
-path independently of those prefilters. Persist the source key, revision,
-window origin, and local spans. If the importer chunks a paragraph into
-smaller parts, analyze the complete paragraph to retain supported
-cross-sentence links. Translate both endpoints before storing them. Enable
-automatic use of a new role or link only when its projection is validated
-for reader visibility and temporal scope.
+Store the source key, its revision, the window's origin and the local spans with every record. If an
+importer cuts a paragraph into smaller parts, analyze the complete paragraph, since links can cross
+sentences, and translate both endpoints before storing them. When markup is masked before the call,
+spans address the masked text, so keep the map back to the source. Install saved evidence only if the
+source revision still matches.
 
+To see why a line got its speaker, run `narrative-graph document manuscript.txt --speaker-candidates`.
+It prints the document and one trace row per line, matched by `span`: `candidates` holds character ids
+with their features, a null id stands for no answer, and `reporting_subject` marks the subject of the
+reporting clause.
 
 ## Story evidence
 
@@ -534,8 +524,6 @@ confidence yet, so treat an entry as evidence to check against its span.
 
 ### Reading voice, causality and knowledge together
 
-[Consumer contracts](./GRAPH_CONSUMERS.md)
-
 Use `DocumentAnalysis` from the existing document or chapter entry point. Rust and JavaScript
 expose the same voice fields and role-resolution variants. On Node, use `text.slice(...span)`.
 Older saved documents without voice evidence load with an empty `voices` array.
@@ -545,12 +533,11 @@ assignments, each of which can itself include several people. `unknown`, `absent
 `not_applicable` are explicit outcomes. If the engine leaves out a role, it reached no conclusion
 about it. Preserve this distinction in exports and in review interfaces.
 
-- Narrative Lens can pair `story.knowledge` and clause spans with `propositions` for attribution and
-  modality. Use `proposition_links` for causal and temporal relations. Resolve `from` and `to`
+- Pair `story.knowledge` and clause spans with `propositions` for attribution and modality. Use `proposition_links` for causal and temporal relations. Resolve `from` and `to`
   against proposition predicate spans before drawing a conclusion.
-- StoryLogic can persist voice evidence alongside those same source anchors. Preserve the document
-  revision and use the chapter-relative spans when opening an editor location.
-- BluePencil can highlight the ranges in `content`, `reporting`, and `roles[].evidence`.
+- Store voice evidence with the same source anchors and the document revision. Chapter-relative spans
+  open the right place in an editor.
+- An editor can highlight the ranges in `content`, `reporting`, and `roles[].evidence`.
   For a projected speaker or listener, consult the matching dialogue line for any measured confidence.
 
 The dependency-free reader supplies dialogue roles, reported thought, and explicit local writing
@@ -824,40 +811,60 @@ for (const quote of analysis.quotes) {
 }
 ```
 
+## Narrative model
+
+`NarrativeModel` (Rust feature `model`) runs [`Writerslogic/narrative-multitask`](https://huggingface.co/Writerslogic/narrative-multitask),
+revision `v2`. It finds named and described people, links pronouns and aliases into characters, and
+names a speaker for each quotation the caller supplies. `NarrativeModel::load` checks the export
+against the SHA-256 digests in its `manifest.json`, and `NarrativeModel::analyze(text, quotes)`
+returns the characters with a confidence for every link.
+
+```bash
+cargo run --release --features model --example narrative_model -- /path/to/export chapter.txt
+```
+
 ## CLI
 
 ```bash
-cargo install narrative-graph --features cli
+cargo install narrative-graph --features cli,model
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
-narrative-graph document chapter.txt
 narrative-graph extract chapter.txt --selection high-precision
+narrative-graph extract chapter.txt --format graphml > graph.graphml
+narrative-graph document chapter.txt
+narrative-graph document chapter.txt --ask http://127.0.0.1:8080
 ```
 
-Reads a file (or `-` for stdin) and writes candidates as `text` (default) or
-`json` to stdout — useful for a shell pipeline or a CI check without
-embedding the library.
+`extract` reads a file, or `-` for stdin, and writes relations as `text` (the default), `json`,
+`dot` or `graphml`. In the two graph formats each edge carries its relation, is weighted by the
+number of supporting spans, and is marked when the fact is denied.
 
-## Feeding a downstream store
+`document` writes the full analysis as JSON. With `--ask` it writes the first result at once, puts
+the uncertain speakers to the model server at that address, and writes the refined result as a second
+line. Any server with an OpenAI-style chat endpoint works, such as `llama-server`; without one you
+get the first result twice and a warning.
 
-`TripleCandidate` / `NapiTripleCandidate` are plain `(subject, relation,
-object)` facts with no opinion on storage. The shape lines up directly with
-a relational-fact store's write API — for example
-[`holographic-memory`](https://github.com/writerslogic/holographic-memory)'s
-`memorizeTriplet(id, subject, relation, object)`:
+The command line takes no aliases, so in Chinese text it finds only names written with a title
+(王夫人); bare given names such as 黛玉 need `aliases` through the library.
+
+`extract --model /path/to/checkpoint` adds a relation model of your own to the English rules.
+[Training and evaluation](../tests/corpus/README.md#local-student)
+
+## Storing the facts
+
+A candidate is a plain `(subject, relation, object)` fact, so any store will do. With the SQLite that
+comes with Node 22:
 
 ```js
+const { DatabaseSync } = require('node:sqlite')
 const { extractCandidateTriplesNapi } = require('narrative-graph')
-const { HolographicMemorySystem } = require('holographic-memory')
 
-const hms = new HolographicMemorySystem(16384, './storage', { meaningEnabled: true })
-
-const candidates = extractCandidateTriplesNapi(chapterText, { minConfidence: 0.7 })
-for (const [i, c] of candidates.entries()) {
-  await hms.memorizeTriplet(`fact-${i}`, c.subject, c.relation, c.object)
+const db = new DatabaseSync('facts.db')
+db.exec('CREATE TABLE IF NOT EXISTS fact (subject, relation, object, confidence, rule, start, end)')
+const insert = db.prepare('INSERT INTO fact VALUES (?, ?, ?, ?, ?, ?, ?)')
+for (const c of extractCandidateTriplesNapi(chapterText, { minConfidence: 0.7 })) {
+  insert.run(c.subject, c.relation, c.object, c.confidence, c.rule, ...c.span)
 }
 ```
 
-narrative-graph does not depend on `holographic-memory`, or on any store —
-this is one integration pattern, not a requirement. Filter on `confidence`
-before writing, and keep `span`/`rule` alongside the fact in your own store
-if you need to show provenance or support later correction.
+Keep the span and the rule with each fact, so that a reader can check it and a later correction can
+find it.

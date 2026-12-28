@@ -457,6 +457,12 @@ mod tests {
         }
     }
 
+    /// `count` distinct words, `w0` onwards.
+    fn words(count: usize) -> String {
+        let words: Vec<_> = (0..count).map(|i| format!("w{i}")).collect();
+        words.join(" ")
+    }
+
     fn one_hot(labels: &[usize], width: usize) -> Vec<f32> {
         labels
             .iter()
@@ -476,11 +482,7 @@ mod tests {
 
     #[test]
     fn windows_cut_at_the_training_length_and_keep_only_enclosed_spans() {
-        let text: String = (0..WINDOW + 3)
-            .map(|i| format!("w{i}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let tokens = tokens(&text);
+        let tokens = tokens(&words(WINDOW + 3));
         let word = |i: usize| tokens.offsets[i];
         let straddling = (word(WINDOW - 1).0, word(WINDOW).1);
         let mentions = [word(0), word(5), straddling, word(WINDOW + 1)];
@@ -513,11 +515,7 @@ mod tests {
 
     #[test]
     fn a_quotation_is_planned_only_when_it_fits_one_window() {
-        let text: String = (0..WINDOW + 2)
-            .map(|i| format!("w{i}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let tokens = tokens(&text);
+        let tokens = tokens(&words(WINDOW + 2));
         for length in [WINDOW - 1, WINDOW, WINDOW + 1] {
             let quote = (tokens.offsets[0].0, tokens.offsets[length - 1].1);
             let plans = plan_windows(&tokens, &[], &[quote], WINDOW).unwrap();
@@ -528,11 +526,7 @@ mod tests {
 
     #[test]
     fn a_window_holds_at_most_the_span_limit() {
-        let text: String = (0..WINDOW_SPAN_LIMIT + 1)
-            .map(|i| format!("w{i}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let tokens = tokens(&text);
+        let tokens = tokens(&words(WINDOW_SPAN_LIMIT + 1));
         for count in [
             WINDOW_SPAN_LIMIT - 1,
             WINDOW_SPAN_LIMIT,

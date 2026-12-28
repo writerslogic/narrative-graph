@@ -217,7 +217,6 @@ impl<'a> Page<'a> {
             if let Some(&mention) = self.starts.get(&sentence.words[i][0]) {
                 let next = sentence.words.iter().find(|w| w[0] >= mention.span[1]);
                 let word = self.lower(mention.span);
-                // "his" and "her brother" point at something the person has.
                 let owns = matches!(
                     word.as_ref(),
                     "his" | "my" | "your" | "their" | "our" | "its"
@@ -304,7 +303,6 @@ pub(super) fn words(text: &str, [start, end]: Span) -> impl Iterator<Item = Span
             at += text[at..end].find(is_word)?;
             let begin = at;
             at += text[at..end].find(|c| !is_word(c)).unwrap_or(end - at);
-            // "then--I" is two words, and a quotation mark is none.
             if let Some(dash) = text[begin..at].find("--") {
                 at = begin + dash + 2;
                 if dash > 0 {

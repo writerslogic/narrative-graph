@@ -262,7 +262,6 @@ fn validate_graph(model: &TypedModel) -> Result<(Vec<String>, [usize; 4]), Failu
                 .map_or_else(|| model.node(outlet.node).name.clone(), str::to_string)
         })
         .collect();
-    // Outputs are located by name; an export without names keeps profile order.
     let named = OUTPUT_NAMES
         .iter()
         .all(|name| output_names.iter().any(|actual| actual == name));

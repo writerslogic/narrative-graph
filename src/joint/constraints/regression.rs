@@ -28,6 +28,36 @@ fn profile(id: &str, aliases: &[&str], gender: Option<Gender>) -> CharacterProfi
     }
 }
 
+fn line(speaker: Option<&str>, listener: Option<&str>, span: Span, spoken: Span) -> DialogueLine {
+    DialogueLine {
+        speaker: speaker.map(str::to_owned),
+        listener: listener.map(str::to_owned),
+        span,
+        spoken_spans: vec![spoken],
+        tag_span: None,
+        supplied: false,
+        confidence: None,
+        listener_confidence: None,
+        possible_speakers: Vec::new(),
+    }
+}
+
+/// A line by `speaker` of the words `quote`, inside curly marks.
+fn quoted_line(text: &str, speaker: Option<&str>, quote: &str) -> DialogueLine {
+    let span = bytes(text, &format!("“{quote}”"), 0);
+    line(speaker, None, span, bytes(text, quote, 0))
+}
+
+fn prepare(passage: &mut Passage) {
+    crate::joint::prepare_identities(
+        passage,
+        &Default::default(),
+        &Default::default(),
+        true,
+        true,
+    );
+}
+
 fn passage<'a>(
     source: &'a Source<'a>,
     characters: Vec<CharacterProfile>,
@@ -186,17 +216,6 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
     let narrative_my = span("My", 0);
     let ada_i = span("I", 1);
     let nora_i = span("I", 2);
-    let line = |speaker: &str, quote: &str| DialogueLine {
-        speaker: Some(speaker.to_owned()),
-        listener: None,
-        span: bytes(text, &format!("“{quote}”"), 0),
-        spoken_spans: vec![bytes(text, quote, 0)],
-        tag_span: None,
-        supplied: false,
-        confidence: None,
-        listener_confidence: None,
-        possible_speakers: Vec::new(),
-    };
     let passage = passage(
         &source,
         vec![
@@ -207,7 +226,10 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
             mention(text, "Ada Reed", 0, "ada"),
             mention(text, "Nora Mills", 0, "nora"),
         ],
-        vec![line("ada", "I will wait."), line("nora", "I will leave.")],
+        vec![
+            quoted_line(text, Some("ada"), "I will wait."),
+            quoted_line(text, Some("nora"), "I will leave."),
+        ],
     );
     assert!(!passage.quoted(narrative_i[0]));
     assert!(passage.quoted(ada_i[0]));
@@ -228,17 +250,6 @@ fn narrated_first_person_does_not_absorb_independently_tagged_quote_speakers() {
 fn a_reporting_colon_belongs_to_the_quote_it_introduces() {
     let text = "Lucy rose to her feet, exclaiming: “I refuse.” Miss Bartlett said, with more restraint: “We will see.”";
     let source = Source::new(text);
-    let line = |quote: &str| DialogueLine {
-        speaker: None,
-        listener: None,
-        span: bytes(text, &format!("“{quote}”"), 0),
-        spoken_spans: vec![bytes(text, quote, 0)],
-        tag_span: None,
-        supplied: false,
-        confidence: None,
-        listener_confidence: None,
-        possible_speakers: Vec::new(),
-    };
     let mut passage = passage(
         &source,
         vec![
@@ -249,7 +260,10 @@ fn a_reporting_colon_belongs_to_the_quote_it_introduces() {
             mention(text, "Lucy", 0, "lucy"),
             mention(text, "Miss Bartlett", 0, "bartlett"),
         ],
-        vec![line("I refuse."), line("We will see.")],
+        vec![
+            quoted_line(text, None, "I refuse."),
+            quoted_line(text, None, "We will see."),
+        ],
     );
     assert_eq!(passage.name_tag(0), Some("bartlett"));
     passage.directional_tags = true;
@@ -269,13 +283,7 @@ fn narrator_and_reporting_roles_are_bound_before_encoding() {
     let mut passage = Passage::new(&source, &document).unwrap();
     passage.directional_tags = true;
     passage.expand(true);
-    crate::joint::prepare_identities(
-        &mut passage,
-        &Default::default(),
-        &Default::default(),
-        true,
-        true,
-    );
+    prepare(&mut passage);
     let narrator = passage.narrator.as_deref().unwrap();
     assert_eq!(narrator, "éva_reed");
     let utterances = passage
@@ -316,50 +324,58 @@ fn narrator_and_reporting_roles_are_bound_before_encoding() {
 
 #[test]
 fn whoever_the_story_names_is_not_the_one_who_tells_it() {
-    // Three times somebody calls out a name next to a line of the narrator's.
-    let turn = "“Hurry, Hastings.”\n\n“I am coming,” I said.\n\n";
-    for (narration, teller) in [("", "hastings"), ("Hastings left. ", "narrator")] {
-        let text = format!("{}{}", narration.repeat(3), turn.repeat(3));
+    let answer = "“I am coming,” I said.\n\n";
+    for (narration, unnamed, teller) in [
+        ("", 0, "hastings"),
+        ("Hastings left. ", 0, "narrator"),
+        ("", 4, "narrator"),
+    ] {
+        let text = format!(
+            "{}{}{}",
+            narration.repeat(3),
+            format!("“Hurry, Hastings.”\n\n{answer}").repeat(3),
+            format!("“Hurry, sir.”\n\n{answer}").repeat(unnamed),
+        );
         let source = Source::new(&text);
         let mut lines = Vec::new();
-        for i in 0..3 {
-            for (quote, speaker, listener) in [
-                ("Hurry, Hastings.", None, Some("hastings")),
-                ("I am coming,", Some("narrator"), None),
+        for i in 0..3 + unnamed {
+            let (call, nth, listener) = if i < 3 {
+                ("Hurry, Hastings.", i, "hastings")
+            } else {
+                ("Hurry, sir.", i - 3, "narrator")
+            };
+            for (quote, nth, speaker, listener) in [
+                (call, nth, None, Some(listener)),
+                ("I am coming,", i, Some("narrator"), None),
             ] {
-                let spoken = bytes(&text, quote, i);
-                lines.push(DialogueLine {
-                    speaker: speaker.map(str::to_owned),
-                    listener: listener.map(str::to_owned),
-                    span: [spoken[0] - '“'.len_utf8(), spoken[1] + '”'.len_utf8()],
-                    spoken_spans: vec![spoken],
-                    tag_span: None,
-                    supplied: false,
-                    confidence: None,
-                    listener_confidence: None,
-                    possible_speakers: Vec::new(),
-                });
+                let spoken = bytes(&text, quote, nth);
+                lines.push(line(
+                    speaker,
+                    listener,
+                    [spoken[0] - '“'.len_utf8(), spoken[1] + '”'.len_utf8()],
+                    spoken,
+                ));
             }
         }
         let uses = text.matches("Hastings").count();
+        let mut mentions: Vec<_> = (0..uses)
+            .map(|i| mention(&text, "Hastings", i, "hastings"))
+            .collect();
+        let mut stray = mention(&text, "I said", 0, "hastings");
+        stray.kind = MentionKind::Pronoun;
+        stray.span[1] = stray.span[0] + 1;
+        mentions.push(stray);
+        mentions.sort_by_key(|m| m.span);
         let mut passage = passage(
             &source,
             vec![
                 profile("hastings", &["Hastings"], None),
                 profile("narrator", &[], None),
             ],
-            (0..uses)
-                .map(|i| mention(&text, "Hastings", i, "hastings"))
-                .collect(),
+            mentions,
             lines,
         );
-        crate::joint::prepare_identities(
-            &mut passage,
-            &Default::default(),
-            &Default::default(),
-            true,
-            true,
-        );
+        prepare(&mut passage);
         assert_eq!(passage.narrator.as_deref(), Some(teller));
     }
 }
@@ -407,27 +423,11 @@ fn every_explicit_speaker_fits_a_long_window_roster() {
             let span = [start, start + "“Yes,”".len()];
             characters.push(profile(&name, &[&name], None));
             mentions.push(mention(&text, &name, 0, &name));
-            lines.push(DialogueLine {
-                speaker: None,
-                listener: None,
-                span,
-                spoken_spans: vec![span],
-                tag_span: None,
-                supplied: false,
-                confidence: None,
-                listener_confidence: None,
-                possible_speakers: Vec::new(),
-            });
+            lines.push(line(None, None, span, span));
         }
         let source = Source::new(&text);
         let mut passage = passage(&source, characters, mentions, lines);
-        crate::joint::prepare_identities(
-            &mut passage,
-            &Default::default(),
-            &Default::default(),
-            true,
-            true,
-        );
+        prepare(&mut passage);
         let scenes = passage
             .expand_and_encode(
                 &tokenizer,

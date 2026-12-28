@@ -1,45 +1,31 @@
 # Languages
 
-Narrative Graph, BluePencil and Narrative Lens take the prose's language as a BCP 47 tag
-(`Language::from_tag` here, `AnalysisConfig::language` and `[project] language` in BluePencil,
-`configuration.language` in Lens). A rule that cannot read a language abstains instead of
-reporting English-calibrated findings.
+`Options.language` (`language` in Node, `--language` on the command line) takes the text's language;
+`Language::from_tag` reads a BCP 47 tag.
 
 ## Support
 
-| Language | Narrative Graph reader | BluePencil rules | Lens rules |
-| --- | --- | --- | --- |
-| English | full | all | all |
-| Spanish | pack, raya dialogue | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| Portuguese | pack, travessão dialogue | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| Italian | pack, dash dialogue | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| German | pack, capitalized-noun guard | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| French | pack, elisions, inverted tags, dash dialogue | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| Dutch, Swedish, Russian, Indonesian | English reader as fallback | rhythm, starters, echoes, repetition | whitespace, lexicon, pacing |
-| Chinese | `chinese.rs` | none (no spaces between words) | whitespace, lexicon |
-| Other languages | English reader as fallback | rhythm, starters; none in zh, ja, th, lo, km, my | whitespace, lexicon, pacing (not in zh, ja, th, lo, km, my) |
+| Language | Reader |
+| --- | --- |
+| English | full |
+| Spanish | relations, propositions, raya dialogue |
+| Portuguese | relations, propositions, travessão dialogue |
+| Italian | relations, propositions, dash dialogue |
+| German | relations, propositions, capitalized-noun guard |
+| French | relations, propositions, elisions, inverted tags, dash dialogue |
+| Chinese | relations and dialogue with its own reader (`src/heuristic/chinese.rs`) |
+| Others | the English reader as a fallback |
 
-The packs live in `src/heuristic/pack/`. Echoes and repetition use the language's Snowball stop
-words. BluePencil reads names and dialogue with the reader for the language, so a German noun is
-not taken for a name and still counts as an echo. Its `check` and `report` commands list the
-metrics a language leaves unmeasured, and commands built on English word lists, grammar or
-calibration (such as `adverbs`, `readability` and `profile`) stop with an error.
-
-Script handling shared by every language:
-
-- BluePencil splits sentences at 。！？．︒︕︖ ؟ । ॥ without a following space or capital, keeps
-  French spaced guillemets with their sentence, reads „“ „” ‚‘ «» ‹› 「」『』 as quotes, keeps
-  ZWNJ/ZWJ and the Hebrew maqaf inside words, and drops bidi controls and tatweel from word keys.
-- Narrative Graph closes « only with », ‹ with ›, 「 with 」, 『 with 』, and ‚ with ‘ or ’.
-- Offsets stay in logical order; Node and LSP surfaces report UTF-16 units.
+The language packs live in `src/heuristic/pack/`. A closing mark must match its opening mark: « with
+», ‹ with ›, 「 with 」, 『 with 』, and ‚ with ‘ or ’.
 
 ## Part-of-speech tags
 
 The `pos` feature tags English only (rule-based, `Approximate`; conventions and accuracy in
 `docs/ARCHITECTURE.md`). Spanish, Portuguese, Italian, German, French, Chinese and every other
 language return `Unsupported`, never English tags: a built-in tagger needs a lexicon the crate can
-embed, and the treebanks above are CC BY-SA or LGPL-LR, or ship as separate `ud` models by the
-2026-12-17 decision. With the `ud` feature, `pos::tag_with_model(text, &model)` tags German,
+embed, and the treebanks above are CC BY-SA or LGPL-LR, so those languages have separate `ud`
+models. With the `ud` feature, `pos::tag_with_model(text, &model)` tags German,
 Spanish, French, Italian and Portuguese from a downloaded model (UPOS F1 92.8 to 97.7 on held-out
 test sets with the model's own tokenization; table in `docs/ARCHITECTURE.md`). Chinese has no model.
 
@@ -53,11 +39,6 @@ test sets with the model's own tokenization; table in `docs/ARCHITECTURE.md`). C
   ("— Bon, dit Marc. On y va ?"), so its turn runs to the end of the paragraph.
 - Outside English a pronoun in a tag ("disse ela", "dit-elle", "sagte sie") names the speaker once
   coreference resolves it; an unresolved pronoun names no one. English pronoun tags go to the resolver.
-- BluePencil orients « » ‹ › by what stands on each side: »Hallo« (German, Danish) and »Hej» (Swedish)
-  open on the left, and a mark spaced on both sides keeps the French reading.
-- BluePencil's echoes drop a leading stop word elided before an apostrophe (French l', d', qu';
-  Italian dell', nell', un') when the language has a bundled Snowball list. Italian quest' and
-  quell' are not in that list, so they stay part of the word. English never strips (I'd is one word).
 - Fountain: a single period before a letter or digit forces a scene heading in any language, as
   fountain.io/syntax specifies; ". " and "..." no longer do. Unforced headings are recognized only by
   the English prefixes INT, EXT, EST, INT./EXT, INT/EXT and I/E, the only ones the spec lists.
@@ -68,20 +49,13 @@ test sets with the model's own tokenization; table in `docs/ARCHITECTURE.md`). C
 
 ## Grammatical analysis
 
-Decided 2026-12-17:
-
-- **Licenses.** Parser weights and their training data must allow commercial use: no NC or ND terms.
+- **Licenses.** Parser weights and their training data allow commercial use: no NC or ND terms.
   CC BY-SA data may carry share-alike terms onto a model trained on it; that matters only for a
   closed-source distribution of the model file, not for the parses it produces.
-- **Who parses.** Narrative Graph owns the parser: a pure-Rust Universal Dependencies tagger,
-  lemmatizer and dependency parser behind a cargo feature, trained by its own tool on the
-  treebanks below. Model files ship separately from the crate and are passed in by the caller
-  (StoryLogic bundles or downloads them; Lens and BluePencil pass them through). Callers can still
-  supply their own parses. Reasons: Lens consumes upstream extraction rather than running models,
-  CLI users need parses without StoryLogic, a pure-Rust model has no Python or ONNX dependency and
-  builds for wasm, and no published parser was found whose weights and training data both pass the
-  license rule (UDPipe 1 and 2 models are CC BY-NC-SA; Italian models trained on ISDT, VIT,
-  PoSTWITA or ParTUT inherit NC terms).
+- **Parser.** A pure-Rust Universal Dependencies tagger, lemmatizer and dependency parser behind the
+  `ud` feature, trained by its own tool on the treebanks below. It needs no Python or ONNX and builds
+  for wasm. Model files are separate from the crate and passed in by the caller, who can also supply
+  parses from elsewhere.
 - **Adapter.** UD hangs adpositions and copulas off the noun or predicate (`obl` + `case`, `cop`);
   the adapter restructures them for the extractor, and each pack supplies the cue words the
   extractor reads (causal and temporal markers, locative prepositions, negators, relative words).
@@ -110,16 +84,16 @@ token F1 from the sentence text. The v1 models (format 1) scored 0.5 to 1.4 LAS 
 | it (MarkIT, TWITTIRO, ParlaMint, Old) | MarkIT | 94.2 | 87.8 | 85.9 | 77.3 | 70.8 | 99.9 | 30.6 MB |
 | | Valico (not trained on) | 93.8 | 85.4 | 86.4 | 81.4 | 74.0 | 99.7 | |
 
-German HDT (CC BY-SA 4.0, 153k training sentences) was tried and rejected 2026-12-17: GSD + HDT scored GSD LAS 73.7 (+0.4), UPOS 95.2 (+0.7), feats
+German HDT (CC BY-SA 4.0, 153k training sentences) was tried and rejected: GSD + HDT scored GSD LAS 73.7 (+0.4), UPOS 95.2 (+0.7), feats
 68.4 (-14.1; HDT annotates noun features differently), HDT LAS 88.9, model 157 MB (93 MB zstd).
 On the novels it left the narrator results unchanged and found 106/242 planted German doublings
 against 161/251 with GSD alone. Italian lemmas and parses are weakest, as its data predicted.
 
-Size (measured 2026-12-17): the `ud` code adds 155 KB to the stripped Lens CLI (10.70 -> 10.86 MB)
-and 89 KB of source to the crate. Models are not bundled; zstd -10 download / on disk (v2): it
+Size: the `ud` code adds 155 KB to a stripped program and 89 KB of source to the crate. Models are
+not bundled; zstd -10 download / on disk (v2): it
 15/31 MB, fr 23/44, de 23/42, es 42/72, pt 46/78 (v1: it 11/25, fr 18/37, de 20/37, es 33/59, pt 37/65). English needs no model.
 
-Hosting (decided 2026-12-17): public Hugging Face repo `Writerslogic/narrative-graph-ud`, revision
+Hosting: public Hugging Face repo `Writerslogic/narrative-graph-ud`, revision
 `b0dc2dc9cb0b67d789c6b96b24b43642c0914ed8` (v2, format `VERSION` 2; `46596d8` holds the v1 files,
 which current builds reject), files `{de,es,fr,it,pt}.ngud` (sizes and SHA-256 in its
 model card; license CC BY-SA 4.0, French also
@@ -128,7 +102,7 @@ trained on LGPL-LR Sequoia). Pin downloads to
 anonymous download of v2 `it.ngud` matched its SHA-256 and scored Valico LAS 74.03 as trained.
 
 
-Training treebanks (UD `README.md` metadata, read 2026-12-17; sentences in brackets):
+Training treebanks (UD `README.md` metadata; sentences in brackets):
 
 | Language | Usable | Excluded (NC/ND) |
 | --- | --- | --- |
@@ -189,5 +163,5 @@ Use these for each pack's `section_words`; add words only from a cited source.
 ## Not owned by these engines
 
 IME composition, caret and selection rendering, vertical layout, running headers, compiled
-chapter labels and numbering, and EPUB/DOCX `lang` output belong to StoryLogic's editor and
-export (and scrivener-mcp's EPUB export). The engines supply UTF-16 offsets and language tags.
+chapter labels and numbering, and EPUB/DOCX `lang` output belong to the application's
+editor and export. The engines supply UTF-16 offsets and language tags.

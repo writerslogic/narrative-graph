@@ -174,7 +174,6 @@ fn read<'a>(text: &str, [start, end]: [usize; 2], marks: &[Mark<'a>]) -> Vec<Tok
             at += run.max(1);
         } else if c.is_alphabetic() {
             let [from, to] = next_word(rest, 0).unwrap_or([0, c.len_utf8()]);
-            // A name that starts inside the word is read as the person.
             let to = people.peek().map_or(at + to, |m| (at + to).min(m.span[0]));
             out.push(plain(word_code(&text[at + from..to])));
             at = to;
@@ -447,7 +446,6 @@ pub(super) fn evidence(text: &str, lines: &[Line<'_>], marks: &[Mark<'_>]) -> Ve
         held
     };
     let (says, addresses) = (holding(&rare), holding(&calls));
-    // Lines near line `i` that hold one of its words.
     let alike = |set: &BTreeSet<String>, held: &BTreeMap<String, Vec<usize>>, i: usize| {
         let near = i.saturating_sub(NEAR)..=i + NEAR;
         let lines = set.iter().filter_map(|word| held.get(word)).flatten();
@@ -551,7 +549,6 @@ pub(super) fn evidence(text: &str, lines: &[Line<'_>], marks: &[Mark<'_>]) -> Ve
                 if !calls[i].is_empty() {
                     let mine = alike.iter().filter(|&&k| sure(k) == Some(who)).count();
                     let others = alike.len() - mine;
-                    // Someone else calls people so right beside a line of this person's.
                     let answered = alike
                         .iter()
                         .filter(|&&k| sure(k) != Some(who))

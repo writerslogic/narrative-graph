@@ -175,7 +175,6 @@ pub(crate) fn asserted_aliases(
             let (Some(next), None) = (targets.next(), targets.next()) else {
                 break None;
             };
-            // An unresolved entry also marks an alias on the current path.
             resolutions.insert(name, None);
             path.push(name);
             name = next;
@@ -263,7 +262,6 @@ impl<'a> People<'a> {
                 *count = (*count + 1).min(30);
             }
         }
-        // Pronouns assigned solely from names misread as narration need fresh attribution.
         let lost =
             |id: Identity| original[id] > 0 && self.frequency[id] == 0 && Some(id) != self.narrator;
         let mut discarded = BTreeSet::new();

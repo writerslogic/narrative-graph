@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Default)]
 pub(super) struct Line {
     spoken: Vec<[usize; 2]>,
-    // Keep the first reporting tag's source span for each attributed name.
     speakers: BTreeMap<String, [usize; 2]>,
     listeners: BTreeSet<String>,
     reported: bool,

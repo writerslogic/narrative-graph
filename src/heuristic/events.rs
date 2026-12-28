@@ -1112,7 +1112,6 @@ pub(super) fn attribute(
         let end = source
             .find(|c: char| !c.is_alphabetic())
             .unwrap_or(source.len());
-        // For verb-first tags, the reporting clause supplies the subject.
         if !lists(speech_verbs, &source[..end]) {
             continue;
         }

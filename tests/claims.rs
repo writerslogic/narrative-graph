@@ -154,7 +154,7 @@ fn evidence_spans_locate_the_sentence_the_cue_and_both_participants() {
 }
 
 #[test]
-fn a_symmetric_relation_is_one_edge_in_either_direction() {
+fn only_a_symmetric_relation_is_one_edge_in_either_direction() {
     let text = "Nora is Elena's friend. Elena is Nora's friend.";
     let document = read(text, &Options::default());
     let [friends] = document.analysis.aggregates.as_slice() else {
@@ -189,12 +189,9 @@ fn a_symmetric_relation_is_one_edge_in_either_direction() {
         },
     );
     assert!(rejected.timeline.is_empty() && rejected.analysis.aggregates.is_empty());
-}
 
-#[test]
-fn a_directed_relation_keeps_its_direction() {
-    let document = read("Nora loved Elena. Elena loved Nora.", &Options::default());
-    assert_eq!(document.analysis.aggregates.len(), 2);
+    let directed = read("Nora loved Elena. Elena loved Nora.", &Options::default());
+    assert_eq!(directed.analysis.aggregates.len(), 2);
 }
 
 #[test]

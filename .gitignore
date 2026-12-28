@@ -29,6 +29,8 @@ __pycache__/
 
 .claude/
 # Playwright CLI output (may contain credentials)
+.agents/
+.playwright/
 .playwright-cli/
 
 # Private training data and labels: never commit

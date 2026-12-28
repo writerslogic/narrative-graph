@@ -182,7 +182,6 @@ pub(super) fn read(text: &str, document: &DocumentAnalysis) -> Vec<TurnEvidence>
     let mut names: HashMap<String, Option<&str>> = HashMap::new();
     for person in &document.characters {
         for alias in &person.aliases {
-            // An alias two people share names neither of them.
             names
                 .entry(plain(alias))
                 .and_modify(|id| {
@@ -361,7 +360,6 @@ fn addressed(
     for (at, mark, next) in marks {
         let inner = spoken[from..at].trim();
         let oath = OATHS.contains(&plain(inner).as_str());
-        // A phrase set off on both sides, by a comma on at least one of them.
         if !inner.is_empty() && !oath && (opened_by_comma || matches!(mark, ',' | '!')) {
             let offset =
                 start + from + (spoken[from..at].len() - spoken[from..at].trim_start().len());

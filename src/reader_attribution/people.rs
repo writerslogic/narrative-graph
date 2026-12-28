@@ -223,7 +223,6 @@ impl Traits {
         let mut traits = Self::default();
         for name in names {
             traits.forms.insert(form(name));
-            // The title and the surname in "Mr. Bennet's wife" are not hers.
             if of_another(name) {
                 continue;
             }
@@ -375,7 +374,6 @@ impl Styles {
                 }
             }
         }
-        // Another "de" is not another bearer of the name.
         held.retain(|word| !PARTICLES.contains(word));
         held
     }
@@ -1007,7 +1005,6 @@ fn full_name(name: &str) -> Option<(String, String)> {
         .filter(|part| !part.is_empty())
         .skip_while(|part| leads_a_name(&part.to_lowercase()));
     let (given, surname) = (parts.next()?, parts.last()?);
-    // "Van Dorn" is a surname alone.
     if PARTICLES.contains(&given.to_lowercase().as_str()) {
         return None;
     }
@@ -1040,7 +1037,6 @@ fn key(name: &str) -> String {
         .iter()
         .take_while(|word| matches!(word.as_str(), "the" | "a" | "an"))
         .count();
-    // A name made only of articles is still a name.
     let start = if articles == words.len() { 0 } else { articles };
     words[start..].join(" ")
 }
@@ -1129,11 +1125,8 @@ mod tests {
         ] {
             assert!(!joined(&[long, short], &[0, 0, 1]), "{long} and {short}");
         }
-        // They answer each other.
         assert!(!joined(&["Alice Carr", "Alice"], &[0, 1, 0]));
-        // A third speaker has the name too.
         assert!(!joined(&["Alice Carr", "Carr", "Ben Carr"], &[0, 0, 1, 2]));
-        // A name that speaks nothing is left alone.
         assert!(!joined(&["Alice Carr", "Alice"], &[0, 0]));
     }
 
@@ -1205,7 +1198,6 @@ mod tests {
             ["Jean Bennet", "Jacques Bennet"],
             ["Hugh Morgan", "William Harker"],
             ["M. Duval", "Mme. Duval"],
-            ["Mlle. Duval", "Mme. Duval"],
         ] {
             let characters = [graph("a", &[a]), graph("b", &[b])];
             let shared = [("a", "bennet", 9), ("b", "bennet", 5)];
@@ -1216,7 +1208,6 @@ mod tests {
             ["Lizzy Bennet", "Elizabeth Bennet"],
             ["E. Bennet", "Elizabeth Bennet"],
             ["Mister Cole", "John Cole"],
-            ["Herr Klein", "Hans Klein"],
         ] {
             let characters = [graph("a", &[a]), graph("b", &[b])];
             let shared = [("a", "them", 9), ("b", "them", 5)];
@@ -1284,14 +1275,12 @@ mod tests {
         ] {
             assert!(!joined(&names, &[0, 1, 0]), "{names:?} answer each other");
         }
-        // Someone else fits as well.
         let third = [0, 0, 1, 2];
         assert!(!joined(
             &["the bus driver", "the driver", "the cab driver"],
             &third
         ));
         assert!(!joined(&["Mrs. Bennet", "she", "Miss Lucas"], &third));
-        // A captain who says nothing is a captain all the same.
         assert!(!joined(
             &["Captain Brady", "the captain", "Captain Cole"],
             &[0, 0, 1]

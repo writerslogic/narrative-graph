@@ -32,7 +32,6 @@ pub fn classify(
     if !rest.is_empty() && lists(pack.honorifics, first) {
         return Kind::Person;
     }
-    // “No. 7” is a house.
     if whole == "No" && text[entity.end..].starts_with(['.', ' ']) {
         return Kind::Thing;
     }
@@ -43,7 +42,6 @@ pub fn classify(
     {
         return Kind::Thing;
     }
-    // “House of Ash” is a house.
     let named = whole.split_once(" of ").map_or(whole, |(head, _)| head);
     let head = named.rsplit(' ').next().unwrap_or(named);
     let org = !rest.is_empty() && lists(pack.org_heads, head);
@@ -69,7 +67,6 @@ pub fn classify(
         return Kind::Place;
     }
 
-    // “The Whistling Man” is a person in spite of the article.
     if whole
         .rsplit_once(' ')
         .is_some_and(|(_, head)| role_gender(&head.to_lowercase()).is_some())

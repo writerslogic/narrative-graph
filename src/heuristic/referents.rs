@@ -662,7 +662,6 @@ impl Text<'_> {
             .map(|q| self.spoken[q])
             .filter(|(span, _)| span[1] > start)
             .map(|(_, line)| line);
-        // Lines come in source order, so the neighbours stand beside the insertion point.
         let after = lines.partition_point(|line| line.span[0] < start);
         let around = after.saturating_sub(2)..(after + 2).min(lines.len());
         let tag = around.clone().find(|&l| {
@@ -753,7 +752,6 @@ impl Text<'_> {
                 add(&mut found, who);
             }
         }
-        // A narrator says “I”, so outside speech nobody calls them “he”.
         let narrator = self.narrator;
         let mut place = 0;
         let mut kept = 0;
@@ -898,7 +896,6 @@ impl Text<'_> {
                     } else {
                         [4.0, 4.0]
                     };
-                    // “Iris told her” is not about Iris, though “Iris took it with her” is.
                     let shares_clause = same
                         && form == 1.0
                         && breaks + clauses == 0.0

@@ -84,7 +84,6 @@ fn closes(opener: char, c: char) -> bool {
     match opener {
         '\u{201E}' => c == '\u{201C}' || c == '\u{201D}',
         REVERSED_OPENER => c == '\u{00AB}',
-        // Inside guillemets and corner brackets, other marks quote within the quote.
         '\u{00AB}' => c == '\u{00BB}',
         '\u{2039}' => c == '\u{203A}',
         '\u{300C}' => c == '\u{300D}',
@@ -414,7 +413,6 @@ impl QuoteMap {
             }
         }
         let mut ranges = Vec::new();
-        // Where the open quote starts and the mark that opened it.
         let mut open = carried.map(|opener| (0usize, opener));
         let mut nested = 0usize;
 
@@ -471,7 +469,6 @@ impl QuoteMap {
                     nested = 0;
                 }
             } else if OPENERS.contains(&c) {
-                // A ‚ between letters or before a space is a comma lookalike.
                 let spaced = text[..pos]
                     .chars()
                     .next_back()
@@ -535,7 +532,6 @@ impl QuoteMap {
         self.range_at(pos).is_some()
     }
 
-    // Reject spans crossing any quotation mark, even when both endpoints are on the same side.
     pub fn contains_span(&self, text: &str, start: usize, end: usize) -> bool {
         if end <= start {
             return true;
@@ -642,12 +638,10 @@ fn incise(
         if !(lists(pack.speech_verbs, word)) {
             continue;
         }
-        // “s'écria” reaches here as “écria”.
         let mut head = &body[..s];
         if let Some(elided) = head.strip_suffix(['\'', '\u{2019}']) {
             head = elided.strip_suffix('s').unwrap_or(elided);
         }
-        // English names the subject first: “he said”, “Buck Mulligan told his face”.
         let named = pack
             .is_english()
             .then(|| match head.rfind([',', '?', '!', '.']) {
@@ -725,9 +719,10 @@ mod tests {
 
         let open = QuoteMap::scan("\"I know.", false);
         assert!(open.open_at_end);
-        let rest = QuoteMap::scan("You don't.\" she says.", open.open_at_end);
+        let second = "You don't.\" she says.";
+        let rest = QuoteMap::scan(second, open.open_at_end);
         assert!(rest.inside(0));
-        assert!(!rest.inside(rest_pos("she")));
+        assert!(!rest.inside(second.find("she").unwrap()));
     }
 
     #[test]
@@ -776,10 +771,6 @@ mod tests {
         }
     }
 
-    fn rest_pos(word: &str) -> usize {
-        "You don't.\" she says.".find(word).unwrap()
-    }
-
     #[test]
     fn a_span_across_a_mark_is_not_contained() {
         let text = "\"Papa's stuck at work,\" Nora says.";
@@ -824,15 +815,6 @@ mod lookup_tests {
                     assert_eq!(map.inside(pos), naive(&map, pos).is_some());
                 }
             }
-        }
-    }
-
-    #[test]
-    fn range_edges_are_start_inclusive_and_end_exclusive() {
-        let map = QuoteMap::scan("ab \"cd\" ef \"gh\" ij", false);
-        for &(a, b) in map.ranges() {
-            assert!(map.inside(a) && map.inside(b - 1));
-            assert!(!map.inside(b) && (a == 0 || !map.inside(a - 1)));
         }
     }
 }

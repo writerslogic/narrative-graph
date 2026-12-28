@@ -690,7 +690,6 @@ const FUNCTION_WORDS: &[&str] = &[
     "without",
 ];
 
-// Particles continue existing names. The genitive link “of” must stay outside the mention.
 const NAME_PARTICLES: &[&str] = &[
     "de", "del", "della", "der", "des", "di", "du", "la", "le", "van", "von", "af", "ter", "bin",
     "ibn", "al", "da", "dos", "das", "y",

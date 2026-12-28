@@ -112,8 +112,7 @@ fn to_napi_series_aggregate(
     }
 }
 
-/// Reads each chapter whose text or evidence changed, on at most `workers` threads, and returns
-/// how the graph changed. An error leaves the series unchanged.
+/// An error leaves the series unchanged.
 #[napi]
 pub fn refresh_series_chapters(
     #[napi(ts_arg_type = "unknown")] binding: &mut External<SeriesBinding>,
@@ -196,7 +195,6 @@ pub struct NapiChapterPosition {
 
 #[napi(object)]
 pub struct NapiSeriesDelta {
-    /// Chapters that were read. Chapters with unchanged input are skipped.
     pub read: Vec<NapiChapterPosition>,
     pub added: Vec<NapiSeriesAggregate>,
     /// Facts whose evidence, confidence or source positions differ, as they now stand.
@@ -269,7 +267,6 @@ pub struct NapiSeriesAggregate {
 pub struct NapiChapterSpan {
     pub book: u32,
     pub chapter: u32,
-    /// `[start, end)` in the chapter's UTF-16 code units.
     pub span: Vec<u32>,
 }
 

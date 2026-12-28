@@ -266,7 +266,6 @@ fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usiz
     None
 }
 
-// Cast identities and caller-supplied separations constrain redirects transitively.
 pub(crate) fn constrain_redirects(
     redirects: &mut BTreeMap<String, String>,
     forms: &BTreeMap<String, BTreeSet<String>>,
@@ -346,7 +345,6 @@ pub(crate) fn constrain_redirects(
     }
 }
 
-// Use the cast member's ID or the shortest ID to keep the merged identity stable across chapters.
 #[cfg(test)]
 pub(crate) fn join_identities(
     document: &mut DocumentAnalysis,
@@ -478,7 +476,6 @@ pub(crate) fn join_forcing(
     let mut rename: BTreeMap<String, String> = BTreeMap::new();
     let mut heads = Vec::new();
     for members in groups.values().filter(|m| m.len() > 1) {
-        // Keep the name the text uses most: Elizabeth rather than Lizzie.
         let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
         for &m in members {
             *uses.entry(name(m)).or_default() +=

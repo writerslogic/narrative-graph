@@ -380,6 +380,23 @@ mod tests {
     use super::*;
     use crate::{analyze_document, Gender, Options};
 
+    fn identity(id: &str, alias: &str) -> ReaderIdentity {
+        ReaderIdentity {
+            id: id.into(),
+            aliases: vec![alias.into()],
+        }
+    }
+
+    /// The reader's quotation of the first `words` in the text.
+    fn said(text: &str, words: &str, speaker: Option<&str>) -> ReaderQuote {
+        let start = text.find(words).unwrap();
+        ReaderQuote {
+            span: [start, start + words.len()],
+            quote: words.into(),
+            speaker: speaker.map(str::to_owned),
+        }
+    }
+
     #[test]
     fn reader_fills_unrecognized_quotes_and_graph_keeps_confident_speakers() {
         let text = "Mara said, “Wait.”\n\nÉva left.";
@@ -387,23 +404,10 @@ mod tests {
         let first = &mut graph.dialogue.lines[0];
         first.confidence = Some(WORTH_QUOTING);
         let original = first.speaker.clone().unwrap();
-        let quotes = ["Wait.", "Éva"]
-            .into_iter()
-            .map(|quote| {
-                let start = text.find(quote).unwrap();
-                ReaderQuote {
-                    span: [start, start + quote.len()],
-                    quote: quote.into(),
-                    speaker: Some(original.clone()),
-                }
-            })
-            .collect();
+        let quotes = ["Wait.", "Éva"].map(|quote| said(text, quote, Some(&original)));
         let mut evidence = ReaderEvidence {
-            identities: vec![ReaderIdentity {
-                id: original.clone(),
-                aliases: vec!["Another speaker".into()],
-            }],
-            quotes,
+            identities: vec![identity(&original, "Another speaker")],
+            quotes: quotes.into(),
             ..Default::default()
         };
         let dialogue = graph.reconcile_reader_dialogue(text, &evidence).unwrap();
@@ -425,20 +429,9 @@ mod tests {
         let mut graph = analyze_document(text, &Options::default()).unwrap();
         graph.dialogue.lines[0].confidence = Some(WORTH_QUOTING);
         let id = format!("g:{}", graph.dialogue.lines[0].speaker.as_ref().unwrap());
-        let quotes = ["Wait.", "Éva"].map(|quote| {
-            let start = text.find(quote).unwrap();
-            ReaderQuote {
-                span: [start, start + quote.len()],
-                quote: quote.into(),
-                speaker: Some("7".into()),
-            }
-        });
-        let person = |id: &str, alias: &str| ReaderIdentity {
-            id: id.into(),
-            aliases: vec![alias.into()],
-        };
+        let quotes = ["Wait.", "Éva"].map(|quote| said(text, quote, Some("7")));
         let mut evidence = ReaderEvidence {
-            identities: vec![person("7", "Mara"), person("8", "Unused")],
+            identities: vec![identity("7", "Mara"), identity("8", "Unused")],
             quotes: quotes.into(),
             ..Default::default()
         };
@@ -455,35 +448,20 @@ mod tests {
         assert_eq!(reversed, dialogue);
     }
 
-    /// A quotation for each word of the text, by the speaker given for it.
-    fn quoted(text: &str, speakers: &[Option<&str>]) -> Vec<ReaderQuote> {
-        let words = text.split_whitespace().zip(speakers);
-        words
-            .map(|(word, speaker)| {
-                let start = text.find(word).unwrap();
-                ReaderQuote {
-                    span: [start, start + word.len()],
-                    quote: word.into(),
-                    speaker: speaker.map(str::to_owned),
-                }
-            })
-            .collect()
-    }
-
     #[test]
     fn lines_nobody_names_share_an_id_when_they_are_close() {
         let text = "a b c d e f g h i j";
         let mut speakers = [Some("7"); 10];
-        // Four lines apart, then five.
         for at in [0, UNNAMED_LINES, 2 * UNNAMED_LINES + 1] {
             speakers[at] = None;
         }
         let evidence = ReaderEvidence {
-            identities: vec![ReaderIdentity {
-                id: "7".into(),
-                aliases: vec!["Mara".into()],
-            }],
-            quotes: quoted(text, &speakers),
+            identities: vec![identity("7", "Mara")],
+            quotes: text
+                .split_whitespace()
+                .zip(speakers)
+                .map(|(word, speaker)| said(text, word, speaker))
+                .collect(),
             ..Default::default()
         };
         let graph = analyze_document(text, &Options::default()).unwrap();
@@ -508,17 +486,9 @@ mod tests {
         let text = "Mara said, “Wait.”";
         let mut graph = analyze_document(text, &Options::default()).unwrap();
         graph.dialogue.lines[0].confidence = Some(0.5);
-        let start = text.find("Wait").unwrap();
         let evidence = ReaderEvidence {
-            identities: vec![ReaderIdentity {
-                id: "she".into(),
-                aliases: vec!["she".into()],
-            }],
-            quotes: vec![ReaderQuote {
-                span: [start, start + 5],
-                quote: "Wait.".into(),
-                speaker: Some("she".into()),
-            }],
+            identities: vec![identity("she", "she")],
+            quotes: vec![said(text, "Wait.", Some("she"))],
             ..Default::default()
         };
         let name = graph.dialogue.lines[0].speaker.clone().unwrap();

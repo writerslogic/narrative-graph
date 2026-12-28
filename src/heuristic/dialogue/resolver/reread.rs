@@ -711,7 +711,6 @@ fn line_evidence(
         scene.paragraph,
         cast.people.speech_verbs,
     );
-    // The names that open a sentence before the line, latest first.
     let mut subjects: Vec<Identity> = Vec::new();
     for m in gap.iter().rev().filter(|m| opens_sentence(text, m.span[0])) {
         if !subjects.contains(&m.id) {

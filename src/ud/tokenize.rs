@@ -276,7 +276,6 @@ impl Tokenizer {
         let mut k = 0;
         while k < raw.len() {
             let (a, mut b, word) = raw[k];
-            // `M.` and `po'` keep the mark that follows them.
             if word {
                 if let Some(&(_, mark_end, false)) = raw.get(k + 1) {
                     let joined = normalize(&text[a..mark_end]);
@@ -299,7 +298,6 @@ impl Tokenizer {
     }
 
     fn split_word(&self, text: &str, mut a: usize, b: usize, out: &mut Vec<(usize, usize)>) {
-        // Elided prefixes, left to right: `qu'` then `l'` in `qu'l'...`.
         while let Some(p) = text[a..b].find(is_apostrophe) {
             let end = a + p + text[a + p..].chars().next().map_or(1, char::len_utf8);
             if end < b && self.prefixes.contains(&normalize(&text[a..end])) {

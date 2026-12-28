@@ -30,6 +30,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use context::Context;
+#[cfg(feature = "model")]
 pub(crate) use context::Decision;
 pub(crate) use dialogue::resolver::reread::WORTH_NAMING;
 #[cfg(feature = "model")]
@@ -736,7 +737,6 @@ fn collect_candidates(
     }
     let mut emitted = emit(found, min_confidence);
     settle(&mut emitted, opts, &BTreeMap::new());
-    // The document reader keeps every claim for its timeline.
     if !documented {
         emitted.retain(|fact| fact.selected(opts.selection));
     }
@@ -1271,7 +1271,6 @@ fn read_people(
                     entities.remove(at);
                 }
             },
-            // Words such as “her mother” already stand for someone.
             Some(_) => continue,
             None => {
                 if let Some((who, _)) = stated {
@@ -1331,7 +1330,6 @@ fn read_speech_pronouns(
             .map(|chance| (chance * MEANS_LISTENER * 1_000.0).round() / 1_000.0);
         let listener = line.listener.as_deref().zip(you);
         for &[from, to] in &line.spoken_spans {
-            // “She says, I hate you” repeats what somebody else said.
             let own = retelling(&text[from..to]).map_or(to, |at| from + at);
             for word in text[from..own].split(|c: char| !c.is_alphabetic()) {
                 let found = if pack::lists(pack.first_person_pronouns, word)
@@ -1345,7 +1343,6 @@ fn read_speech_pronouns(
                 };
                 let start = word.as_ptr() as usize - text.as_ptr() as usize;
                 let at = [start, start + word.len()];
-                // Someone else's “I” stands in a quotation within the quotation.
                 let first = evidence.nested.partition_point(|span| span[1] <= at[0]);
                 let quoted = evidence.nested.get(first).filter(|span| span[0] <= at[0]);
                 if quoted.is_some_and(|inner| from < inner[0]) {
@@ -1451,7 +1448,6 @@ impl Reading<'_> {
     fn part(&self, range: std::ops::Range<usize>) -> Result<Part> {
         let mut part = Part::default();
         let mut propositions = events::Reader::new(self.recovered);
-        // A connective can point back to the sentence before, so read that one again.
         let mut reread = 0;
         if let Some(before) = range
             .start
@@ -1534,7 +1530,6 @@ impl Reading<'_> {
                 entities
                     .iter()
                     .chain(sentence.descriptions())
-                    // “Our father” is the narrator's father, but “our” is not the narrator.
                     .filter(|mention| !(mention.pronoun && pack::is_shared_pronoun(&mention.text)))
                     .filter_map(|mention| {
                         let kind =

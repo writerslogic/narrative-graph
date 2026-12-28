@@ -44,34 +44,12 @@ cohort with independently adjudicated roles, factuality and evidence usefulness.
 
 An optional fifth argument accepts an incumbent executable that reads prose on
 stdin and writes the old document JSON. The harness compares all legacy fields
-and reports aggregate dialogue differences separately. The optional sixth
-argument is the `index.mjs` of a private proposition-aware Lens checkout with
-its own addon. The stock and private builds pin the same Lens inference.
-The private build exercises native projection on scene-local Graph evidence.
+and reports aggregate dialogue differences separately.
 
 The replay substitutes gold chronology with candidate evidence still in place,
 then evaluates gold results, gold prerequisites with those results, and gold
 prerequisites and results with gold chronology. Gold causal edges are used for
-scoring in each condition. Explicit causes and Lens-derived support are scored
-separately in the private projection.
-
-For source-annotated development examples, the one-channel oracle starts with
-gold propositions and substitutes candidate predicates, argument boundaries,
-roles, identities, state representation, time and clause alignment in separate
-conditions. The fully authored observation condition isolates projection from
-inference. Keep the manifest outside this repository.
-
-```sh
-node tests/corpus/tools/evaluate_proposition_oracles.mjs target/release/narrative-graph \
-    "$PRIVATE_LENS_CHECKOUT/index.mjs" "$SOURCE_ANNOTATED_CASES"
-```
-
-Each manifest case provides `scenes` and `goldEdges` with directed `explicit`
-and `inferred` scene pairs. A scene provides `id`, `text`, `graph` containing
-the gold `propositions` and `proposition_links` with byte offsets, and optional
-gold `chronology` and authored `observations`. The oracle pairs exact spans
-first and allows an unambiguous overlap for the relaxed counts. Differences
-between conditions can overlap because the evidence fields interact.
+scoring in each condition.
 
 ProppLearner contains 15 complete English translations of folktales with dual
 annotation and adjudication. Download `archive.zip` and run the following
@@ -393,6 +371,54 @@ would be right. On the 182 passages:
 A second name never counts as right in the comparisons with other systems. Only the last two rows
 use it.
 
+### Published benchmarks without a reader (2026-12-28)
+
+Graph alone, and with the dialogue model where that model never saw the author. The speaker trees of the
+release were fitted on fiction that includes some of these books, so every book was read here with trees
+fitted without its author. Nothing was tuned on either set. The rules, the files and the comparisons were fixed before the first run. Both are
+**behind ModernBookNLP**.
+
+**[Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus)**, with
+the quotations and the character lists given, as published results are. A quotation without an
+answer counts as wrong. The figures are the share right among quotations of the five main
+speakers of each novel: mean and standard deviation over the five published test folds.
+
+| System | Main speakers |
+|---|---:|
+| ModernBookNLP Joint, as published | 94.5 ± 2.4 |
+| ModernBookNLP Direct, as published | 92.6 |
+| Llama-3-8b, as published | 89.8 |
+| Graph alone, 22 novels | 83.8 ± 6.5 |
+
+Graph alone is right on 92.3% of quotations with a speech tag that names the speaker, 81.6% of those
+with a pronoun or a description, and 78.6% of those without a tag. Over all speakers it is
+80.5% of 35,760 quotations. The 22 novels take it 6 s.
+
+The dialogue model was trained on fiction by some of these authors, so there is no figure with it for the
+22 novels. On eight novels by four authors it had not seen:
+
+| Eight novels, all quotations together | Main speakers | All speakers |
+|---|---:|---:|
+| Graph alone | 83.5% | 79.7% |
+| With the dialogue model, first run | 81.9% | 80.2% |
+| With the dialogue model, after the repair | 86.3% | 83.2% |
+
+The first run gave most lines of the storyteller of *The Gambler* to one other person, 57.6% right
+instead of 91.6%. The cause was found and repaired on training texts, without reading the novel, and
+the novel then came to 94.8%. The first run is the result of the test. The last row
+is the released code, and its gain comes from that one novel: the other seven read the same.
+
+**[LitBank](https://github.com/dbamman/litbank)**, from raw text, CoNLL F1 of the quotations grouped by
+speaker. 95% intervals resample authors.
+
+| System | 77 works | 21 works by authors the dialogue model had not seen |
+|---|---:|---:|
+| ModernBookNLP Joint | 77.4 | 80.3 |
+| Graph with the dialogue model | | 69.4 |
+| Graph alone | 64.1 | 63.1 |
+| Graph alone − Joint | [−18.7, −6.9] | [−22.0, −13.4] |
+| Graph with the dialogue model − Joint | | [−15.1, −7.8] |
+
 ### Who a line is spoken to, development only (2026-12-26)
 
 The listener trees were fitted again on the same labelled passages as the speaker
@@ -541,7 +567,8 @@ What the test does not show:
 - Two language-model annotators labelled the answer key, a third settled their
   differences, and one person then checked and corrected all of it with the labels in view.
 - The published 94.5% of ModernBookNLP is for novels with the quotations and the character
-  lists given. Graph has not been measured that way.
+  lists given. Graph with the reader has not been measured that way; for Graph without it see
+  [the published benchmarks](#published-benchmarks-without-a-reader-2026-12-28).
 - The reader may have met these public-domain books when it was trained.
 
 ### Blind raw-fiction speaker attribution (2026-12-23)

@@ -663,7 +663,6 @@ impl<'a> Document<'a> {
         } else {
             None
         };
-        // Before a determiner, “her” is an object pronoun. Before a noun, it can mark possession.
         let object = matches!(pronoun.text, "him" | "them")
             || pronoun.text == "her"
                 && sentence.text[pronoun.end..]
@@ -874,7 +873,6 @@ fn narrator_introductions<'a>(
                 let told = !m.quoted
                     && !narration::inside_single_quote(singles, sentence.start + m.start)
                     && [".", "!"].contains(&tail);
-                // I am an old sailor, said Brisbane, and as I have to cross the Atlantic ...
                 let telling = !m.quoted
                     && !sentence.text.contains(['"', '\u{201C}', '\u{201D}'])
                     && !sentence.dashed
@@ -882,7 +880,6 @@ fn narrator_introductions<'a>(
                     && prefix.starts_with("I ")
                     && prefix.ends_with(", said")
                     && tail.contains(" I ");
-                // “My name is Cameron,” I said.
                 let said = m.quoted
                     && tail
                         .strip_prefix([',', '.', '!'])
@@ -1086,7 +1083,6 @@ fn describes(
     {
         return false;
     }
-    // “Sir Hugh, the man.” addresses Sir Hugh.
     if name.end <= start
         && sentence.quotes.inside(name.start)
         && text[..name.start].ends_with(crate::heuristic::dialogue::quotes::is_speech_mark)
@@ -1471,7 +1467,6 @@ fn name_aliases(
             let full = &forms[target];
             let family = full.last == form.first && (!full.full || full.first != form.first);
             let lady = |id: &str| register.title_gender(id) == Some(Gender::Feminine);
-            // Her title makes the surname look like a woman's wherever it stands.
             let hers = form.gender == Some(Gender::Feminine)
                 && (form.uses[0] == 1 || !super::names::is_lady_of(target, name));
             if family

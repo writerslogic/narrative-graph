@@ -163,7 +163,7 @@ impl UdModel {
     ///
     /// # Errors
     ///
-    /// Returns an error when the text is longer than [`crate::TEXT_LIMIT`].
+    /// Returns an error when the text is longer than the crate accepts.
     pub fn parse(&self, text: &str) -> Result<Vec<UdWord>> {
         check_text_len(text)?;
         let mut out = Vec::new();
@@ -387,7 +387,6 @@ mod tests {
         assert_eq!(words[9].deprel, "obj");
         assert_eq!(words[9].head, Some(7));
         assert_eq!(evaluate_tokens(&loaded, &sentences), (1.0, 1.0));
-        // Spaces wider than a byte, as French sets them, before a word that ends a sentence.
         let spaced = "Il parle du\u{a0}chat.\u{2009}Elle regarde\u{202f}l'homme\u{a0}.";
         for w in loaded.parse(spaced).unwrap() {
             assert!(spaced.get(w.span[0]..w.span[1]).is_some(), "{w:?}");

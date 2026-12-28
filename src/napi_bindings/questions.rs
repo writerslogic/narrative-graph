@@ -7,12 +7,9 @@ use crate::heuristic::analyze_document_in;
 use crate::questions::{AskedLine, AskedPerson, SpeakerQuestion};
 use napi_derive::napi;
 
-/// A passage with lines whose speakers are uncertain, and the people who might say them.
 #[napi(object)]
 pub struct NapiSpeakerQuestion {
-    /// The question in plain words, for a language model or a person.
     pub prompt: String,
-    /// `[start, end)` of the passage in UTF-16 code units.
     #[napi(ts_type = "[number, number]")]
     pub passage: Vec<u32>,
     /// The passage's spoken lines in order, numbered from one in the prompt.
@@ -23,7 +20,6 @@ pub struct NapiSpeakerQuestion {
 
 #[napi(object)]
 pub struct NapiAskedLine {
-    /// The line's first quotation, as `[start, end)` in UTF-16 code units.
     #[napi(ts_type = "[number, number]")]
     pub quote: Vec<u32>,
     /// The position in `people` of a speaker that is already certain.
@@ -36,8 +32,7 @@ pub struct NapiAskedPerson {
     pub name: String,
 }
 
-/// Read the text and ask about every line whose speaker is missing or less certain than `certain`,
-/// which is 0.85 by default. Answer in any order, or only in part.
+/// Asks about every line whose speaker is missing or less certain than `certain`, 0.85 by default.
 #[napi]
 pub fn speaker_questions(
     text: String,
@@ -73,8 +68,7 @@ pub fn speaker_questions(
         .collect())
 }
 
-/// Read a reply such as `{"1":"A","2":"C"}` into the `speakers` of the evidence that
-/// `analyzeDocumentNapi` takes. `confidence` is how often this answerer is right, from 0 to 1.
+/// `reply` is JSON such as `{"1":"A","2":"C"}`; `confidence` is how often this answerer is right, from 0 to 1.
 #[napi]
 pub fn speaker_answers(
     question: NapiSpeakerQuestion,

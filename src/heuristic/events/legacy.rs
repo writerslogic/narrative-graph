@@ -102,7 +102,6 @@ pub(in crate::heuristic) fn extract(
         if ends_in_question(text, end) || !scope.quotes.contains_span(text, actor.start, end) {
             continue;
         }
-        // A proposal followed by "that" offers an idea. "Died laughing" is an idiom.
         if matches!(kind, EventKind::Proposal | EventKind::Death) && !valid_tail(&text[end..]) {
             continue;
         }

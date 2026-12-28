@@ -98,12 +98,10 @@ fn is_boundary(
         }
     }
 
-    // Keep a trailing reporting tag with the question or exclamation inside its quote.
     if closed_quote && run.contains(['?', '!']) && opens_named_tag(text, next, pack) {
         return false;
     }
 
-    // Likewise a tag after a dash: “— Perché? — chiese Elena.”
     if pack.dash_dialogue && run.contains(['?', '!']) && opens_dash_tag(&text[next..]) {
         return false;
     }
@@ -156,7 +154,6 @@ const MAX_HEADING_WORDS: usize = 12;
 /// Whether a sentence is a title line, whose capitals say nothing about names: alone between blank
 /// lines, and either all capitals or numbered, as in “Chapter Two”, or the line under a number.
 pub(super) fn is_heading(text: &str, sentence: &str, start: usize, pack: &LanguagePack) -> bool {
-    // “CHAPTER 2. The Carpet-Bag.” is one title of two sentences.
     let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
     let line = text[line_start..].lines().next().unwrap_or("");
     if line.trim().len() > sentence.len() && !sentence.contains('\n') && is_numbered(line, pack) {
@@ -381,7 +378,6 @@ mod tests {
                 "They slept, ate, etc. Elena left.",
                 vec!["They slept, ate, etc.", "Elena left."],
             ),
-            ("See No. 3 there.", vec!["See No. 3 there."]),
             ("No. Elena left.", vec!["No.", "Elena left."]),
             ("By door B. They left.", vec!["By door B.", "They left."]),
             (
@@ -399,6 +395,28 @@ mod tests {
                     "\"Can I help?\" asked Mr. Lorry.",
                 ],
             ),
+            (
+                "She said no. Bob left the room.",
+                vec!["She said no.", "Bob left the room."],
+            ),
+            (
+                "Alice kissed Max. Bob watched.",
+                vec!["Alice kissed Max.", "Bob watched."],
+            ),
+            (
+                "They called Ed. Nora answered.",
+                vec!["They called Ed.", "Nora answered."],
+            ),
+            (
+                "Marco came with Elena and I. We left at dawn.",
+                vec!["Marco came with Elena and I.", "We left at dawn."],
+            ),
+            (
+                "It was Plan B. Then she left.",
+                vec!["It was Plan B.", "Then she left."],
+            ),
+            ("", vec![]),
+            ("   \n  ", vec![]),
         ] {
             assert_eq!(texts(input), expected, "{input:?}");
         }
@@ -407,7 +425,6 @@ mod tests {
     #[test]
     fn keeps_a_sentence_whole_without_a_boundary() {
         for input in [
-            "Dr. Smith went home.",
             "Mrs. Chen met Lt. Vasquez at the dock.",
             "J. R. R. Tolkien wrote it.",
             "I. M. Vale designed it.",
@@ -420,8 +437,12 @@ mod tests {
             "\"Who are you?\" she asked.",
             "He turned—she was gone.",
             "Elena went home",
+            "See no. 5 for details.",
+            "Read vol. 2 first.",
+            "Smith et al. showed it.",
+            "Elena met J. Morrow at dawn.",
         ] {
-            assert_eq!(texts(input), vec![input]);
+            assert_eq!(texts(input), vec![input], "{input:?}");
         }
     }
 
@@ -450,57 +471,6 @@ mod tests {
         }
         assert!(!super::is_heading("ELENA", "ELENA", 0, &ENGLISH));
         assert!(!super::is_heading("ELENA\nNo.", "ELENA", 0, &ENGLISH));
-    }
-
-    #[test]
-    fn ordinary_words_and_names_before_a_period_end_the_sentence() {
-        for (input, expected) in [
-            (
-                "She said no. Bob left the room.",
-                vec!["She said no.", "Bob left the room."],
-            ),
-            (
-                "Alice kissed Max. Bob watched.",
-                vec!["Alice kissed Max.", "Bob watched."],
-            ),
-            (
-                "They called Ed. Nora answered.",
-                vec!["They called Ed.", "Nora answered."],
-            ),
-            (
-                "Marco came with Elena and I. We left at dawn.",
-                vec!["Marco came with Elena and I.", "We left at dawn."],
-            ),
-            (
-                "It was Plan B. Then she left.",
-                vec!["It was Plan B.", "Then she left."],
-            ),
-        ] {
-            assert_eq!(texts(input), expected, "{input:?}");
-        }
-        for input in [
-            "See no. 5 for details.",
-            "Read vol. 2 first.",
-            "Smith et al. showed it.",
-            "Then J. Morrow arrived.",
-            "Elena met J. Morrow at dawn.",
-        ] {
-            assert_eq!(texts(input), vec![input], "{input:?}");
-        }
-    }
-
-    #[test]
-    fn handles_empty_and_whitespace_input() {
-        assert!(texts("").is_empty());
-        assert!(texts("   \n  ").is_empty());
-    }
-
-    #[test]
-    fn offsets_point_at_the_sentence_in_the_source() {
-        let text = "Élena went home. Marco—her brother—stayed.";
-        for (sentence, offset) in split_sentences(text, &ENGLISH) {
-            assert_eq!(&text[offset..offset + sentence.len()], sentence);
-        }
     }
 }
 

@@ -175,7 +175,6 @@ impl StudentModel {
                             }
                         }
                     }
-                    // The student compares each pair to a no-relation choice with logit zero.
                     let links = pairs
                         .iter()
                         .map(|(_, _, row)| row[0])
@@ -510,7 +509,6 @@ mod tests {
             assert_eq!(read_artifact(&path, 10).is_ok(), within, "read {size}");
             assert_eq!(open_artifact(&path, 10).is_ok(), within, "open {size}");
         }
-        fs::write(&path, vec![b'x'; 11])?;
         let mut seen = Vec::new();
         fs::write(&path, vec![b'x'; 10])?;
         open_artifact(&path, 10)?.read_to_end(&mut seen)?;

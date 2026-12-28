@@ -204,7 +204,6 @@ fn under(
     let outer = governed(text, governor, propositions, links, depth);
     let affirmed = outer.holds() && governor.polarity == Polarity::Asserted;
     match governor.kind {
-        // “Did not know that” still presupposes what follows.
         PropositionKind::Knowledge if outer.holds() => Claim { modality, ..outer },
         _ if affirmed && is(PERCEIVES) => Claim { modality, ..outer },
         PropositionKind::Communication if affirmed && !is(DISPUTES) && !is(LIES) => Claim {

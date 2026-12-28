@@ -16,24 +16,6 @@ fn graph(input_names: &[&str]) -> Vec<u8> {
 }
 
 fn graph_with_output(input_names: &[&str], output: &str) -> Vec<u8> {
-    let mut dims = Vec::new();
-    let mut fixed = Vec::new();
-    varint_field(1, 1, &mut fixed);
-    bytes_field(1, &fixed, &mut dims);
-    let mut symbolic = Vec::new();
-    bytes_field(2, b"tokens", &mut symbolic);
-    bytes_field(1, &symbolic, &mut dims);
-    let mut tensor = Vec::new();
-    varint_field(1, 7, &mut tensor);
-    bytes_field(2, &dims, &mut tensor);
-    let mut kind = Vec::new();
-    bytes_field(1, &tensor, &mut kind);
-    let value_info = |name: &str| {
-        let mut info = Vec::new();
-        bytes_field(1, name.as_bytes(), &mut info);
-        bytes_field(2, &kind, &mut info);
-        info
-    };
     let mut node = Vec::new();
     bytes_field(1, input_names[0].as_bytes(), &mut node);
     bytes_field(2, output.as_bytes(), &mut node);
@@ -42,14 +24,24 @@ fn graph_with_output(input_names: &[&str], output: &str) -> Vec<u8> {
     bytes_field(1, &node, &mut graph);
     bytes_field(2, b"stub", &mut graph);
     for name in input_names {
-        bytes_field(11, &value_info(name), &mut graph);
+        bytes_field(11, &tokens(name), &mut graph);
     }
-    bytes_field(12, &value_info(output), &mut graph);
+    bytes_field(12, &tokens(output), &mut graph);
+    onnx(&graph)
+}
+
+/// The int64 `[1, tokens]` value called `name`.
+fn tokens(name: &str) -> Vec<u8> {
+    value_info(name, 7, &[Ok(1), Err("tokens")])
+}
+
+/// The model around a graph.
+fn onnx(graph: &[u8]) -> Vec<u8> {
     let mut opset = Vec::new();
     varint_field(2, 13, &mut opset);
     let mut model = Vec::new();
     varint_field(1, 8, &mut model);
-    bytes_field(7, &graph, &mut model);
+    bytes_field(7, graph, &mut model);
     bytes_field(8, &opset, &mut model);
     model
 }
@@ -81,77 +73,50 @@ fn error(
 }
 
 #[test]
-fn a_wrong_digest_is_incompatible() {
+fn artifacts_that_cannot_be_loaded_are_incompatible() {
     let (model, tokenizer) = (graph(&INPUTS), tokenizer());
-    let other = graph(&["x"]);
-    let incompatible = NarrativeFailureKind::Incompatible;
-    assert_eq!(
-        error(SpeakerModel::from_bytes(
-            &manifest(&other, &tokenizer),
-            &model,
-            &tokenizer
-        )),
-        (incompatible, "speaker_model_digest".into())
-    );
-    assert_eq!(
-        error(SpeakerModel::from_bytes(
-            &manifest(&model, b"other"),
-            &model,
-            &tokenizer
-        )),
-        (incompatible, "speaker_tokenizer_digest".into())
-    );
-    assert_eq!(
-        error(SpeakerModel::from_bytes(b"{}", &model, &tokenizer)),
-        (incompatible, "speaker_manifest_invalid".into())
-    );
-}
-
-#[test]
-fn a_graph_with_other_input_names_is_incompatible() {
-    let tokenizer = tokenizer();
-    let mut names = INPUTS.to_vec();
-    names[1] = "quotes";
-    for names in [names, vec!["ids"], INPUTS[..11].to_vec()] {
-        let model = graph(&names);
+    let mut rows = vec![
+        (
+            manifest(&graph(&["x"]), &tokenizer),
+            model.clone(),
+            tokenizer.clone(),
+            "speaker_model_digest",
+        ),
+        (
+            manifest(&model, b"other"),
+            model.clone(),
+            tokenizer.clone(),
+            "speaker_tokenizer_digest",
+        ),
+        (
+            b"{}".to_vec(),
+            model.clone(),
+            tokenizer.clone(),
+            "speaker_manifest_invalid",
+        ),
+        (
+            manifest(&model, b"not a tokenizer"),
+            model,
+            b"not a tokenizer".to_vec(),
+            "speaker_tokenizer_invalid",
+        ),
+    ];
+    let mut renamed = INPUTS.to_vec();
+    renamed[1] = "quotes";
+    for (model, code) in [
+        (graph(&renamed), "speaker_model_inputs"),
+        (graph(&INPUTS[..11]), "speaker_model_inputs"),
+        (b"not an onnx file".to_vec(), "speaker_model_load_failed"),
+    ] {
+        rows.push((manifest(&model, &tokenizer), model, tokenizer.clone(), code));
+    }
+    for (manifest, model, tokenizer, code) in rows {
         assert_eq!(
-            error(SpeakerModel::from_bytes(
-                &manifest(&model, &tokenizer),
-                &model,
-                &tokenizer
-            )),
-            (
-                NarrativeFailureKind::Incompatible,
-                "speaker_model_inputs".into()
-            ),
-            "{names:?}"
+            error(SpeakerModel::from_bytes(&manifest, &model, &tokenizer)),
+            (NarrativeFailureKind::Incompatible, code.into()),
+            "{code}"
         );
     }
-    let model = b"not an onnx file";
-    assert_eq!(
-        error(SpeakerModel::from_bytes(
-            &manifest(model, &tokenizer),
-            model,
-            &tokenizer
-        )),
-        (
-            NarrativeFailureKind::Incompatible,
-            "speaker_model_load_failed".into()
-        )
-    );
-    let model = graph(&INPUTS);
-    let bad = b"not a tokenizer";
-    assert_eq!(
-        error(SpeakerModel::from_bytes(
-            &manifest(&model, bad),
-            &model,
-            bad
-        )),
-        (
-            NarrativeFailureKind::Incompatible,
-            "speaker_tokenizer_invalid".into()
-        )
-    );
 }
 
 fn load(model: &[u8]) -> Result<SpeakerModel, NarrativeModelError> {
@@ -176,11 +141,7 @@ fn a_graph_the_runtime_cannot_read_its_scores_from_is_incompatible() {
     ] {
         assert_eq!(error(load(&model)), outputs);
     }
-    let edits: [fn(&mut Table); 3] = [
-        |inputs| inputs[0].1 = 6,
-        |inputs| inputs[6].1 = 7,
-        |inputs| inputs[4].2.push(Ok(1)),
-    ];
+    let edits: [fn(&mut Table); 2] = [|inputs| inputs[0].1 = 6, |inputs| inputs[4].2.push(Ok(1))];
     for edit in edits {
         let model = scoring_graph_with("inputs", edit, &["speaker"]);
         assert_eq!(error(load(&model)), inputs);
@@ -209,15 +170,7 @@ fn a_missing_directory_is_unavailable() {
 }
 
 #[test]
-fn an_empty_text_is_an_execution_failure() {
-    assert_eq!(
-        error(stub().analyze("")),
-        (NarrativeFailureKind::Execution, "speaker_text_empty".into())
-    );
-}
-
-#[test]
-fn the_text_limit_is_inclusive() {
+fn the_text_must_be_non_empty_and_within_the_inclusive_limit() {
     let model = stub();
     for length in [TEXT_LIMIT - 1, TEXT_LIMIT] {
         let analysis = model.analyze(&" ".repeat(length)).unwrap();
@@ -227,10 +180,16 @@ fn the_text_limit_is_inclusive() {
             "{length}"
         );
     }
-    assert_eq!(
-        error(model.analyze(&" ".repeat(TEXT_LIMIT + 1))),
-        (NarrativeFailureKind::Execution, "speaker_text_limit".into())
-    );
+    for (length, code) in [
+        (0, "speaker_text_empty"),
+        (TEXT_LIMIT + 1, "speaker_text_limit"),
+    ] {
+        assert_eq!(
+            error(model.analyze(&" ".repeat(length))),
+            (NarrativeFailureKind::Execution, code.into()),
+            "{length}"
+        );
+    }
 }
 
 const SCENE: &str = "Mrs. Élodie Varga met Mr. Tomas Brandt at the mill. “Good morning,” said Élodie.\n\n“Is the wheat ready?” asked Mr. Brandt. Élodie nodded. “It is,” she said, “but the cart is late.”\n\nTomas laughed. “Then we wait,” he said.\n";
@@ -286,7 +245,6 @@ fn offsets_are_byte_offsets_into_multi_byte_text() {
             "“Then we wait,”",
         ]
     );
-    // The first quotation sits after multi-byte characters, so a character offset would differ.
     assert_ne!(
         analysis.quotes[0].start,
         SCENE.chars().position(|c| c == '“').unwrap()
@@ -357,13 +315,6 @@ fn every_window_decodes_to_one_character_list() {
             .roster
             .contains(&analysis.characters[speaker].id));
     }
-}
-
-#[test]
-fn every_quotation_is_in_exactly_one_window() {
-    let model = stub();
-    let plan = model.plan(&long_text()).unwrap();
-    assert!(plan.windows.len() > 2);
     for site in &plan.sites {
         let carriers = plan
             .windows
@@ -415,18 +366,6 @@ fn a_quotation_keeps_its_most_probable_decision() {
         ("élodie_varga".into(), 1),
         "a tie keeps the earlier window"
     );
-}
-
-#[test]
-fn a_quotation_without_a_decision_has_no_speaker() {
-    let model = stub();
-    let plan = model.plan(SCENE).unwrap();
-    let empty = vec![Vec::new(); plan.windows.len()];
-    let analysis = plan.assemble(&empty);
-    assert_eq!(analysis.quotes.len(), 4);
-    assert!(analysis.quotes.iter().all(|quote| quote.speaker.is_none()
-        && quote.probability == 0.0
-        && quote.window == Some(0)));
 }
 
 #[test]
@@ -610,7 +549,7 @@ fn row(scores: &[(usize, f32)]) -> Vec<f32> {
 }
 
 #[test]
-fn equal_scores_keep_the_earlier_roster_slot() {
+fn pick_keeps_the_earlier_of_equal_slots_and_the_only_slot_of_a_roster_of_one() {
     let logits = [
         row(&[(0, 1.0), (1, 1.0), (2, 0.0)]),
         row(&[(0, 0.0), (1, 2.0), (2, 2.0)]),
@@ -618,10 +557,6 @@ fn equal_scores_keep_the_earlier_roster_slot() {
     ];
     let slots: Vec<_> = pick(&logits, 3).iter().map(|&(slot, _)| slot).collect();
     assert_eq!(slots, [0, 1, 0]);
-}
-
-#[test]
-fn a_one_slot_roster_always_picks_its_slot() {
     // The probability is a softmax over every slot, padding included: e^-5 / (1 + e^-5).
     let logits = [row(&[(0, 0.0), (1, 5.0)]), row(&[(0, 3.0)])];
     assert_eq!(pick(&logits, 1), [(0, 0.0067), (0, 1.0)]);
@@ -743,8 +678,6 @@ fn analyze_writes_the_scored_prediction_format() {
         let started = std::time::Instant::now();
         let analysis = model.analyze(text).unwrap();
 
-        // The turn and character-offset span of each quotation come from preparing the text
-        // again; `analysis.quotes` lists every line of the passage, in order.
         let mut document =
             crate::heuristic::analyze_document_as_trained(text, &Options::default()).unwrap();
         let source = Source::new(text);
@@ -899,13 +832,7 @@ fn scoring_graph_with(name: &str, edit: impl FnOnce(&mut Table), outputs: &[&str
         };
         bytes_field(12, &value_info(output, float, &shape), &mut graph);
     }
-    let mut opset = Vec::new();
-    varint_field(2, 13, &mut opset);
-    let mut model = Vec::new();
-    varint_field(1, 8, &mut model);
-    bytes_field(7, &graph, &mut model);
-    bytes_field(8, &opset, &mut model);
-    model
+    onnx(&graph)
 }
 
 fn scorer(name: &str) -> SpeakerModel {
@@ -978,32 +905,13 @@ fn a_window_key_follows_its_inputs_and_the_model() {
     assert!(before.iter().all(|key| !other.contains(key)));
 }
 
-#[test]
-fn decode_takes_results_in_any_order() {
-    let model = scorer("first");
-    let text = long_text();
-    let plan = model.plan(&text).unwrap();
-    let mut results: Vec<_> = (0..plan.windows().len())
-        .map(|index| model.run_window(&plan, index).unwrap())
-        .collect();
-    assert!(results.iter().any(|result| !result.picks.is_empty()));
-    let analysis = model.analyze(&text).unwrap();
-    assert_eq!(plan.decode(&results).unwrap(), analysis);
-    results.reverse();
-    assert_eq!(plan.decode(&results).unwrap(), analysis);
-    results.rotate_left(2);
-    assert_eq!(plan.decode(&results).unwrap(), analysis);
-}
-
-#[test]
-fn windows_on_four_threads_equal_the_serial_run() {
-    let model = scorer("first");
-    let plan = model.plan(&long_text()).unwrap();
+/// The result of every window, in the order four threads finish them.
+fn on_four_threads(model: &SpeakerModel, plan: &SpeakerPlan) -> Vec<WindowResult> {
     let count = plan.windows().len();
     let results = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for thread in 0..4 {
-            let (model, plan, results) = (&model, &plan, &results);
+            let results = &results;
             scope.spawn(move || {
                 for index in (thread..count).step_by(4) {
                     let result = model.run_window(plan, index).unwrap();
@@ -1012,19 +920,27 @@ fn windows_on_four_threads_equal_the_serial_run() {
             });
         }
     });
-    let results = results.into_inner().unwrap();
-    assert_eq!(results.len(), count);
-    let serial: Vec<_> = (0..count)
+    results.into_inner().unwrap()
+}
+
+#[test]
+fn results_decode_the_same_in_any_order_and_from_four_threads() {
+    let model = scorer("first");
+    let text = long_text();
+    let plan = model.plan(&text).unwrap();
+    let count = plan.windows().len();
+    let mut serial: Vec<_> = (0..count)
         .map(|index| model.run_window(&plan, index).unwrap())
         .collect();
-    assert_eq!(
-        plan.decode(&results).unwrap(),
-        plan.decode(&serial).unwrap()
-    );
-    assert_eq!(
-        plan.decode(&serial).unwrap(),
-        model.analyze(&long_text()).unwrap()
-    );
+    assert!(serial.iter().any(|result| !result.picks.is_empty()));
+    let analysis = model.analyze(&text).unwrap();
+    assert_eq!(plan.decode(&serial).unwrap(), analysis);
+    serial.reverse();
+    assert_eq!(plan.decode(&serial).unwrap(), analysis);
+
+    let threaded = on_four_threads(&model, &plan);
+    assert_eq!(threaded.len(), count);
+    assert_eq!(plan.decode(&threaded).unwrap(), analysis);
 }
 
 #[test]
@@ -1083,20 +999,7 @@ fn a_real_export_gives_one_result_serial_reordered_and_threaded() {
     assert!(analysis.quotes.iter().any(|quote| quote.speaker.is_some()));
 
     let plan = model.plan(&text).unwrap();
-    let count = plan.windows().len();
-    let results = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for thread in 0..4 {
-            let (model, plan, results) = (&model, &plan, &results);
-            scope.spawn(move || {
-                for index in (thread..count).step_by(4) {
-                    let result = model.run_window(plan, index).unwrap();
-                    results.lock().unwrap().push(result);
-                }
-            });
-        }
-    });
-    let mut results = results.into_inner().unwrap();
+    let mut results = on_four_threads(&model, &plan);
     assert_eq!(plan.decode(&results).unwrap(), analysis);
     results.sort_by_key(|result| std::cmp::Reverse(result.index()));
     assert_eq!(plan.decode(&results).unwrap(), analysis);

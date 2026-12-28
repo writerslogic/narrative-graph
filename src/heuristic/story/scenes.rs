@@ -270,7 +270,6 @@ pub(super) fn read(page: &Page) -> (Vec<Scene>, Vec<Movement>, Vec<Thought>) {
                 }
                 movements.extend(movement(page, sentence, i, &word));
             }
-            // A question in the narration belongs to the mind the scene follows.
             if !told && is_open_question(page.at(sentence.span)) && sentence.words.len() > 2 {
                 asides.push((index, sentence.span));
             }
@@ -282,7 +281,6 @@ pub(super) fn read(page: &Page) -> (Vec<Scene>, Vec<Movement>, Vec<Thought>) {
         .filter_map(|(index, span)| Some((scenes[index].viewpoint.as_deref()?, span)))
         .peekable();
     if questions.peek().is_some() {
-        // A first-person teller may be putting the question to the reader years later.
         let tellers: BTreeSet<_> = page
             .document
             .mentions
@@ -343,7 +341,6 @@ fn finish(
         counts
             .iter()
             .max_by_key(|&(_, &n)| n)
-            // One mind carries the scene only if it holds most of the thinking.
             .filter(|&(_, &n)| n >= floor && n * 3 >= total * 2)
             .map(|(&id, _)| id.to_owned())
     };
@@ -401,7 +398,6 @@ fn movement(page: &Page, sentence: &Sentence, index: usize, word: &str) -> Optio
     let (kind, trigger) = read(MovementKind::Enters)
         .map(|span| (MovementKind::Enters, span))
         .or_else(|| read(MovementKind::Leaves).map(|span| (MovementKind::Leaves, span)))?;
-    // Somebody who had left, or would arrive, does not move now.
     let before = index
         .checked_sub(1)
         .map(|b| page.lower(sentence.words[b]))

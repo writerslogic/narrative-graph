@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
 ### Added
 
 - A dialogue model: an 82 MB network on the CPU that names speakers together with Graph. The npm
@@ -51,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With a dialogue model, the person who tells a long story in the first person is no longer taken
+  for somebody who is only spoken to near them a few times. In one novel this gave 319 of the
+  storyteller's 358 lines to another person.
+- A word that only opens speeches (`Ay, sir`) no longer becomes the name of a first-person
+  storyteller.
 - With a dialogue model, speech quoted inside a line keeps the speaker found for it. It took
   the speaker of the line around it.
 - Documentation: two of the 119 passages of the blind test in 0.10.0 are by authors who had been

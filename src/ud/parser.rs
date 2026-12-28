@@ -277,7 +277,6 @@ fn transition_features(state: &State, words: &Words, out: &mut Vec<u64>) {
     f(44, &[w(s0l), p(s0)]);
     f(45, &[w(b0l), p(b0)]);
     f(46, &[p(s0), p(b0), m(s0), m(b0)]);
-    // Second children, words beside valency and distance, and the second stack item's children.
     let s0l2 = child(&state.leftmost2, s0);
     let s0r2 = child(&state.rightmost2, s0);
     let b0l2 = child(&state.leftmost2, b0);
@@ -307,7 +306,6 @@ fn label_features(d: usize, head: usize, heads: &[usize], words: &Words, out: &m
         .iter()
         .find(|&&c| matches!(p(c), "ADP" | "SCONJ"))
         .map_or("-", |&c| w(c));
-    // Nominal siblings on the same side of the governor and nearer to it.
     let nearer = (1..heads.len())
         .filter(|&s| {
             s != d
@@ -490,7 +488,6 @@ mod tests {
 
     #[test]
     fn the_oracle_rebuilds_every_projective_tree() {
-        // Governors for: root(2) <- 1, 3 <- 4? Several small projective trees.
         for gold in [
             vec![NONE, 2, 0, 2],
             vec![NONE, 0, 1, 2, 3],

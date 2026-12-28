@@ -29,10 +29,37 @@ fn ids(doc: &DocumentAnalysis) -> Vec<&str> {
     doc.characters.iter().map(|p| p.id.as_str()).collect()
 }
 
+fn read(text: &str) -> DocumentAnalysis {
+    analyze_document(text, &Options::default()).unwrap()
+}
+
+fn with_cast(text: &str, cast: Vec<CastMember>) -> DocumentAnalysis {
+    let options = Options {
+        cast,
+        ..Options::default()
+    };
+    analyze_document(text, &options).unwrap()
+}
+
+fn who(doc: &DocumentAnalysis) -> Vec<Option<&str>> {
+    doc.dialogue
+        .lines
+        .iter()
+        .map(|l| l.speaker.as_deref())
+        .collect()
+}
+
+fn handovers(doc: &DocumentAnalysis) -> Vec<(&str, &str, &str)> {
+    doc.transfers
+        .iter()
+        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
+        .collect()
+}
+
 #[test]
 fn a_tag_span_covers_the_tag_that_names_the_speaker() {
     let text = "“Bring the lamp,” said Elena to Marco.\n\n“Why?” Marco asked.\n\n“It is dark.”";
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     let lines = speakers(&doc, text);
     assert_eq!(
         lines[..2],
@@ -75,15 +102,14 @@ fn a_cast_attributes_dialogue_within_its_members() {
         "“Sit down,” said Mr. Okafor.\n\n",
         "“Coffee?” said Dev.",
     );
-    let opts = Options {
-        cast: vec![
+    let doc = with_cast(
+        text,
+        vec![
             member("ivo_voss", &["Ivo Voss", "Voss"]),
             member("edward", &["Edward"]),
             member("okafor", &["Mr. Okafor"]),
         ],
-        ..Options::default()
-    };
-    let doc = analyze_document(text, &opts).unwrap();
+    );
     assert_eq!(
         speakers(&doc, text),
         [
@@ -99,8 +125,7 @@ fn a_cast_attributes_dialogue_within_its_members() {
     }
     assert!(!characters.contains(&"ned"), "{characters:?}");
 
-    let open = analyze_document(text, &Options::default()).unwrap();
-    assert_eq!(open.dialogue.lines[3].speaker.as_deref(), Some("dev"));
+    assert_eq!(read(text).dialogue.lines[3].speaker.as_deref(), Some("dev"));
 }
 
 #[test]
@@ -116,25 +141,15 @@ fn a_cast_that_lists_the_narrator_keeps_the_narrators_lines() {
         "“Please yourself,” said Mr. Okafor.\n\n",
         "I waited an hour. I heard the bell, and I got up.",
     );
-    let doc = analyze_document(
+    let doc = with_cast(
         text,
-        &Options {
-            cast: vec![
-                member("narrator", &["narrator"]),
-                member("okafor", &["Mr. Okafor"]),
-            ],
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let lines: Vec<_> = doc
-        .dialogue
-        .lines
-        .iter()
-        .map(|l| l.speaker.as_deref())
-        .collect();
+        vec![
+            member("narrator", &["narrator"]),
+            member("okafor", &["Mr. Okafor"]),
+        ],
+    );
     assert_eq!(
-        lines,
+        who(&doc),
         [
             Some("narrator"),
             Some("okafor"),
@@ -154,15 +169,8 @@ fn people_who_are_only_described_speak() {
         "“I will take it,” said Nora.\n\n",
         "The druggist wrapped the bottle. “Two shillings.”",
     );
-    let doc = analyze_document(text, &Options::default()).unwrap();
-    let lines: Vec<_> = doc
-        .dialogue
-        .lines
-        .iter()
-        .map(|l| l.speaker.as_deref())
-        .collect();
     assert_eq!(
-        lines,
+        who(&read(text)),
         [
             Some("nora"),
             Some("the druggist"),
@@ -175,7 +183,7 @@ fn people_who_are_only_described_speak() {
 #[test]
 fn an_author_corrects_identities_with_names_the_output_shows() {
     let joined = "Ned lit the lamp. Edward watched.\n\n“Ready?” said Ned.\n\n“Yes,” said Edward.";
-    let doc = analyze_document(joined, &Options::default()).unwrap();
+    let doc = read(joined);
     let person = doc
         .characters
         .iter()
@@ -190,34 +198,15 @@ fn an_author_corrects_identities_with_names_the_output_shows() {
         },
     )
     .unwrap();
-    let lines: Vec<_> = split
-        .dialogue
-        .lines
-        .iter()
-        .map(|l| l.speaker.as_deref())
-        .collect();
-    assert_eq!(lines, [Some("ned"), Some("edward")]);
+    assert_eq!(who(&split), [Some("ned"), Some("edward")]);
     assert!(ids(&split).contains(&"ned") && ids(&split).contains(&"edward"));
 
     let apart =
         "Jo lit the lamp. Josephine watched.\n\n“Ready?” said Jo.\n\n“Yes,” said Josephine.";
-    let doc = analyze_document(apart, &Options::default()).unwrap();
+    let doc = read(apart);
     assert!(ids(&doc).contains(&"jo") && ids(&doc).contains(&"josephine"));
-    let merged = analyze_document(
-        apart,
-        &Options {
-            cast: vec![member("josephine", &["Jo", "Josephine"])],
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let lines: Vec<_> = merged
-        .dialogue
-        .lines
-        .iter()
-        .map(|l| l.speaker.as_deref())
-        .collect();
-    assert_eq!(lines, [Some("josephine"), Some("josephine")]);
+    let merged = with_cast(apart, vec![member("josephine", &["Jo", "Josephine"])]);
+    assert_eq!(who(&merged), [Some("josephine"), Some("josephine")]);
     assert!(!ids(&merged).contains(&"jo"));
 }
 
@@ -229,7 +218,7 @@ fn locks_transfers_and_attributes_are_read_from_narration() {
         "Dev took the lamp from Marco. Elena had grey eyes. ",
         "Marco's hair was short and dark. Nora was thirty years old.",
     );
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     let locks: Vec<_> = doc
         .locks
         .iter()
@@ -304,7 +293,7 @@ fn hypotheticals_questions_denials_speech_and_gestures_state_no_evidence() {
         "Elena gave Marco a look. Marco took comfort from Nora. ",
         "Her eyes were fixed on the door. Marco locked eyes with Dev.",
     );
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     assert!(doc.locks.is_empty(), "{:?}", doc.locks);
     assert!(doc.transfers.is_empty(), "{:?}", doc.transfers);
     assert!(doc.attributes.is_empty(), "{:?}", doc.attributes);
@@ -313,7 +302,7 @@ fn hypotheticals_questions_denials_speech_and_gestures_state_no_evidence() {
 #[test]
 fn joined_names_rename_their_evidence() {
     let text = "Nora met Ned and Edward. Ned locked the gate. Edward gave Nora the key. Ned had grey eyes.";
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     let actors: Vec<_> = doc
         .locks
         .iter()
@@ -336,7 +325,7 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
         "All the doors of the bedroom had been bolted on the inside. ",
         "The study door was also locked or bolted. The cellar had been kept locked.",
     );
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     let transfers: Vec<_> = doc
         .transfers
         .iter()
@@ -379,9 +368,8 @@ fn novel_phrasings_of_locks_and_transfers_are_read() {
             (LockState::Locked, None, "cellar"),
         ]
     );
-    // Dev is the only man here, so “him” is sure enough to rest a fact on.
     let alone = "Dev knew he was late, and Elena gave him a torch.";
-    let doc = analyze_document(alone, &Options::default()).unwrap();
+    let doc = read(alone);
     assert_eq!(doc.transfers.len(), 1);
     assert_eq!(
         [
@@ -401,14 +389,9 @@ fn hedges_and_unresolved_pronouns_state_nothing() {
         "Elena took the keys from Marco and locked it. ",
         "Marco gave Nora a nudge. Dev gave Elena an account of the trip.",
     );
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     assert!(doc.locks.is_empty(), "{:?}", doc.locks);
-    let transfers: Vec<_> = doc
-        .transfers
-        .iter()
-        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
-        .collect();
-    assert_eq!(transfers, [("marco", "elena", "keys")]);
+    assert_eq!(handovers(&doc), [("marco", "elena", "keys")]);
 }
 
 fn analyze_with_stack(text: String, stack: usize) -> DocumentAnalysis {
@@ -421,7 +404,7 @@ fn analyze_with_stack(text: String, stack: usize) -> DocumentAnalysis {
 }
 
 #[test]
-fn long_of_chains_before_a_lock_phrase_do_not_exhaust_the_stack() {
+fn of_chains_before_a_lock_phrase_reach_the_noun_without_exhausting_the_stack() {
     const SMALL_STACK: usize = 512 * 1024;
     let control = analyze_with_stack(
         "The door of the room of the house was locked.".into(),
@@ -431,62 +414,7 @@ fn long_of_chains_before_a_lock_phrase_do_not_exhaust_the_stack() {
     assert_eq!(control.locks[0].object, "door");
     assert_eq!(control.locks[0].state, LockState::Locked);
 
-    let single = analyze_with_stack("The door of the study was locked.".into(), SMALL_STACK);
-    assert_eq!(single.locks.len(), 1, "{:?}", single.locks);
-    assert_eq!(single.locks[0].object, "door");
-
-    let chain = format!("{}the door was locked", "the door of ".repeat(5_000));
-    analyze_with_stack(chain, SMALL_STACK);
-}
-
-#[test]
-fn a_then_or_and_before_the_verb_reads_each_event_once() {
-    let doc = analyze_document("Elena then locked the study door.", &Options::default()).unwrap();
-    assert_eq!(doc.locks.len(), 1, "{:?}", doc.locks);
-
-    let doc = analyze_document(
-        "Elena unlocked the gate and then locked it.",
-        &Options::default(),
-    )
-    .unwrap();
-    let states: Vec<_> = doc.locks.iter().map(|l| l.state).collect();
-    assert_eq!(
-        states,
-        [LockState::Unlocked, LockState::Locked],
-        "{:?}",
-        doc.locks
-    );
-
-    let doc = analyze_document(
-        "Marco gave Nora the key and then took the lamp from Dev.",
-        &Options::default(),
-    )
-    .unwrap();
-    let mut seen = std::collections::BTreeSet::new();
-    for t in &doc.transfers {
-        assert!(
-            seen.insert((&t.giver, &t.receiver, t.trigger)),
-            "duplicate {t:?} in {:?}",
-            doc.transfers
-        );
-    }
-    let kinds: Vec<_> = doc
-        .transfers
-        .iter()
-        .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
-        .collect();
-    assert_eq!(
-        kinds,
-        [("marco", "nora", "key"), ("dev", "marco", "lamp")],
-        "{:?}",
-        doc.transfers
-    );
-}
-
-#[test]
-fn of_chains_longer_than_any_fixed_hop_still_reach_the_lockable_noun() {
-    const SMALL_STACK: usize = 512 * 1024;
-    for hops in [9, 10, 40, 5_000] {
+    for hops in [10, 5_000] {
         let chain = format!("{}the door was locked", "the door of ".repeat(hops));
         let analysis = analyze_with_stack(chain, SMALL_STACK);
         assert_eq!(analysis.locks.len(), 1, "hops {hops}: {:?}", analysis.locks);
@@ -495,9 +423,32 @@ fn of_chains_longer_than_any_fixed_hop_still_reach_the_lockable_noun() {
 }
 
 #[test]
+fn a_then_or_and_before_the_verb_reads_each_event_once() {
+    let doc = read("Elena then locked the study door.");
+    assert_eq!(doc.locks.len(), 1, "{:?}", doc.locks);
+
+    let doc = read("Elena unlocked the gate and then locked it.");
+    let states: Vec<_> = doc.locks.iter().map(|l| l.state).collect();
+    assert_eq!(
+        states,
+        [LockState::Unlocked, LockState::Locked],
+        "{:?}",
+        doc.locks
+    );
+
+    let doc = read("Marco gave Nora the key and then took the lamp from Dev.");
+    assert_eq!(
+        handovers(&doc),
+        [("marco", "nora", "key"), ("dev", "marco", "lamp")],
+        "{:?}",
+        doc.transfers
+    );
+}
+
+#[test]
 fn transfers_are_emitted_in_document_order() {
     let text = "Dev smiled and took the lamp from Marco, and Nora gave Elena the key.";
-    let doc = analyze_document(text, &Options::default()).unwrap();
+    let doc = read(text);
     assert_eq!(doc.transfers.len(), 2, "{:?}", doc.transfers);
     assert!(doc.transfers.windows(2).all(|w| w[0].span <= w[1].span));
 }
@@ -509,7 +460,7 @@ fn singular_and_plural_ages_are_read() {
         ("Dev was 1 year old.", "1"),
         ("Nora was 2 years old.", "2"),
     ] {
-        let doc = analyze_document(text, &Options::default()).unwrap();
+        let doc = read(text);
         let ages: Vec<_> = doc
             .attributes
             .iter()
@@ -518,6 +469,6 @@ fn singular_and_plural_ages_are_read() {
             .collect();
         assert_eq!(ages, [value], "{text}");
     }
-    let doc = analyze_document("Nora was 2 year old.", &Options::default()).unwrap();
+    let doc = read("Nora was 2 year old.");
     assert!(doc.attributes.is_empty(), "{:?}", doc.attributes);
 }

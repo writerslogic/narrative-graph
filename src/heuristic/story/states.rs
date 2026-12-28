@@ -355,7 +355,6 @@ pub(super) fn read(page: &Page) -> States {
     });
     let mut found = States::default();
     for sentence in page.paragraphs.iter().flat_map(|p| &p.sentences) {
-        // What is asked or supposed is no fact about anybody.
         let open = page.at(sentence.span).ends_with('?')
             || matches!(
                 page.lower(sentence.words[0]).as_ref(),
@@ -432,7 +431,6 @@ fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Fee
     } else {
         return None;
     };
-    // "feared she would" fears an event, not her.
     let toward = page.object(sentence, i).filter(|other| {
         let word = page.lower(other.span);
         other.id != person.id && !matches!(word.as_ref(), "he" | "she" | "they" | "we" | "i")
@@ -448,9 +446,7 @@ fn feeling(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Fee
 
 fn knowledge(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<KnowledgeChange> {
     let (step, cue) = if word == "know" || word == "known" {
-        // "did not know that ...", "had never known that ..."
         let no = page.denied(sentence, i)?;
-        // "I don't know how to put it" is the teller talking.
         if matches!(page.lower(sentence.words[no]).as_ref(), "don't" | "doesn't") {
             return None;
         }
@@ -521,7 +517,6 @@ fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Cha
     if excess || !(attributive || ends || job) {
         return None;
     }
-    // "when I was young", "whether he was rich" say nothing of now.
     let doubtful = (link.saturating_sub(4)..link).any(|j| {
         matches!(
             page.lower(sentence.words[j]).as_ref(),
@@ -529,7 +524,6 @@ fn quality(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<Cha
         )
     });
     let person = page.subject(sentence, link).filter(|_| !doubtful)?;
-    // "seven years old"
     let from = if word == "old"
         && matches!(
             page.lower(sentence.words[before]).as_ref(),
@@ -562,7 +556,6 @@ fn possession(page: &Page, sentence: &Sentence, i: usize, word: &str) -> Option<
     }
     let noun = (first + 1..sentence.words.len().min(first + 5))
         .find(|&j| OBJECTS.contains(&page.lower(sentence.words[j]).as_ref()))?;
-    // "the horse's head", "a letter-box": the thing itself must end the phrase.
     let thing = [sentence.words[first][0], sentence.words[noun][1]];
     if page.at(thing).contains([',', '—', ':']) {
         return None;

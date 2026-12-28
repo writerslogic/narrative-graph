@@ -84,6 +84,6 @@ pub use voice::{VoiceEvidence, VoiceMode, VoiceResolution, VoiceRole, VoiceRoleK
 #[cfg(feature = "node-api")]
 pub mod napi_bindings;
 
-// `wasm` is independent of `model` (decision D15): the model stack is not built for wasm32.
+// `wasm` is independent of `model`: the model stack is not built for wasm32.
 #[cfg(feature = "wasm")]
 pub mod wasm_bindings;

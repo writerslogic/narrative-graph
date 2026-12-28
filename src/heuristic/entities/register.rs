@@ -13,7 +13,6 @@ pub enum PronounClass {
 
 #[derive(Debug, Default, Clone, Hash)]
 struct Entry {
-    // A title or capitalization away from a sentence boundary establishes a name.
     established: bool,
     masculine: u32,
     feminine: u32,
@@ -25,7 +24,6 @@ struct Entry {
     /// What the pronouns alone say, for a woman and for a man, in the same unit.
     pronouns: [i32; 2],
     neuter: u32,
-    // Name-list class (place or temporal); yields to person evidence.
     listed: bool,
     locative: bool,
     elsewhere: bool,
@@ -263,7 +261,6 @@ impl Register {
             let (Some(only), None) = (before.next(), before.next()) else {
                 continue;
             };
-            // A neuter object of the name's own verb supplies no evidence about that name.
             if lists(pack.neuter_pronouns, pronoun)
                 && !opens_clause(sentence, *start, pack)
                 && !sentence[only.end..*start]
@@ -272,7 +269,6 @@ impl Register {
             {
                 continue;
             }
-            // A clause-initial locative names the setting of the following subject.
             if preceded_by(sentence, only.start, pack.locative_prepositions) {
                 continue;
             }

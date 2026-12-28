@@ -540,7 +540,7 @@ Languages: English only, `PosQuality::Approximate`. `language` is a BCP 47 tag o
 Chinese, is `Unsupported` rather than read with English rules. No reviewed, license-compatible
 data source exists in the repository for a built-in tagger in those languages: the UD treebanks
 they have are CC BY-SA or LGPL-LR (not embeddable under the commercial license) or, for the CC BY
-ones, were decided on 2026-12-17 to ship as separate model files (`ud` feature, `UdModel`), not in
+ones, ship as separate model files (`ud` feature, `UdModel`), not in
 the crate.
 
 Model-backed tags (`pos` and `ud` features): `pos::tag_with_model(text, &UdModel) -> Result<PosTagging>`

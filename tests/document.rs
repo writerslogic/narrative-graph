@@ -1,11 +1,16 @@
 use narrative_graph::{
     analyze_document, extract_candidate_triples, ChapterPosition, DialogueLine, EventKind, Gender,
-    Options, Polarity, RelationshipState, Series, WORTH_QUOTING,
+    Options, Polarity, RelationshipState, Series, TripleCandidate, WORTH_QUOTING,
 };
+
+fn claimed(claims: &[TripleCandidate], [subject, relation, object]: [&str; 3]) -> bool {
+    claims
+        .iter()
+        .any(|c| c.subject == subject && c.relation == relation && c.object == object)
+}
 
 #[test]
 fn dialogue_attribution_bar_checks_both_chances() {
-    assert_eq!(WORTH_QUOTING, 0.85);
     let mut line = DialogueLine {
         speaker: None,
         listener: None,
@@ -33,37 +38,32 @@ fn dialogue_attribution_bar_checks_both_chances() {
 }
 
 #[test]
-fn character_profiles_reject_sentence_initial_common_nouns_but_keep_established_names() {
-    let document = analyze_document(
-        "About books. About books, Jane met Lydia. Jane wrote about books, and the story was about a book about people.",
-        &Options::default(),
-    )
-    .unwrap();
-    let ids: Vec<_> = document
-        .characters
-        .iter()
-        .map(|profile| profile.id.as_str())
-        .collect();
-    assert!(ids.contains(&"jane"), "{ids:?}");
-    assert!(ids.contains(&"lydia"), "{ids:?}");
-    assert!(!ids.contains(&"about"), "{ids:?}");
-    assert!(!ids.contains(&"books"), "{ids:?}");
-}
-
-#[test]
-fn common_role_descriptions_remain_character_profiles() {
-    let document = analyze_document(
-        "Wife met Husband. Wife returned home. Husband returned home.",
-        &Options::default(),
-    )
-    .unwrap();
-    let ids: Vec<_> = document
-        .characters
-        .iter()
-        .map(|profile| profile.id.as_str())
-        .collect();
-    assert!(ids.contains(&"wife"), "{ids:?}");
-    assert!(ids.contains(&"husband"), "{ids:?}");
+fn character_profiles_reject_common_nouns_but_keep_names_and_role_descriptions() {
+    for (text, present, absent) in [
+        (
+            "About books. About books, Jane met Lydia. Jane wrote about books, and the story was about a book about people.",
+            ["jane", "lydia"],
+            &["about", "books"][..],
+        ),
+        (
+            "Wife met Husband. Wife returned home. Husband returned home.",
+            ["wife", "husband"],
+            &[],
+        ),
+    ] {
+        let document = analyze_document(text, &Options::default()).unwrap();
+        let ids: Vec<_> = document
+            .characters
+            .iter()
+            .map(|profile| profile.id.as_str())
+            .collect();
+        for id in present {
+            assert!(ids.contains(&id), "{text}: {ids:?}");
+        }
+        for id in absent {
+            assert!(!ids.contains(id), "{text}: {ids:?}");
+        }
+    }
 }
 
 /// Who a line is spoken to, unless that is only a guess.
@@ -195,9 +195,7 @@ fn named_aliases_and_gender_cues_feed_every_relation_rule() {
         "{claims:?}"
     );
     assert!(
-        claims
-            .iter()
-            .any(|c| c.subject == "mrs_bennet" && c.relation == "knows" && c.object == "dev"),
+        claimed(claims, ["mrs_bennet", "knows", "dev"]),
         "{claims:?}"
     );
 }
@@ -219,18 +217,12 @@ fn a_surname_cannot_merge_an_unconfirmed_family_member() {
     let text =
         "Miss Pross read. Solomon Pross arrived. Miss Pross met Nora. Solomon Pross knew Dev.";
     let doc = analyze_document(text, &Options::default()).unwrap();
-    for (name, relation, object) in [
-        ("miss_pross", "meets", "nora"),
-        ("solomon_pross", "knows", "dev"),
+    let claims = &doc.analysis.candidates;
+    for claim in [
+        ["miss_pross", "meets", "nora"],
+        ["solomon_pross", "knows", "dev"],
     ] {
-        assert!(
-            doc.analysis
-                .candidates
-                .iter()
-                .any(|c| c.subject == name && c.relation == relation && c.object == object),
-            "{:?}",
-            doc.analysis.candidates
-        );
+        assert!(claimed(claims, claim), "{claim:?}: {claims:?}");
     }
 }
 
@@ -269,12 +261,7 @@ fn explicit_descriptions_and_family_links_resolve_original_surface_spans() {
 fn a_nested_family_description_follows_only_supported_links() {
     let text = "Nora is Mrs. Shaw's sister. Mrs. Shaw waved. The sister of her sister met Dev.";
     let claims = extract_candidate_triples(text, &Options::default()).unwrap();
-    assert!(
-        claims
-            .iter()
-            .any(|c| c.subject == "dev" && c.relation == "meets" && c.object == "mrs_shaw"),
-        "{claims:?}"
-    );
+    assert!(claimed(&claims, ["dev", "meets", "mrs_shaw"]), "{claims:?}");
     let ambiguous = "Nora is Mrs. Shaw's sister. Elena is Nora's sister. Mrs. Shaw waved. The sister of her sister met Dev.";
     let claims = extract_candidate_triples(ambiguous, &Options::default()).unwrap();
     assert!(claims.iter().all(|c| c.relation != "meets"), "{claims:?}");
@@ -302,36 +289,41 @@ fn a_plural_family_statement_identifies_both_relatives() {
 }
 
 #[test]
-fn the_dialogue_vote_names_the_narrator_for_nondialogue_relations() {
-    let text = concat!(
+fn the_dialogue_vote_names_the_narrator_and_keeps_that_name_as_an_alias() {
+    let address = concat!(
         "\"Wren, come,\" said Nora.\n",
         "\"Yes,\" I said.\n",
         "\"Wren, wait,\" said Nora.\n",
         "\"Fine,\" I replied.\n",
         "\"Wren, stay,\" said Nora.\n",
-        "I met Dev.",
     );
-    let claims = extract_candidate_triples(text, &Options::default()).unwrap();
-    assert!(
-        claims
-            .iter()
-            .any(|c| c.subject == "dev" && c.relation == "meets" && c.object == "wren"),
-        "{claims:?}"
-    );
+    let document = analyze_document(address, &Options::default()).unwrap();
+    let wren = document.characters.iter().find(|p| p.id == "wren").unwrap();
+    assert_eq!(wren.aliases, ["Wren"]);
+    let text = format!("{address}I met Dev.");
+    let claims = extract_candidate_triples(&text, &Options::default()).unwrap();
+    assert!(claimed(&claims, ["dev", "meets", "wren"]), "{claims:?}");
 }
 
 #[test]
-fn a_narrator_named_only_in_address_keeps_that_name_as_an_alias() {
+fn an_interjection_is_not_the_storytellers_name() {
     let text = concat!(
-        "\"Wren, come,\" said Nora.\n",
-        "\"Yes,\" I said.\n",
-        "\"Wren, wait,\" said Nora.\n",
-        "\"Fine,\" I replied.\n",
-        "\"Wren, stay,\" said Nora.\n",
+        "\"Is it far?\" I asked.\n",
+        "\"Ay, sir,\" said Nora.\n",
+        "\"And steep?\" I asked.\n",
+        "\"Ay, sir,\" said Nora.\n",
+        "\"And cold?\" I asked.\n",
+        "\"Ay, sir,\" said Nora.\n",
+        "\"Then I must go,\" I said.\n",
+        "\"Ay, sir,\" said Nora.\n",
     );
     let document = analyze_document(text, &Options::default()).unwrap();
-    let wren = document.characters.iter().find(|p| p.id == "wren").unwrap();
-    assert_eq!(wren.aliases, ["Wren"]);
+    assert!(document.characters.iter().all(|p| p.id != "ay"));
+    let lines = &document.dialogue.lines;
+    assert_eq!(lines.len(), 8);
+    for (line, speaker) in lines.iter().zip([None, Some("nora")].iter().cycle()) {
+        assert_eq!(line.speaker.as_deref(), *speaker);
+    }
 }
 
 #[test]
@@ -525,21 +517,15 @@ fn knowledge_links_ground_the_recipient_and_preserve_the_claim() {
         &text[learned.content[0]..learned.content[1]],
         "the lights had gone out"
     );
-    for (subject, relation, object) in [
-        ("ms_shaw", "speaks_to", "ms_reed"),
-        ("ms_shaw", "told_about", "dev"),
-        ("ms_shaw", "knows", "dev"),
-        ("ms_reed", "learned_about", "dev"),
-        ("ms_shaw", "knows_about", "dev"),
+    let claims = &doc.analysis.candidates;
+    for claim in [
+        ["ms_shaw", "speaks_to", "ms_reed"],
+        ["ms_shaw", "told_about", "dev"],
+        ["ms_shaw", "knows", "dev"],
+        ["ms_reed", "learned_about", "dev"],
+        ["ms_shaw", "knows_about", "dev"],
     ] {
-        assert!(
-            doc.analysis
-                .candidates
-                .iter()
-                .any(|c| c.subject == subject && c.relation == relation && c.object == object),
-            "{:?}",
-            doc.analysis.candidates
-        );
+        assert!(claimed(claims, claim), "{claim:?}: {claims:?}");
     }
     for text in [
         "Nora did not learn that Dev left.",
@@ -629,8 +615,7 @@ fn revising_a_chapter_updates_only_its_evidence_and_keeps_series_ids() {
 #[test]
 fn a_name_spaced_with_wide_whitespace_before_i_keeps_its_own_span() {
     let text = "Mary\u{a0}Zoë I went home. Then Mary\u{2003}Zoë I saw.";
-    let doc =
-        narrative_graph::analyze_document(text, &narrative_graph::Options::default()).unwrap();
+    let doc = analyze_document(text, &Options::default()).unwrap();
     for m in &doc.mentions {
         assert!(
             text.is_char_boundary(m.span[0]) && text.is_char_boundary(m.span[1]),

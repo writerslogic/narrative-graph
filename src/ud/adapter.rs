@@ -69,7 +69,6 @@ pub fn syntax_tokens(words: &[UdWord]) -> Vec<SyntaxToken> {
     let mut deps: Vec<Dependency> = words.iter().map(dependency).collect();
     let mut kinds: Vec<SyntaxKind> = words.iter().map(kind).collect();
 
-    // An adposition governs its noun: `allée -> à -> Paris`.
     for c in 0..n {
         if base(&words[c].deprel) != "case" {
             continue;
@@ -87,7 +86,6 @@ pub fn syntax_tokens(words: &[UdWord]) -> Vec<SyntaxToken> {
         heads[noun] = Some(c);
         deps[noun] = Dependency::PrepositionalObject;
     }
-    // A copula governs its predicate and the clause around it: `Elle -> est -> heureuse`.
     for c in 0..n {
         if base(&words[c].deprel) != "cop" {
             continue;
@@ -130,7 +128,6 @@ pub fn syntax_tokens(words: &[UdWord]) -> Vec<SyntaxToken> {
         }
         start = end;
     }
-    // Where a dependent of `h` attaches once dropped words are gone.
     let resolve = |mut h: usize| {
         for _ in 0..n {
             if keep[h] {
@@ -201,7 +198,6 @@ mod tests {
 
     #[test]
     fn adpositions_and_copulas_govern_and_a_multiword_token_keeps_one_word() {
-        // "Marie est allée au marché." with `au` = `à` + `le`.
         let words = [
             word([0, 5], "PROPN", "", Some(2), "nsubj"),
             word([6, 9], "AUX", "VerbForm=Fin", Some(2), "aux"),
@@ -225,7 +221,6 @@ mod tests {
         );
         assert_eq!(tokens[0].dependency, Dependency::Subject);
 
-        // "Elle est heureuse."
         let words = [
             word([0, 4], "PRON", "", Some(2), "nsubj"),
             word([5, 8], "AUX", "", Some(2), "cop"),

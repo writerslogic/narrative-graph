@@ -20,7 +20,6 @@ pub fn extract_candidate_triples_napi(
         .collect())
 }
 
-/// Includes all supporting spans. Facts are ordered by their first occurrence.
 #[napi]
 pub fn extract_aggregates_napi(
     text: String,
@@ -35,7 +34,6 @@ pub fn extract_aggregates_napi(
         .collect())
 }
 
-/// Returns both claims and their spans for denials and single-subject cardinality conflicts.
 #[napi]
 pub fn find_conflicts_napi(
     text: String,
@@ -57,7 +55,6 @@ pub fn analyze_napi(text: String, opts: Option<NapiOptions>) -> napi::Result<Nap
     to_napi_analysis(analysis, &text)
 }
 
-/// Runs on the libuv worker pool. Text length and options are validated before queuing.
 #[napi(ts_return_type = "Promise<NapiAnalysis>")]
 pub fn analyze_async_napi(
     text: String,
@@ -159,7 +156,6 @@ pub struct NapiAggregateTriple {
     /// "asserted" or "denied".
     pub polarity: String,
     pub confidence: f64,
-    /// `[start, end)` in UTF-16 code units.
     pub spans: Vec<Vec<u32>>,
     pub rules: Vec<String>,
     /// Only characters state the fact, never the narration.
@@ -180,7 +176,6 @@ pub struct NapiTripleCandidate {
     pub relation: String,
     pub object: String,
     pub confidence: f64,
-    /// `[start, end)` in UTF-16 code units.
     pub span: Vec<u32>,
     pub rule: String,
 }

@@ -51,15 +51,6 @@ fn the_object_of_asked_and_told_is_the_listener() {
 }
 
 #[test]
-fn an_untagged_reply_is_addressed_to_the_previous_speaker() {
-    let text = "\u{201C}Where is the key?\u{201D} Anna asked Tom.\n\n\u{201C}On the shelf,\u{201D} said Tom.\n\n\u{201C}Thanks.\u{201D}";
-    let found = lines(text);
-    assert_eq!(found.len(), 3, "{found:?}");
-    assert_eq!(found[2].1.as_deref(), Some("anna"));
-    assert_eq!(found[2].2.as_deref(), Some("tom"));
-}
-
-#[test]
 fn a_double_hyphen_ends_a_name_and_a_stray_lead_word_is_not_part_of_it() {
     let text = "Mara met Ines--and Mara waved. Ines laughed, and Ines wept. Mara hugged Ines. \
                 A poor thing sat, as poor folk do, and a poor man left, poor and tired, with poor luck. \

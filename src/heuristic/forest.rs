@@ -152,7 +152,6 @@ impl Forest {
             let mut widest = 0;
             for (index, tree) in self.trees().enumerate() {
                 starts.push(leaves.len());
-                // Children follow their parent, so the nodes stand in the order of their leaves.
                 let mut before = Vec::with_capacity(tree.len() + 1);
                 let mut seen = 0u32;
                 for node in &tree {
@@ -227,7 +226,6 @@ impl<M: Leaves> Table<M> {
     fn scores<const N: usize, const LANES: usize>(&self, rows: &[[f32; N]]) -> Vec<f32> {
         assert_eq!(LANES % GROUP, 0);
         let mut result = Vec::with_capacity(rows.len());
-        // What each tree's leaves still allow: for all the rows alike, and row by row.
         let mut common = vec![M::ALL; self.starts.len()];
         let mut possible = vec![[M::ALL; LANES]; self.starts.len()];
         for rows in rows.chunks(LANES) {

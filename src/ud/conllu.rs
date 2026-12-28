@@ -32,7 +32,6 @@ pub struct Sentence {
 pub fn read(source: &str) -> Vec<Sentence> {
     let mut sentences = Vec::new();
     let mut current = Sentence::default();
-    // The multiword token being read: its last word id, form and spacing.
     let mut range: Option<(usize, String, bool, usize)> = None;
     for line in source.lines().chain(std::iter::once("")) {
         let line = line.trim_end_matches('\r');

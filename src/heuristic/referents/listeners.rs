@@ -128,7 +128,6 @@ fn wording(text: &str, line: &DialogueLine) -> Wording {
             found.plural |= among(&["we", "us", "our"], word);
             found.group |= among(GROUP, word);
             if found.gender.is_none() {
-                // “My lord”, “, sir,” and “Father!” call someone; “the lady” does not.
                 let end = word.as_ptr() as usize - quote.as_ptr() as usize + word.len();
                 let called = quote[end..].starts_with([',', '!', '?', '.', ';', '—'])
                     || quote[end..].starts_with(is_speech_mark);
@@ -303,7 +302,6 @@ impl People<'_> {
                 seen.next.get_or_insert(o.start - end);
             }
         }
-        // Those who speak near the line come first, then those mentioned last.
         let mut add = |who: usize| {
             if Some(who) != speaker && !order.contains(&who) && order.len() < WEIGHED {
                 order.push(who);
@@ -530,7 +528,6 @@ mod tests {
             said: looked([("ann", 0.9), ("ben", 0.8)]).into(),
             heard: looked([("ben", 0.7), ("ann", 0.6)]).into(),
         };
-        // The line itself, one before, one after, two before, two after; then the same without itself.
         assert_eq!(
             earlier.evidence(0, "ann"),
             [0.9, -1.0, 0.0, -1.0, -1.0, -1.0, 0.6, -1.0, -1.0]

@@ -114,7 +114,6 @@ pub struct NapiOptions {
     pub ontology: Option<std::collections::HashMap<String, String>>,
     /// `"english"` (the default), `"chinese"`, `"spanish"`, `"portuguese"`, `"italian"`, `"german"`, `"french"`, or a BCP 47 tag such as `"pt-BR"`.
     pub language: Option<String>,
-    /// The known characters; dialogue is attributed within them.
     pub cast: Option<Vec<NapiCastMember>>,
     /// Pairs of names, by id or alias, that are different people.
     pub separate: Option<Vec<Vec<String>>>,

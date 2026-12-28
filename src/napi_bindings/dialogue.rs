@@ -36,7 +36,6 @@ pub fn installed_dialogue_model(
         .map_err(model_failure)
 }
 
-/// `analyzeDocumentAsyncNapi` with the installed model where there is one and the text is English.
 #[napi(ts_return_type = "Promise<NapiDocumentAnalysis>")]
 pub fn read_document_napi(
     package: String,
@@ -48,7 +47,6 @@ pub fn read_document_napi(
     Ok(AsyncTask::new(task.with_installed_model(package.into())))
 }
 
-/// `analyzeDocumentNapi` with the speakers that the model and Graph find together.
 #[napi]
 pub fn analyze_document_with_model_napi(
     #[napi(ts_arg_type = "unknown")] model: &External<Arc<DialogueModel>>,

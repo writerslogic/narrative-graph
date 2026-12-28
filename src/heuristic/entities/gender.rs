@@ -161,7 +161,6 @@ fn read(name: &str) -> Words {
         if word.is_empty() {
             continue;
         }
-        // “Mr. Bennet's wife” is described by what follows the owner.
         if ["'s", "’s", "'", "’"].iter().any(|end| word.ends_with(end)) {
             words.clear();
             described = true;
@@ -290,7 +289,6 @@ mod tests {
         assert_eq!(title("the Duke of Northborough"), -1);
         assert_eq!(title("Mr. Bennet's wife"), 1);
         assert_eq!(title("the wife of the king"), 1);
-        // A surname that is also a trade is a surname.
         assert_eq!(title("daisy_miller"), 0);
         assert_eq!(read("daisy_miller").given, 1);
         assert!(read("captain_lucy_gray").title <= 0);

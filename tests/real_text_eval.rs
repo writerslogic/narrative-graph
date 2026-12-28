@@ -445,7 +445,6 @@ fn evaluate(root: &Path, predictions: Option<&Path>) -> (bool, f64, f64) {
     let mut by_relation: BTreeMap<String, Tally> = BTreeMap::new();
     let mut report = Vec::new();
     let vocabulary = vocabulary(&labels, &known);
-    // Per tier: labels, found, matchable, found among the matchable.
     let mut ceiling: BTreeMap<Tier, [usize; 4]> = BTreeMap::new();
     let mut invented: BTreeMap<&str, usize> = BTreeMap::new();
 

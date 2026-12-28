@@ -2,7 +2,7 @@
 //!
 //! [`DialogueModel::read`] reads a text with Graph, scores the people of each scene as the
 //! speaker of each quotation, weighs those scores with Graph's own, and returns a
-//! [`Context`](crate::Context) that carries the result. Any analysis of the same text given that
+//! [`Context`] that carries the result. Any analysis of the same text given that
 //! context then names those speakers, and its listeners, pronouns, facts and story follow from them.
 //!
 //! ```no_run

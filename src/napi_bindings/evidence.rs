@@ -6,10 +6,8 @@ use crate::heuristic::Context;
 use crate::types::{ResolvedAddressee, ResolvedMention, ResolvedSpeaker};
 use napi_derive::napi;
 
-/// What the caller knows about one text, such as a coreference model's output.
 #[napi(object)]
 pub struct NapiResolvedEvidence {
-    /// The canonical ID of a first-person narrator.
     pub narrator: Option<String>,
     pub mentions: Option<Vec<NapiResolvedMention>>,
     pub speakers: Option<Vec<NapiResolvedSpeaker>>,
@@ -18,23 +16,19 @@ pub struct NapiResolvedEvidence {
 
 #[napi(object)]
 pub struct NapiResolvedMention {
-    /// `[start, end)` in UTF-16 code units.
     #[napi(ts_type = "[number, number]")]
     pub span: Vec<f64>,
     /// A canonical ID, or any name the text or options give to exactly one character.
     pub name: String,
-    /// From 0 to 1.
     pub confidence: f64,
 }
 
 #[napi(object)]
 pub struct NapiResolvedSpeaker {
-    /// The quoted words, as `[start, end)` in UTF-16 code units.
     #[napi(ts_type = "[number, number]")]
     pub quote: Vec<f64>,
     /// A canonical ID, or any name the text or options give to exactly one character.
     pub speaker: String,
-    /// From 0 to 1.
     pub confidence: f64,
 }
 

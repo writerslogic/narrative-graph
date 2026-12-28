@@ -195,15 +195,23 @@ fn a_decision_names_its_line_alone() {
         speakers(&own),
         [Some("mary"), Some("john"), Some("mary"), Some("john")]
     );
-    let decisions = vec![decided("Shut the door.", Some("ruth"), Some(0.9))];
-    let told = analyze(&Context::default().with_decisions(decisions));
+    let told = |speaker, chance| {
+        let decisions = vec![decided("Shut the door.", speaker, chance)];
+        analyze(&Context::default().with_decisions(decisions))
+    };
+    let ruth = told(Some("ruth"), Some(0.9));
     assert_eq!(
-        speakers(&told),
+        speakers(&ruth),
         [Some("mary"), Some("john"), Some("ruth"), Some("john")]
     );
-    let line = &told.dialogue.lines[2];
+    let line = &ruth.dialogue.lines[2];
     assert_eq!(line.confidence, Some(0.9));
     assert_ne!(line.listener.as_deref(), Some("ruth"));
+    // A line decided to be nobody's stays nobody's.
+    assert_eq!(
+        speakers(&told(None, None)),
+        [Some("mary"), Some("john"), None, Some("john")]
+    );
 }
 
 #[test]
@@ -223,16 +231,6 @@ fn speech_quoted_inside_a_line_keeps_its_own_decision() {
     });
     let told = analyze(Context::default().with_decisions(decisions.collect()));
     assert_eq!(speakers(&told), expected);
-}
-
-#[test]
-fn a_line_decided_to_be_nobodys_stays_nobodys() {
-    let decisions = vec![decided("Shut the door.", None, None)];
-    let told = analyze(&Context::default().with_decisions(decisions));
-    assert_eq!(
-        speakers(&told),
-        [Some("mary"), Some("john"), None, Some("john")]
-    );
 }
 
 #[test]

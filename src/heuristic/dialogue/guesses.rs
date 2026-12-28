@@ -112,13 +112,7 @@ mod tests {
 
     #[test]
     fn only_a_likely_enough_person_is_guessed() {
-        for (chance, guessed) in [
-            (0.279, false),
-            (0.28, true),
-            (0.349, true),
-            // Likely enough to be named, so something else ruled this person out.
-            (0.35, false),
-        ] {
+        for (chance, guessed) in [(0.279, false), (0.28, true), (0.349, true), (0.35, false)] {
             let (line, _) = finished(&[("ann", chance)], None);
             assert_eq!(line.speaker.is_some(), guessed, "{chance}");
             assert_eq!(line.is_guess(), guessed, "{chance}");

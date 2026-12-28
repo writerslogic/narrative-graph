@@ -38,7 +38,6 @@ pub struct RelationCandidate {
     pub role: Option<&'static str>,
     pub state: Option<RelationshipState>,
     pub ends_state: bool,
-    // Like cardinality, symmetry follows the source rule rather than the caller's label.
     pub symmetric: bool,
     pub claim: Claim,
     /// Sentence-relative ranges of the subject, object and licensing words.
@@ -358,13 +357,11 @@ fn of_genitive_noun<'a>(between: &'a str, pack: &LanguagePack) -> Option<&'a str
 
     let mut words = rest.split_whitespace();
     let link = words.next_back()?;
-    // “Dorin is brother to Lord Corwin.”
     if !pack.is_genitive_link(link) && (pack.genitive_link, link) != ("of", "to") {
         return None;
     }
     let mut noun = words.next_back()?;
     if !pack.elisions.is_empty() {
-        // “l'oncle de Marc”
         noun = noun.rsplit(['\'', '\u{2019}']).next().unwrap_or(noun);
     }
     words
@@ -451,7 +448,6 @@ fn find_relation_pattern<'a>(
     } else if between.contains(',') {
         super::entities::given::gender(&holder.normalized)
     } else {
-        // “Will is Elena's sister” says so outright.
         None
     };
     if found.role.is_some()
@@ -489,7 +485,6 @@ fn match_pair(
     gap: usize,
     stance: Stance,
 ) -> Option<PatternMatch> {
-    // “To” in a matched phrase can be a preposition rather than an infinitive marker.
     let kin = between.ends_with(" to ") && of_genitive_noun(between, pack).is_some();
     if kin || !has_infinitive(between, pack) {
         if let Some(m) = match_rules(text, subj, obj, pack, between, gap) {
@@ -504,7 +499,6 @@ fn match_pair(
         .or_else(|| match_kin_prefix(text, subj, obj, pack, scope, between, gap))
         .or_else(|| match_plural_pair(text, subj, obj, pack, scope, between, gap))
         .or_else(|| match_phrase_rules(text, subj, obj, pack, scope, between, gap))?;
-    // The negator in “A and B are not sisters” falls after both mentions.
     Some(match found.stance {
         Stance::Asserted => found.stance(stance),
         _ => found,
@@ -646,7 +640,6 @@ impl<'a> SentenceIndex<'a> {
             self.pack.suspending_words.contains(&lower.as_str())
                 && (word == lower || (first && lower != "may"))
         };
-        // The first segment is a word only when a run of letters opens the clause.
         let first = self
             .letters
             .spans
@@ -699,7 +692,6 @@ fn usable_mention(entity: &EntityCandidate, pack: &LanguagePack) -> bool {
     !(entity.pronoun && lists(pack.plural_pronouns, &entity.text))
 }
 
-// An object pronoun must close its phrase. In “kissed her cheek”, “her” is possessive.
 pub(super) fn pronoun_fits_phrase(
     text: &str,
     entity: &EntityCandidate,
@@ -1191,7 +1183,6 @@ fn match_rules(
     }
 
     if let Some(noun) = of_genitive_noun(between, pack) {
-        // “A friend of her brother-in-law” is not her friend.
         if !opens_possessive(text, obj.end, pack)
             && (!obj.pronoun || object_pronoun_ends_phrase(text, obj.end, pack))
         {
@@ -1206,7 +1197,6 @@ fn match_rules(
         }
     }
 
-    // A second possessive in “Elena's mother was Marco's sister” makes Marco the possessor.
     if let Some(phrase) = reversed_possessive_phrase(between, pack) {
         if !opens_possessive(text, obj.end, pack) {
             if let Some(((noun, relation, base), _)) = possessed(phrase, pack).next() {

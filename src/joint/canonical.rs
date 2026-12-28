@@ -221,17 +221,16 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
             .map(|m| (m.id.clone(), m.span))
             .collect();
         let stated = unique(declarations.into_iter().collect::<BTreeSet<_>>());
-        let existing = unique(
-            passage
-                .mentions()
-                .filter(|m| {
-                    m.kind == MentionKind::Pronoun
-                        && m.id != "narrator"
-                        && first.binary_search(&m.span).is_ok()
-                })
-                .map(|m| m.id.clone())
-                .collect::<BTreeSet<_>>(),
-        );
+        let mut told_as = BTreeMap::new();
+        for m in passage.mentions() {
+            if m.kind == MentionKind::Pronoun && first.binary_search(&m.span).is_ok() {
+                *told_as.entry(m.id.as_str()).or_default() += 1;
+            }
+        }
+        let existing = told_as
+            .into_iter()
+            .find(|&(id, count): &(&str, usize)| id != "narrator" && 2 * count > first.len())
+            .map(|(id, _)| id.to_owned());
         let named = names.values().flatten().collect::<BTreeSet<_>>();
         let mut votes = BTreeMap::new();
         for cluster in clusters {
@@ -254,7 +253,7 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
                 *votes.entry(id).or_default() += 1;
             }
         }
-        let stated = stated.map(|(id, span)| {
+        let stated = stated.filter(|_| existing.is_none()).map(|(id, span)| {
             record(passage, span, &id, None);
             id
         });
@@ -266,15 +265,16 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
             }
             for (turn, adjacent) in [(earlier, later), (later, earlier)] {
                 if turn.speaker.as_deref() == Some("narrator") {
-                    if let Some(listener) =
-                        adjacent.listener.as_ref().filter(|id| named.contains(id))
+                    if let Some(listener) = adjacent
+                        .listener
+                        .as_ref()
+                        .filter(|id| *id == "narrator" || named.contains(id))
                     {
                         *address.entry(listener).or_default() += 1;
                     }
                 }
             }
         }
-        // Whoever tells the story is named by those who talk to them, not by the story itself.
         let told_of = |id: &str| {
             let mut uses = [0usize; 2];
             for m in &passage.raw_mentions {
@@ -282,12 +282,12 @@ pub(super) fn apply(passage: &mut Passage<'_>, clusters: &[Vec<Span>]) {
                     uses[usize::from(passage.quoted(m.span[0]))] += 1;
                 }
             }
-            uses[0] * 20 > (uses[0] + uses[1]) * 3
+            id != "narrator" && uses[0] * 20 > (uses[0] + uses[1]) * 3
         };
         votes.retain(|id: &&String, _| !told_of(id));
         address.retain(|id: &&String, _| !told_of(id));
-        let id = stated
-            .or(existing)
+        let id = existing
+            .or(stated)
             .or_else(|| {
                 majority(&votes, 1)
                     .filter(|id| votes[*id] >= 2)

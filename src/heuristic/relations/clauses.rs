@@ -84,20 +84,16 @@ pub(in crate::heuristic) fn extract(
         ) else {
             continue;
         };
-        // “Obeyed, and Charles …” has another clause after the comma, and “Harry, he trusted Elena”
-        // has another subject before the verb.
         let parted = |a: usize, b: usize| a < b && text[a..b].contains([',', ';', ':', '\u{2014}']);
         let resumed = subject.end < from
             && text[subject.end..from]
                 .split(|c: char| !c.is_alphabetic())
                 .any(|word| among(&["i", "he", "she", "we", "they", "you"], word));
         let more = to <= object.start && super::takes_more(verb, &text[object.end..], pack);
-        // “Feared for William”, “dreaded all women except Nora”, “saved it for you”.
         let indirect = to <= object.start
             && text[to..object.start]
                 .split(|c: char| !c.is_alphabetic())
                 .any(|word| lists(INDIRECT, word));
-        // “My esteemed Mr. Hale” esteems nobody, and “Lord love you” is only a wish.
         let before = text[..from].split_whitespace().next_back().unwrap_or("");
         let described = lists(pack.determiners, before)
             || lists(pack.possessive_pronouns, before)
@@ -105,7 +101,6 @@ pub(in crate::heuristic) fn extract(
         let wished = from > subject.end
             && text[subject.end..from].trim().is_empty()
             && super::lacks_subject(verb, rule, text, subject);
-        // “Nora said that Elena loved Victor” is not about Nora's love.
         let another = entities.iter().any(|m| {
             !m.pronoun
                 && m.start >= subject.end

@@ -31,7 +31,6 @@ pub(super) fn is_common_noun(
         return false;
     }
     let end = start + word.len();
-    // “Frau Weber” and “Herr Doktor Weber” name someone; “die Frau lächelte” does not.
     if lists(pack.honorifics, word) && next_is_capitalized(&text[end..]) {
         return false;
     }

@@ -1,6 +1,6 @@
 {
   "name": "narrative-graph",
-  "description": "narrative-graph reads narrative prose and returns candidate relational facts: who is related to whom, how, with what confidence, and where in the text the claim was made. It detects entities, labels relations with a rule-based English pattern pack, aggregates restatements of the same fact across a whole document, and flags contradictions between them. Everything runs locally and deterministically with no language model and no network call. It ships as a Rust crate and a Node.js package with generated TypeScript types, and its output is shaped to feed a knowledge store such as holographic-memory.",
+  "description": "narrative-graph reads a story and returns what the text says: who the characters are, who speaks each line, how people are related, what happens, and where each scene takes place. Every answer carries a confidence and its place in the text. It runs locally with rules and small decision trees, and an optional small network names more speakers on the CPU. It ships as a Rust crate and a Node.js package with TypeScript types.",
   "homepage_url": "https://github.com/writerslogic/narrative-graph",
   "description_good_status": "Met",
   "description_good_justification": "README.md opens with a one-sentence description of what the software does and who it is for: \"Turn prose into candidate relational facts, entirely local. No LLM, no network. Entities, relations, confidence scores and spans, for Rust and Node.\". The same description is in Cargo.toml and package.json.",

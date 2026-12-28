@@ -113,7 +113,6 @@ pub(crate) fn prefixed_variants(
         let Some((first, rest)) = alias.split_once(' ') else {
             continue;
         };
-        // “May Dunmore” opens with a name, though “may” is also an ordinary word.
         if names.contains_key(first) {
             continue;
         }
@@ -124,7 +123,6 @@ pub(crate) fn prefixed_variants(
     if counts.is_empty() {
         return Vec::new();
     }
-    // Later bare names may have resolved to the longer name.
     for m in &document.mentions {
         if let Some((first, _, count)) = counts.get_mut(m.id.as_str()) {
             *count += usize::from(text[m.span[0]..m.span[1]].starts_with(*first));
@@ -174,7 +172,6 @@ pub(crate) fn drop_sentence_openers(
         if name.contains(char::is_whitespace) {
             continue;
         }
-        // A real name is not also a common word written as often in lowercase.
         let common = words.lowercase_uses(name) >= spans.len();
         if (common && shouted(name))
             || spans
@@ -265,7 +262,6 @@ pub(super) fn settle_capitals(
             let [before, after] = beside_shouting(text, m);
             let words: Vec<&str> = m.text.split(' ').collect();
             if !shouted(&m.text) {
-                // “Henry OUGHT TO KNOW” names Henry.
                 let quiet = words
                     .iter()
                     .rposition(|w| !shouted(w) || is_numeral(w))
@@ -559,6 +555,17 @@ mod tests {
         }
     }
 
+    fn mentions(id: &str, spans: [[usize; 2]; 2]) -> Vec<CharacterMention> {
+        spans
+            .map(|span| CharacterMention {
+                id: id.into(),
+                kind: MentionKind::Name,
+                span,
+                confidence: None,
+            })
+            .to_vec()
+    }
+
     #[test]
     fn aliases_keep_case_and_collapse_whitespace_between_emphasized_words() {
         assert_eq!(
@@ -579,14 +586,7 @@ mod tests {
             profile("z", "Jane"),
             profile("a", "Jane"),
         ];
-        doc.mentions = [[10, 19], [20, 24]]
-            .map(|span| CharacterMention {
-                id: "long".into(),
-                kind: MentionKind::Name,
-                span,
-                confidence: None,
-            })
-            .to_vec();
+        doc.mentions = mentions("long", [[10, 19], [20, 24]]);
         assert_eq!(prefixed_variants(&words, &doc), [["long", "z"]]);
         doc.characters.push(profile("prefix", "Poor"));
         assert!(prefixed_variants(&words, &doc).is_empty());
@@ -601,14 +601,7 @@ mod tests {
             profile("a", "Nora Vale"),
             profile("b", "Nora West"),
         ];
-        doc.mentions = [[0, 4], [5, 11]]
-            .map(|span| CharacterMention {
-                id: "a".into(),
-                kind: MentionKind::Name,
-                span,
-                confidence: None,
-            })
-            .to_vec();
+        doc.mentions = mentions("a", [[0, 4], [5, 11]]);
         assert_eq!(unmentioned_variants(text, &doc), [["unused", "a"]]);
         doc.mentions[1].id = "b".into();
         assert!(unmentioned_variants(text, &doc).is_empty());

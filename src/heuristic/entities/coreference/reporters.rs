@@ -442,7 +442,6 @@ fn participant_phrase<'a>(
                 .trim_start()
                 .starts_with(crate::heuristic::dialogue::quotes::is_speech_mark);
         let person = role || person_noun(word);
-        // In “the boy scout” the last noun is the person.
         let compound = i < 3
             && text[end..].starts_with(' ')
             && (person_noun(next) || next.ends_with("man"))

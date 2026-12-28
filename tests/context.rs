@@ -67,9 +67,7 @@ fn supplied_evidence_never_replaces_what_the_text_settles() {
     let text = "Nora loved Victor. Elena slept.";
     let plain = read(text, &Context::default());
     for context in [
-        // The reader already resolved these words.
         mention(text, "Nora", "Elena", 1.0),
-        // No such character.
         mention(text, "slept", "Marguerite", 1.0),
     ] {
         let document = read(
@@ -117,7 +115,6 @@ fn a_supplied_speaker_fills_only_an_unattributed_line() {
     let lines = &document.dialogue.lines;
     assert_eq!(lines[1].speaker.as_deref(), Some("elena"));
     assert!(!lines[1].supplied);
-    // The text never says who speaks first, so the caller's answer stands before any turn-order guess.
     assert!(!plain.dialogue.lines[0].supplied);
     assert_eq!(lines[0].speaker.as_deref(), Some("victor"));
     let chance = |line: &DialogueLine| line.confidence.unwrap();
@@ -217,7 +214,6 @@ fn a_refresh_reads_only_what_changed_and_reports_the_difference() {
     assert!(delta.removed.iter().all(|a| a.relation == "hates"));
     assert_eq!(delta.removed.len(), 1);
 
-    // Applying the difference to the old graph gives the new one.
     let key = |a: &narrative_graph::SeriesAggregate| {
         (
             a.subject.clone(),

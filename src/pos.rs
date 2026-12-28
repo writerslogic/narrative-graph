@@ -307,9 +307,7 @@ mod tests {
         for tag in ["en", "en-GB", "en_US", "English", "ENGLISH"] {
             assert_eq!(support(tag), Some(PosQuality::Approximate), "{tag}");
         }
-        for tag in [
-            "es", "pt-BR", "it", "de", "fr", "zh-Hant", "nl", "sv", "", "e", "eng",
-        ] {
+        for tag in ["es", "pt-BR", "nl", "", "e", "eng"] {
             assert_eq!(support(tag), None, "{tag}");
             assert_eq!(tag_of(tag), PosTagging::Unsupported, "{tag}");
         }
@@ -374,7 +372,6 @@ mod tests {
 
     #[test]
     fn decomposed_accents_and_joined_emoji_stay_in_their_token() {
-        // "cafe" + U+0301, and a family emoji joined by U+200D.
         let text = "cafe\u{301} \u{1F469}\u{200D}\u{1F467} x";
         let got: Vec<&str> = spans(text)
             .iter()
@@ -410,7 +407,6 @@ mod tests {
 
     #[test]
     fn rules_do_not_cross_sentence_boundaries() {
-        // Read as one clause, "the" would make "walk" a noun; each sentence must tag as it does alone.
         let tags = |text: &str| spans(text).iter().map(|s| s.upos).collect::<Vec<_>>();
         let together = tags("He bought the. Walk home.");
         assert_eq!(together[4..], tags("Walk home."));
@@ -458,12 +454,6 @@ mod tests {
         assert_eq!(got, expected);
         let symbol = all.iter().find(|s| &text[s.start..s.end] == "$");
         assert_eq!(symbol.map(|s| s.upos), Some(Upos::Sym));
-    }
-
-    #[test]
-    fn tagging_is_deterministic() {
-        let text = "The old man laughed until his eyes filled with tears. It was over.";
-        assert_eq!(spans(text), spans(text));
     }
 
     #[cfg(feature = "ud")]

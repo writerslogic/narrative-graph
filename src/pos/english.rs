@@ -155,7 +155,6 @@ fn analyze(word: &str) -> Option<Entry> {
         }
         lexicon.get(format!("{base}{add}").as_str()).copied()
     };
-    // `stopped` -> `stop`, `bigger` -> `big`.
     let undoubled = |suffix: &str| -> Option<Entry> {
         let base = word.strip_suffix(suffix)?;
         let mut chars = base.chars().rev();
@@ -208,7 +207,6 @@ fn analyze(word: &str) -> Option<Entry> {
                 return Some(Entry::new(Upos::Verb, &[Upos::Adj], PAST | PARTICIPLE));
             }
             if found.tags.has(Upos::Noun) {
-                // `bearded`, `hooded`, but also `silvered`.
                 return Some(Entry::new(Upos::Adj, &[Upos::Verb], PAST | PARTICIPLE));
             }
         }
@@ -244,13 +242,11 @@ fn analyze(word: &str) -> Option<Entry> {
                 return Some(entry);
             }
             if suffix == "er" && verbal(found) {
-                // `walker`, `teacher`.
                 return Some(Entry::only(Upos::Noun));
             }
         }
     }
     if word.ends_with("ly") {
-        // `quickly`, `happily`, `gently`, `basically`, `truly`, `fully`.
         let found = [
             stem("ly", ""),
             stem("ily", "y"),
@@ -281,7 +277,6 @@ fn guess(word: &str) -> Entry {
         if parts_are_numbers {
             return Entry::only(Upos::Num);
         }
-        // A hyphenated compound takes its last part's tags, and can modify a noun.
         let head = analyze(last).unwrap_or_else(|| guess(last));
         let mut entry = head;
         entry.tags = entry.tags.with(Upos::Adj);
@@ -624,7 +619,6 @@ fn opens_straight(sentence: &str, at: usize) -> bool {
 fn word_end(sentence: &str, start: usize) -> usize {
     let mut end = start;
     let mut previous: Option<char> = None;
-    // Letters since the start or the last period, to accept initialisms such as `U.S.`.
     let mut segment = 0usize;
     loop {
         let mut chars = sentence[end..].chars();
@@ -728,7 +722,6 @@ fn split_clitics(
         let head = &sentence[start..end_of_head];
         let lower = normalize(head);
         let split = if lower.ends_with("n't") && lower.chars().count() > 3 {
-            // The `n` before the apostrophe.
             head.char_indices().rev().nth(2).map(|(i, _)| start + i)
         } else if let Some(clitic) = CLITICS
             .iter()
@@ -894,13 +887,11 @@ fn tag_sentence(tokens: &mut [Token], uses: &HashMap<String, Uses>) {
         token.tags = entry.tags;
         token.default = entry.default;
         token.forms = entry.forms;
-        // A participle can modify a noun.
         if token.tags.has(Upos::Verb) && token.forms & (PARTICIPLE | ING) != 0 {
             token.tags = token.tags.with(Upos::Adj);
         }
         token.tag = entry.default;
     }
-    // Two passes: the second reads the first's tags to the right.
     for _ in 0..2 {
         for i in 0..tokens.len() {
             let tag = decide(tokens, i);
@@ -908,8 +899,6 @@ fn tag_sentence(tokens: &mut [Token], uses: &HashMap<String, Uses>) {
         }
     }
 }
-
-// ---------------------------------------------------------------- word lists for the rules
 
 const BE: [&str; 10] = [
     "be", "am", "is", "are", "was", "were", "been", "being", "'re", "'m",
@@ -1072,8 +1061,6 @@ fn clause_follows(t: &[Token], i: usize) -> bool {
         .any(|token| finite(token) && !matches!(token.forms, f if f & ING != 0))
 }
 
-// ---------------------------------------------------------------- decisions
-
 fn decide(t: &[Token], i: usize) -> Upos {
     let token = &t[i];
     if token.kind != Kind::Word {
@@ -1095,7 +1082,6 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
     let next_lower = next.map_or("", |n| n.lower.as_str());
     let word = token.lower.as_str();
     if token.tags.has(Upos::Propn) && token.tags.has(Upos::Adj) && token.case == Case::Title {
-        // A nationality keeps its adjective before a noun and is a name elsewhere (`in French`).
         return Some(if next.is_some_and(|n| n.tag == Upos::Noun) {
             Upos::Adj
         } else {
@@ -1415,7 +1401,6 @@ fn to(t: &[Token], i: usize) -> Upos {
     let Some(mut n) = t.get(i + 1) else {
         return Upos::Adp;
     };
-    // `to really try`.
     if n.tag == Upos::Adv {
         if let Some(after) = t.get(i + 2) {
             n = after;
@@ -1628,7 +1613,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
     let participle = token.forms & (PARTICIPLE | PAST) != 0;
     let ing = token.forms & ING != 0;
 
-    // After an article, a possessive, a number or an adjective.
     if let Some(p) = previous.filter(|p| determines(p)) {
         if p.lower == "her" && tags.has(Upos::Verb) && (base || ing) {
             let causative = i
@@ -1683,7 +1667,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
                     Upos::Verb
                 };
             }
-            // `was kindly meant`: an adverb before the participle.
             let participle_next =
                 next.is_some_and(|n| n.forms & (PARTICIPLE | PAST) != 0 && n.tags.has(Upos::Verb));
             if tags.has(Upos::Adv) && participle_next {
@@ -1712,7 +1695,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
         }
     }
 
-    // A preposition's object.
     if previous.is_some_and(|p| p.tag == Upos::Adp) {
         if ing && tags.has(Upos::Verb) && !next_noun {
             return Upos::Verb;
@@ -1725,7 +1707,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
         }
     }
 
-    // After a subject.
     if let Some(b) = before.filter(|_| tags.has(Upos::Verb)) {
         let finite_form = token.forms & (THIRD | PAST) != 0 || base;
         if is_subject(b) && finite_form {
@@ -1737,7 +1718,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
                 return Upos::Verb;
             }
             if b.tag == Upos::Noun && !is_plural(b) && token.forms == BASE && tags.has(Upos::Noun) {
-                // A compound: `pocket watch`.
                 return Upos::Noun;
             }
             if token.forms & (THIRD | PAST) != 0 && (no_verb || b.tag == Upos::Propn) {
@@ -1749,7 +1729,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
         }
     }
 
-    // Degree adverbs and adjective-adverb pairs.
     if tags.has(Upos::Adj) && tags.has(Upos::Adv) {
         if next_noun {
             return Upos::Adj;
@@ -1778,7 +1757,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
         return Upos::Adj;
     }
 
-    // An inverted speech tag: `,” muttered Petra`.
     if participle
         && tags.has(Upos::Verb)
         && previous.is_some_and(|p| p.kind == Kind::Punct)
@@ -1806,8 +1784,6 @@ fn open_class(t: &[Token], i: usize) -> Upos {
     }
     token.default
 }
-
-// ---------------------------------------------------------------- features
 
 /// Universal Dependencies features that follow from a token's tag and form, in UD order, or `_`.
 fn features(t: &[Token], i: usize) -> &'static str {

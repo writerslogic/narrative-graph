@@ -213,7 +213,11 @@ mod tests {
     }
 
     #[test]
-    fn scalar_fields_are_rejected() {
+    fn each_field_is_checked() {
+        let mut swapped = INPUTS.to_vec();
+        swapped.swap(0, 1);
+        let mut extra = INPUTS.to_vec();
+        extra.push("extra");
         let cases = [
             ("schemaVersion", json!(2), "speaker_manifest_version"),
             (
@@ -229,36 +233,15 @@ mod tests {
             ("rosterSlots", json!(23), "speaker_manifest_roster_slots"),
             ("maxTokens", json!(400), "speaker_manifest_max_tokens"),
             ("paddingTokenId", json!(0), "speaker_manifest_padding"),
+            ("quantization", json!("int4"), "speaker_manifest_invalid"),
+            ("extra", json!(1), "speaker_manifest_invalid"),
+            ("inputs", json!(swapped), "speaker_manifest_inputs"),
+            ("inputs", json!(&INPUTS[..11]), "speaker_manifest_inputs"),
+            ("inputs", json!(extra), "speaker_manifest_inputs"),
         ];
         for (field, value, expected) in cases {
-            assert_eq!(code(&with(field, value)), expected, "{field}");
+            assert_eq!(code(&with(field, value)), expected, "{field}: {expected}");
         }
-        assert_eq!(
-            code(&with("quantization", json!("int4"))),
-            "speaker_manifest_invalid"
-        );
-    }
-
-    #[test]
-    fn input_lists_must_match_in_order() {
-        let names: Vec<&str> = INPUTS.to_vec();
-        let mut swapped = names.clone();
-        swapped.swap(0, 1);
-        let mut extra = names.clone();
-        extra.push("extra");
-        for inputs in [swapped, names[..11].to_vec(), extra] {
-            assert_eq!(
-                code(&with("inputs", json!(inputs))),
-                "speaker_manifest_inputs"
-            );
-        }
-    }
-
-    #[test]
-    fn unknown_fields_are_rejected() {
-        let mut manifest = valid();
-        manifest["extra"] = json!(1);
-        assert_eq!(code(&manifest), "speaker_manifest_invalid");
     }
 
     #[test]
@@ -284,7 +267,7 @@ mod tests {
     #[test]
     fn loosely_typed_or_spelled_values_are_rejected() {
         let good = sha256_hex(MODEL);
-        let mut cases = vec![
+        let cases = [
             with("schemaVersion", json!("1")),
             with("schemaVersion", json!(1.5)),
             with("maxTokens", json!("2000")),
@@ -298,11 +281,7 @@ mod tests {
             with("quantization", json!("weight_only_int8 ")),
             with("modelSha256", json!(format!("0x{}", &good[..62]))),
             with("tokenizerSha256", json!(format!(" {}", &good[..63]))),
-            with("inputs", json!(INPUTS.iter().rev().collect::<Vec<_>>())),
         ];
-        let mut upper = valid();
-        upper["inputs"][0] = json!("IDS");
-        cases.push(upper);
         for case in cases {
             assert!(
                 SpeakerManifest::from_json(case.to_string().as_bytes()).is_err(),

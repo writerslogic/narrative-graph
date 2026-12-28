@@ -1,12 +1,29 @@
 use narrative_graph::{
-    analyze_document, analyze_document_with_syntax, Dependency, Factuality, Modality,
-    NarrativeGraphError, Options, Polarity, PropositionKind, PropositionLinkKind, RelationEvidence,
-    SemanticRole, SourcePassage, SyntaxInference, SyntaxKind, SyntaxToken,
+    analyze_document, analyze_document_with_syntax, Dependency as D, DocumentAnalysis, Factuality,
+    Modality, NarrativeGraphError, Options, Polarity, PropositionKind, PropositionLinkKind,
+    RelationEvidence, SemanticRole, SourcePassage, SyntaxInference, SyntaxKind as K, SyntaxToken,
 };
 
 fn span(text: &str, word: &str) -> [usize; 2] {
     let start = text.find(word).unwrap();
     [start, start + word.len()]
+}
+
+/// Tokens as (word, head, kind, dependency), each word at its first occurrence.
+fn tokens(text: &str, words: &[(&str, usize, K, D)]) -> Vec<SyntaxToken> {
+    words
+        .iter()
+        .map(|&(word, head, kind, dependency)| SyntaxToken {
+            span: span(text, word),
+            head,
+            kind,
+            dependency,
+        })
+        .collect()
+}
+
+fn decode(text: &str, syntax: &[SyntaxToken], inference: SyntaxInference) -> DocumentAnalysis {
+    analyze_document_with_syntax(text, &Options::default(), syntax, inference).unwrap()
 }
 
 #[test]
@@ -128,39 +145,25 @@ fn matches_a_prior_state_only_to_an_independent_grounded_earlier_assertion() {
 
 #[test]
 fn shares_controller_and_scope_across_alternative_interpretations() {
-    use Dependency as D;
-    use SyntaxKind as K;
-
     let text = "Éva ordered Luc to leave and not return.";
-    let make = |word, head, kind, dependency| SyntaxToken {
-        span: span(text, word),
-        head,
-        kind,
-        dependency,
-    };
-    let tokens = [
-        make("Éva", 1, K::Nominal, D::Subject),
-        make("ordered", 1, K::Verb, D::Root),
-        make("Luc", 1, K::Nominal, D::Object),
-        make("to", 4, K::Other, D::Auxiliary),
-        make("leave", 1, K::Infinitive, D::OpenComplement),
-        make("and", 4, K::Other, D::Coordinator),
-        make("not", 7, K::Other, D::Negation),
-        make("return", 4, K::Infinitive, D::Conjunct),
-        make(".", 1, K::Punctuation, D::Other),
-    ];
-    let independent = analyze_document_with_syntax(
+    let syntax = tokens(
         text,
-        &Options::default(),
-        &tokens,
-        SyntaxInference::Independent,
-    )
-    .unwrap();
+        &[
+            ("Éva", 1, K::Nominal, D::Subject),
+            ("ordered", 1, K::Verb, D::Root),
+            ("Luc", 1, K::Nominal, D::Object),
+            ("to", 4, K::Other, D::Auxiliary),
+            ("leave", 1, K::Infinitive, D::OpenComplement),
+            ("and", 4, K::Other, D::Coordinator),
+            ("not", 7, K::Other, D::Negation),
+            ("return", 4, K::Infinitive, D::Conjunct),
+            (".", 1, K::Punctuation, D::Other),
+        ],
+    );
+    let independent = decode(text, &syntax, SyntaxInference::Independent);
     assert!(independent.propositions[1].arguments.is_empty());
     assert_eq!(independent.propositions[1].factuality, Factuality::Asserted);
-    let joint =
-        analyze_document_with_syntax(text, &Options::default(), &tokens, SyntaxInference::Joint)
-            .unwrap();
+    let joint = decode(text, &syntax, SyntaxInference::Joint);
     let [order, departure, returning] = joint.propositions.as_slice() else {
         panic!("wrong occurrence count")
     };
@@ -180,29 +183,24 @@ fn shares_controller_and_scope_across_alternative_interpretations() {
         .any(|l| l.kind == PropositionLinkKind::Content
             && l.from == order.predicate
             && l.to == departure.predicate
-            && l.cue == tokens[3].span));
+            && l.cue == syntax[3].span));
 }
 
 #[test]
 fn syntax_decoding_uses_supplied_identity_evidence() {
     use narrative_graph::{analyze_document_with_syntax_in, Context, ResolvedMention};
-    use Dependency as D;
-    use SyntaxKind as K;
 
     let text = "Nora met Elena. The old smuggler loved Victor.";
-    let token = |word, head, kind, dependency| SyntaxToken {
-        span: span(text, word),
-        head,
-        kind,
-        dependency,
-    };
-    let syntax = [
-        token("The", 2, K::Other, D::Other),
-        token("old", 2, K::Adjective, D::Other),
-        token("smuggler", 3, K::Nominal, D::Subject),
-        token("loved", 3, K::Verb, D::Root),
-        token("Victor", 3, K::Nominal, D::Object),
-    ];
+    let syntax = tokens(
+        text,
+        &[
+            ("The", 2, K::Other, D::Other),
+            ("old", 2, K::Adjective, D::Other),
+            ("smuggler", 3, K::Nominal, D::Subject),
+            ("loved", 3, K::Verb, D::Root),
+            ("Victor", 3, K::Nominal, D::Object),
+        ],
+    );
     let context = Context::default().with_resolved_mentions(vec![ResolvedMention {
         span: span(text, "The old smuggler"),
         name: "Nora".into(),
@@ -229,27 +227,15 @@ fn syntax_decoding_uses_supplied_identity_evidence() {
 
 #[test]
 fn joint_decoding_preserves_a_grounded_actor_when_syntax_calls_it_time() {
-    use Dependency as D;
-    use SyntaxKind as K;
-
     let text = "Luc left.";
-    let syntax = [
-        SyntaxToken {
-            span: span(text, "Luc"),
-            head: 1,
-            kind: K::Nominal,
-            dependency: D::Temporal,
-        },
-        SyntaxToken {
-            span: span(text, "left"),
-            head: 1,
-            kind: K::Verb,
-            dependency: D::Root,
-        },
-    ];
-    let document =
-        analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Joint)
-            .unwrap();
+    let syntax = tokens(
+        text,
+        &[
+            ("Luc", 1, K::Nominal, D::Temporal),
+            ("left", 1, K::Verb, D::Root),
+        ],
+    );
+    let document = decode(text, &syntax, SyntaxInference::Joint);
     let [departure] = document.propositions.as_slice() else {
         panic!("expected one departure");
     };
@@ -266,32 +252,22 @@ fn joint_decoding_preserves_a_grounded_actor_when_syntax_calls_it_time() {
 
 #[test]
 fn grounds_unattributed_quote_from_its_reported_content_attachment() {
-    use Dependency as D;
-    use SyntaxKind as K;
-
     let text = "“I left,” Nora claimed.";
-    let token = |word, head, kind, dependency| SyntaxToken {
-        span: span(text, word),
-        head,
-        kind,
-        dependency,
-    };
-    let syntax = [
-        token("I", 1, K::Nominal, D::Subject),
-        token("left", 3, K::Verb, D::Complement),
-        token("Nora", 3, K::Nominal, D::Subject),
-        token("claimed", 3, K::Verb, D::Root),
-        token(".", 3, K::Punctuation, D::Other),
-    ];
-    let shared =
-        analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Shared)
-            .unwrap();
+    let syntax = tokens(
+        text,
+        &[
+            ("I", 1, K::Nominal, D::Subject),
+            ("left", 3, K::Verb, D::Complement),
+            ("Nora", 3, K::Nominal, D::Subject),
+            ("claimed", 3, K::Verb, D::Root),
+            (".", 3, K::Punctuation, D::Other),
+        ],
+    );
+    let shared = decode(text, &syntax, SyntaxInference::Shared);
     // Only the syntax shows that “claimed” reports the quotation; without it Nora is a likely guess.
     assert!(shared.dialogue.lines[0].tag_span.is_none());
     assert!(shared.dialogue.lines[0].confidence.unwrap() < 0.97);
-    let joint =
-        analyze_document_with_syntax(text, &Options::default(), &syntax, SyntaxInference::Joint)
-            .unwrap();
+    let joint = decode(text, &syntax, SyntaxInference::Joint);
     let quoted = &joint.propositions[0];
     assert_eq!(quoted.factuality, Factuality::Reported);
     assert_eq!(quoted.speaker.as_deref(), Some("nora"));
@@ -303,20 +279,13 @@ fn grounds_unattributed_quote_from_its_reported_content_attachment() {
 #[test]
 fn rejects_invalid_multibyte_tokens_and_cyclic_dependencies() {
     let text = "Éva left";
-    let mut tokens = [
-        SyntaxToken {
-            span: [0, 4],
-            head: 1,
-            kind: SyntaxKind::Nominal,
-            dependency: Dependency::Subject,
-        },
-        SyntaxToken {
-            span: [5, 9],
-            head: 1,
-            kind: SyntaxKind::Verb,
-            dependency: Dependency::Root,
-        },
-    ];
+    let mut tokens = tokens(
+        text,
+        &[
+            ("Éva", 1, K::Nominal, D::Subject),
+            ("left", 1, K::Verb, D::Root),
+        ],
+    );
     let run = |tokens: &[SyntaxToken]| {
         analyze_document_with_syntax(text, &Options::default(), tokens, SyntaxInference::Joint)
     };
@@ -328,7 +297,7 @@ fn rejects_invalid_multibyte_tokens_and_cyclic_dependencies() {
     ));
     tokens[0].span[0] = 0;
     tokens[1].head = 0;
-    tokens[1].dependency = Dependency::Object;
+    tokens[1].dependency = D::Object;
     assert!(matches!(
         run(&tokens),
         Err(NarrativeGraphError::InvalidSyntax(0))
@@ -386,29 +355,22 @@ fn an_unidentified_speakers_causal_claim_keeps_its_passage_and_scope() {
 
 #[test]
 fn overlap_links_run_governing_to_subordinate_on_every_backend() {
-    use Dependency as D;
-    use SyntaxKind as K;
-
     let text = "Mira waved when Odo arrived.";
-    let token = |word, head, kind, dependency| SyntaxToken {
-        span: span(text, word),
-        head,
-        kind,
-        dependency,
-    };
-    let syntax = [
-        token("Mira", 1, K::Nominal, D::Subject),
-        token("waved", 1, K::Verb, D::Root),
-        token("when", 4, K::Other, D::Marker),
-        token("Odo", 4, K::Nominal, D::Subject),
-        token("arrived", 1, K::Verb, D::Clause),
-        token(".", 1, K::Punctuation, D::Other),
-    ];
-    let options = Options::default();
+    let syntax = tokens(
+        text,
+        &[
+            ("Mira", 1, K::Nominal, D::Subject),
+            ("waved", 1, K::Verb, D::Root),
+            ("when", 4, K::Other, D::Marker),
+            ("Odo", 4, K::Nominal, D::Subject),
+            ("arrived", 1, K::Verb, D::Clause),
+            (".", 1, K::Punctuation, D::Other),
+        ],
+    );
     let documents = [
-        analyze_document(text, &options).unwrap(),
-        analyze_document_with_syntax(text, &options, &syntax, SyntaxInference::Shared).unwrap(),
-        analyze_document_with_syntax(text, &options, &syntax, SyntaxInference::Joint).unwrap(),
+        analyze_document(text, &Options::default()).unwrap(),
+        decode(text, &syntax, SyntaxInference::Shared),
+        decode(text, &syntax, SyntaxInference::Joint),
     ];
     for document in &documents {
         let overlaps: Vec<_> = document

@@ -5,7 +5,6 @@ use crate::types::{
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-// Constraints survive aggregation only when every source rule supplies them.
 #[derive(Clone, Copy)]
 pub(crate) struct Constraints {
     single_filler: bool,
@@ -86,7 +85,6 @@ pub fn aggregate(candidates: Vec<Emitted>) -> (Vec<AggregateTriple>, Vec<Constra
             )
         })
         .collect();
-    // Candidate spans arrive in document order within each aggregate.
     sort_by_first_span(&mut aggregates);
     aggregates.into_iter().unzip()
 }

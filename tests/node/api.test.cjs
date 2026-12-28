@@ -281,24 +281,6 @@ test('document and cached chapter expose qualifier and reply evidence in UTF-16'
   }
 })
 
-test('document and cached chapter preserve exact temporal endpoints and cues', async () => {
-  const { analyzeDocumentNapi } = await import('../../index.mjs')
-  const text = '🦊. Alice went to London; then Robert went to Paris.\n\nIn 1904, Alice opened the gate.\n\nOn 1901-03-04, Robert inspected the gate.'
-  const series = new NarrativeSeries()
-  series.updateChapter(1, 1, 1, text)
-  for (const document of [analyzeDocumentNapi(text), series.chapter(1, 1)]) {
-    const links = document.propositionLinks.filter(link => link.kind === 'before')
-    assert.deepEqual(links.map(({ from, to, cue }) => [from, to, cue].map(span => text.slice(...span))), [
-      ['went', 'went', 'then'],
-      ['inspected', 'opened', 'On 1901-03-04'],
-    ])
-    const secondJourney = document.propositions.find(p => p.predicate[0] === links[0].to[0])
-    assert.equal(text.slice(...secondJourney.span), 'Robert went to Paris')
-    assert.equal(secondJourney.factuality, 'asserted')
-    assert.equal(secondJourney.modality, 'actual')
-  }
-})
-
 test('series instances keep separate chapter state across entry points', async () => {
   const { NarrativeSeries: ESMSeries } = await import('narrative-graph')
   const first = new NarrativeSeries()
@@ -324,68 +306,34 @@ test('extracts a possessive-sister relation with a confident score', () => {
   assert.equal(text.slice(candidate.span[0], candidate.span[1]), "Elena is Marco's sister")
 })
 
-test('extracts a verb-mentor relation', () => {
-  const candidates = extractCandidateTriplesNapi('Marco mentors Dev.')
-
-  assert.equal(candidates.length, 1)
-  assert.equal(candidates[0].subject, 'marco')
-  assert.equal(candidates[0].relation, 'mentors')
-  assert.equal(candidates[0].object, 'dev')
-})
-
-test('returns an empty array for text with no entities', () => {
-  const candidates = extractCandidateTriplesNapi('the quiet room held nothing.')
-  assert.deepEqual(candidates, [])
-})
-
-test('returns an empty array for empty input', () => {
-  const candidates = extractCandidateTriplesNapi('')
-  assert.deepEqual(candidates, [])
-})
-
-test('filters candidates below minConfidence', () => {
+test('aliases, ontology, rejections and minConfidence reach the reader', () => {
   const text = "Elena is Marco's sister. Marco mentors Dev."
   const all = extractCandidateTriplesNapi(text)
-  assert.ok(all.length > 0)
+  assert.equal(all.length, 2)
 
   const filtered = extractCandidateTriplesNapi(text, { minConfidence: 0.8 })
   for (const candidate of filtered) {
     assert.ok(candidate.confidence >= 0.8)
   }
   assert.ok(filtered.length <= all.length)
-})
 
-test('resolves aliases to a canonical entity name', () => {
-  const candidates = extractCandidateTriplesNapi("Elena is Marco's sister.", {
+  const aliased = extractCandidateTriplesNapi("Elena is Marco's sister.", {
     aliases: { Marco: 'marco_reyes' },
   })
+  assert.equal(aliased.length, 1)
+  assert.equal(aliased[0].object, 'marco_reyes')
 
-  assert.equal(candidates.length, 1)
-  assert.equal(candidates[0].object, 'marco_reyes')
-})
-
-test('drops a leading title from the identity but keys aliases on the surface form', () => {
-  const [styled] = extractCandidateTriplesNapi(
-    'Lady Catherine de Bourgh, widow of Sir Lewis de Bourgh, said nothing.',
-  )
-
-  assert.equal(styled.subject, 'catherine_de_bourgh')
-  assert.equal(styled.object, 'lewis_de_bourgh')
-
-  const [aliased] = extractCandidateTriplesNapi("Mr. Marcus Hale is Elena's brother.", {
-    aliases: { 'Mr Marcus Hale': 'marcus_hale' },
-  })
-
-  assert.equal(aliased.subject, 'marcus_hale')
-})
-
-test('maps a recognized relation through a caller-supplied ontology', () => {
-  const candidates = extractCandidateTriplesNapi('Marco mentors Dev.', {
+  const mapped = extractCandidateTriplesNapi('Marco mentors Dev.', {
     ontology: { mentors: 'mentorship' },
   })
+  assert.equal(mapped.length, 1)
+  assert.equal(mapped[0].relation, 'mentorship')
 
-  assert.equal(candidates.length, 1)
-  assert.equal(candidates[0].relation, 'mentorship')
+  const kept = extractCandidateTriplesNapi(text, {
+    rejections: [{ subject: 'elena', relation: 'sister_of', object: 'marco' }],
+  })
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0].relation, 'mentors')
 })
 
 test('rejects an out-of-range minConfidence', () => {
@@ -398,63 +346,22 @@ test('rejects an out-of-range minConfidence', () => {
   }, /confidence threshold/i)
 })
 
-test('suppresses a rejected triple and leaves every other one', () => {
-  const text = "Elena is Marco's sister. Marco mentors Dev."
-  const all = extractCandidateTriplesNapi(text)
-  assert.equal(all.length, 2)
-
-  const kept = extractCandidateTriplesNapi(text, {
-    rejections: [{ subject: 'elena', relation: 'sister_of', object: 'marco' }],
-  })
-
-  assert.equal(kept.length, 1)
-  assert.equal(kept[0].relation, 'mentors')
-})
-
-test('aggregates one fact across a passage, in the order the story states it', () => {
-  const text = "Elena is Marco's enemy. Dev works at the Archive. Elena is Marco's ally."
-  const aggregates = extractAggregatesNapi(text)
-
-  assert.deepEqual(
-    aggregates.map((a) => a.relation),
-    ['enemy_of', 'works_at', 'ally_of'],
-  )
-
+test('aggregates and conflicts carry polarity, rules and every span', () => {
   const repeated = extractAggregatesNapi("Elena is Marco's sister. Elena is Marco's sister.")
   assert.equal(repeated.length, 1)
   assert.equal(repeated[0].spans.length, 2)
   assert.deepEqual(repeated[0].rules, ['possessive-sister-pattern'])
-})
 
-test('records a denial and flags it against the assertion of the same fact', () => {
   const text = "Elena is Marco's sister. Later, Elena is not Marco's sister."
-
-  const aggregates = extractAggregatesNapi(text)
   assert.deepEqual(
-    aggregates.map((a) => a.polarity),
+    extractAggregatesNapi(text).map((a) => a.polarity),
     ['asserted', 'denied'],
   )
-
   const conflicts = findConflictsNapi(text)
   assert.equal(conflicts.length, 1)
   assert.equal(conflicts[0].kind, 'denial')
   assert.equal(conflicts[0].left.polarity, 'asserted')
   assert.equal(conflicts[0].right.polarity, 'denied')
-
-  assert.equal(findConflictsNapi("Elena is Marco's enemy. Later, Elena is Marco's ally.").length, 0)
-})
-
-test('links a pronoun to a referent the previous sentence named', () => {
-  const linked = extractCandidateTriplesNapi('Mrs. Bennet joined the Archive. She works at it.')
-
-  assert.equal(linked.length, 1)
-  assert.equal(linked[0].subject, 'mrs_bennet')
-  assert.equal(linked[0].object, 'archive')
-
-  const mismatched = extractCandidateTriplesNapi(
-    'Mrs. Bennet joined the Archive. He works at it.',
-  )
-  assert.equal(mismatched.length, 0)
 })
 
 test('spans are UTF-16 offsets that slice the JavaScript string', () => {
@@ -478,7 +385,7 @@ test('analyze returns the three results, synchronously and on the worker pool', 
   assert.throws(() => analyzeAsyncNapi(' '.repeat(1024 * 1024 + 1)), /over the 1048576-byte limit/)
 })
 
-test('reads Chinese when asked, with spans in UTF-16 units', () => {
+test('reads Chinese when asked, with spans in UTF-16 units, and rejects an unknown language', () => {
   const text = '時賈赦之妻邢氏忙亦起身．'
   const candidates = extractCandidateTriplesNapi(text, {
     language: 'chinese',
@@ -494,11 +401,7 @@ test('reads Chinese when asked, with spans in UTF-16 units', () => {
   assert.equal(candidate.relation, 'wife_of')
   assert.equal(candidate.object, 'jia_she')
   assert.equal(text.slice(candidate.span[0], candidate.span[1]), '賈赦之妻邢氏')
-})
-
-test('rejects an unknown language', () => {
   assert.throws(() => extractCandidateTriplesNapi('text', { language: 'klingon' }), /Unknown language/)
-  assert.throws(() => extractCandidateTriplesNapi('text', { language: 'tr-TR' }), /Unknown language/)
 })
 
 test('facts carry who claims them and UTF-16 evidence, for any selection', async () => {

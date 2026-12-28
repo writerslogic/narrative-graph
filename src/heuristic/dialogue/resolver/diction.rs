@@ -267,7 +267,6 @@ mod tests {
             }
             assert_eq!(rows[0][2], -rows[1][2]);
         }
-        // Nothing else of the first speaker is known once the line itself is left out.
         assert_eq!(habits.weigh(0, &[0])[0], [0.0; DICTION]);
         assert_eq!(habits.weigh(2, &[7])[0], [0.0; DICTION]);
     }

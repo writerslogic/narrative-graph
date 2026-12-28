@@ -70,7 +70,6 @@ fn replies_are_read_by_line_and_letter() {
         [(1, person(0)), (3, person(1))]
     );
     assert_eq!(answers("1: B\n2: ?\n"), [(1, person(1))]);
-    // No such line, no such person, and no line at all.
     assert!(answers(r#"{"0":"A","9":"A","1":"Z"} A"#).is_empty());
 }
 

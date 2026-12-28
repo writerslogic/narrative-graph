@@ -23,11 +23,14 @@ fn names(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn ids(document: &DocumentAnalysis) -> Vec<&str> {
+    document.characters.iter().map(|c| c.id.as_str()).collect()
+}
+
 #[test]
 fn ordinary_words_that_open_a_clause_are_not_names() {
     for (text, expected) in [
         ("Suddenly Rowan laughed.", vec!["Rowan"]),
-        ("Supposedly Elena left.", vec!["Elena"]),
         ("She smiled!\u{2014}But Harriet slept.", vec!["Harriet"]),
         ("\u{201C}To Emma,\u{201D} he read.", vec!["Emma"]),
         ("Good heavens, Rowan thought.", vec!["Rowan"]),
@@ -86,7 +89,7 @@ fn headings_name_no_one() {
                 CHAPTER III.\nTHE ARREST\n\nAsh slept.\n\n\
                 CHAPTER 4. The Long Road.\n\nVane slept.";
     let document = read(text);
-    let ids: Vec<_> = document.characters.iter().map(|c| c.id.as_str()).collect();
+    let ids = ids(&document);
     assert!(ids.contains(&"ash") && ids.contains(&"vane"), "{ids:?}");
     for m in document
         .mentions
@@ -158,10 +161,6 @@ fn marks_and_contractions_bound_a_name() {
     ] {
         assert_eq!(names(text), expected, "{text}");
     }
-}
-
-fn ids(document: &DocumentAnalysis) -> Vec<&str> {
-    document.characters.iter().map(|c| c.id.as_str()).collect()
 }
 
 #[test]

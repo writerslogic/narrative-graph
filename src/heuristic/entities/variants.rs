@@ -242,23 +242,18 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
     // One chance meeting in a long book does not make two well-used names two people.
     let apart =
         |a: usize, b: usize| together(a, b) * PROMINENT > people[a].uses.min(people[b].uses);
-    // Surname to the full names that bear it, each with its given name.
     let mut families: BTreeMap<&str, Vec<(usize, &str)>> = BTreeMap::new();
     let mut bare: BTreeMap<&str, usize> = BTreeMap::new();
     let mut sirs: BTreeMap<&str, usize> = BTreeMap::new();
     let mut misses: BTreeMap<&str, usize> = BTreeMap::new();
-    // What the text shows of a given name used alone: Freddy is a man, so “Miss Varley” is not
-    // Freddy Varley.
     let mut alone: BTreeMap<&str, Gender> = BTreeMap::new();
     let mut called: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    // Given names that follow “Miss”, as a younger sister's does.
     let mut younger: BTreeSet<&str> = BTreeSet::new();
     for (i, person) in people.iter().enumerate() {
         for form in person.named() {
             if let ([given], Title::Miss) = (form.words.as_slice(), form.title) {
                 younger.insert(given);
             }
-            // “Mrs. Charles Wexley” gives her husband's name.
             let own_name = form.title != Title::Mrs && !is_lady(&form.words);
             if let ([given, surname], true) = (form.words.as_slice(), own_name) {
                 let family = families.entry(surname).or_default();
@@ -305,7 +300,6 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
             pairs.push([less, a + b - less]);
         }
     };
-    // “Darcy” is Mr. Darcy even where a Miss Darcy exists.
     for (name, &short) in &bare {
         if let Some(&titled) = sirs.get(name) {
             if people[short].uses >= MIN_USES && !people[short].is(Feminine) {
@@ -332,11 +326,9 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
         let alone = called.get(given).filter(|_| !better);
         people[i].uses + alone.map_or(0, |ids| ids.iter().map(|&j| people[j].uses).sum())
     };
-    // The only full name that could be meant, with its given name.
     let sole = |family: &[(usize, &'_ str)], opposite: Gender| -> Option<usize> {
         let open = |&&(i, given): &&(usize, &str)| shown(i, given) != Some(opposite);
         let most = family.iter().filter(open).map(&known).max()?;
-        // A name seen once or twice beside a principal character does not dispute the family name.
         let fits = || {
             family
                 .iter()
@@ -366,7 +358,6 @@ fn shared_names(people: &[Person<'_>], beside: &BTreeMap<[usize; 2], usize>) -> 
                 .flatten()
                 .copied()
                 .collect();
-            // “Knightley” and “Mr. Knightley” are one man, so what rules out either rules out both.
             let woman = shown(full, given(full)) == Some(Feminine);
             let someone_else = titled_full && sirs.contains_key(surname)
                 || shorts
@@ -508,7 +499,6 @@ fn narrator_names(
                     || people[i].gender == people[narrator_at].gender)
         })
         .max_by_key(|(i, call)| (call.addressed, Reverse(*i)))?;
-    // Any name is better than the placeholder of a narrator the text has not named.
     Some(
         if people[narrator_at].named().next().is_none()
             || people[name].uses > people[narrator_at].uses

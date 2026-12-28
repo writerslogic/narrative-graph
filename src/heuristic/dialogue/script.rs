@@ -121,7 +121,6 @@ impl<'a> TurnSpans<'a> {
         if !self.ordered || b < a {
             return self.turns.iter().any(covers);
         }
-        // Every earlier turn ends no later than the last one opening at or before `a` begins.
         let opened = self.turns.partition_point(|t| t.tag[0] <= a);
         opened
             .checked_sub(1)
@@ -327,59 +326,5 @@ mod tests {
         apply(SCRIPT, &mut document);
         assert_eq!(format!("{document:?}"), format!("{expected:?}"));
         assert!(document.dialogue.lines.len() > 9);
-    }
-}
-
-#[cfg(test)]
-mod timing {
-    use super::apply;
-    use crate::types::{CharacterMention, DialogueLine, MentionKind};
-    use crate::{analyze_document, Options};
-
-    /// Wall-clock only; run with `--ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn apply_on_a_long_script_with_one_speaker_runs() {
-        for turns in [10_000usize, 20_000, 40_000] {
-            let mut text = String::new();
-            for i in 0..turns {
-                let name = if i < 100 && i % 2 == 1 {
-                    "BETA"
-                } else {
-                    "ALPHA"
-                };
-                text.push_str(&format!("{name}: line {i}\n"));
-            }
-            let mut document = analyze_document("", &Options::default()).unwrap();
-            let mut at = 0;
-            for line in text.split_inclusive('\n') {
-                let span = [at + 7, at + line.len() - 1];
-                document.dialogue.lines.push(DialogueLine {
-                    speaker: None,
-                    listener: None,
-                    span,
-                    spoken_spans: vec![span],
-                    tag_span: None,
-                    supplied: false,
-                    confidence: None,
-                    listener_confidence: None,
-                    possible_speakers: Vec::new(),
-                });
-                document.mentions.push(CharacterMention {
-                    id: "alpha".to_string(),
-                    kind: MentionKind::Name,
-                    span: [at, at + 5],
-                    confidence: None,
-                });
-                at += line.len();
-            }
-            let started = std::time::Instant::now();
-            apply(&text, &mut document);
-            eprintln!(
-                "apply: {turns} turns, {} lines, {:?}",
-                document.dialogue.lines.len(),
-                started.elapsed()
-            );
-        }
     }
 }
