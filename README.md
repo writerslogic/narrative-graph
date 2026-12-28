@@ -139,10 +139,16 @@ Share of spoken turns in English fiction, by authors the program had not seen:
 | Blind, 117 passages | Graph 0.10 with a local Qwen3.5-9B reader | **88.4%** | 6.8% |
 | | [ModernBookNLP](https://github.com/gasmichel/ModernBookNLP_QA) | 84.9% | 10.6% |
 | | Graph 0.10 alone | 72.1% | 14.8% |
-| Development, 182 passages | Graph 0.11 with the dialogue model | 86.7% | 10.3% |
-| | Graph 0.11 alone | 80.9% | 14.7% |
+| Blind, 120 other passages | Graph 0.11 with the dialogue model | 85.0% | 9.7% |
+| | ModernBookNLP | 85.8% | 10.4% |
+| | Graph 0.11 alone | 78.4% | 14.5% |
 
-The blind lead over ModernBookNLP is 3.6 points (95% interval 1.1 to 6.4) and needs [the reader set-up](./docs/INTEGRATION.md#using-a-reader-that-detects-its-own-quotations). Development passages guided the work and are no blind test; the two tests are not comparable with each other. Of 300 relations drawn from 52 unseen novels, 257 were right. Story evidence has not been measured on held-out text, and confidences are calibrated for English only. [Evaluation](./docs/EVALUATION.md)
+- **With a local reader** Graph is ahead of ModernBookNLP by 3.6 points (95% interval 1.1 to 6.4). This needs [the reader set-up](./docs/INTEGRATION.md#using-a-reader-that-detects-its-own-quotations).
+- **With the dialogue model** it is level in right speakers (−0.8 points, −4.2 to 2.6) and in grouping lines by speaker (−1.7 F1, −4.3 to 0.9). Language models made this answer key and no person checked it, so the two tests are not comparable with each other.
+- **On published benchmarks** Graph without a reader is behind: 83.8% against 94.5% on 22 novels of PDNC for Graph alone, and 69.4 against 80.3 F1 on 21 works of LitBank with the dialogue model.
+- Of 300 relations drawn from 52 unseen novels, 257 were right. Story evidence has not been measured on held-out text, and confidences are calibrated for English only.
+
+See [the evaluation](./docs/EVALUATION.md) for every test.
 
 ## API
 

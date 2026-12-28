@@ -13,9 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A dialogue model: an 82 MB network on the CPU that names speakers together with Graph. The npm
   package holds it, and the release page has it as `dialogue-model.tar.gz` for the program and for
-  Rust. On 182 development passages the right speaker is named on 86.7% of turns with it and on
-  80.9% without it, and a wrong one on 10.3% and 14.7%. It reads 19,400 words in 21 s.
-  See [the figures](docs/EVALUATION.md#graph-with-the-dialogue-model-development-only-2026-12-28).
+  Rust. In a blind test of 120 passages it names the right speaker on 85.0% of turns and a wrong one
+  on 9.7%. That is level with ModernBookNLP (85.8% and 10.4%): −0.8 points right [−4.2, +2.6], and
+  −1.7 F1 [−4.3, +0.9] in grouping lines by speaker. Graph alone has 78.4% and 14.5%. The answer key
+  was made by language models and not checked by a person. It reads 19,400 words in 21 s.
+  See [the test](docs/EVALUATION.md#blind-test-without-a-reader-2026-12-28).
 - `read_document` in Rust and `readDocument` in Node read with the installed dialogue model, and with
   Graph alone where there is none. `DialogueModel::installed` finds it. See
   [where to install it](docs/INTEGRATION.md#install).
@@ -26,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking in Rust:** `DialogueLine` has a new field, `possible_speakers`. Code that builds it field
+  by field needs `possible_speakers: Vec::new()`. JSON without the field still loads.
 - A line that had no speaker may now have a guessed one, also in `analyze_document` and
   `analyzeDocumentNapi`. On 182 development passages this raises the right speakers from 79.8% to
   80.9% of turns and the wrong ones from 12.9% to 14.7%. Take a speaker with a `confidence` below

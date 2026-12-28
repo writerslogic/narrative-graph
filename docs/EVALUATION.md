@@ -344,7 +344,8 @@ either system that still had no match taken for its likeliest person, it was 89.
 (+3.77 [+1.61, +6.19]).
 
 The passages have been scored many times while Graph was improved, so this is a development
-result. It is not a blind test, and none has been run for this configuration.
+result. On unseen passages the lead over Joint did not hold: see
+[the blind test](#blind-test-without-a-reader-2026-12-28).
 
 Time for ten passages of about 1,900 words each, 6 threads on an otherwise idle 22-core
 processor: Graph with the published network took 21 s for all of them as one text, with 1.1 GB of
@@ -405,7 +406,8 @@ The dialogue model was trained on fiction by some of these authors, so there is 
 
 The first run gave most lines of the storyteller of *The Gambler* to one other person, 57.6% right
 instead of 91.6%. The cause was found and repaired on training texts, without reading the novel, and
-the novel then came to 94.8%. The first run is the result of the test. The last row
+the novel then came to 94.8%. The rules written beforehand allowed only the repair of a crash or of an unused
+character list, so this went further than planned. The first run is the result of the test. The last row
 is the released code, and its gain comes from that one novel: the other seven read the same.
 
 **[LitBank](https://github.com/dbamman/litbank)**, from raw text, CoNLL F1 of the quotations grouped by
@@ -506,6 +508,50 @@ looked at, Graph plus reader without the second question reaches 77.99 F1 and Jo
 a difference of +0.60 [−4.78, +6.12]: level, not ahead. The reader alone has 76.40 and Graph alone 60.17. The
 entity and coreference models of Joint were trained on data that includes LitBank. Every
 passage here is answered by trees that never saw its author.
+
+### Blind test without a reader (2026-12-28)
+
+**Level with ModernBookNLP Joint, not ahead.** The tested program is 0.11.0 as released, with the
+dialogue model installed and nothing else set.
+
+One passage each of 120 English works of fiction from Project Gutenberg, 500 to 3,000 words, drawn at
+random by a program. No author shares a surname with an author used for training, tuning or an earlier
+test. The endpoints, the rule for a win, the scorer, the answer key and every program were fixed by hash
+before any system read a passage, and the test was scored once. One passage has no line whose speaker
+the text settles, which leaves 1,834 turns in 119 passages. Every system starts from the raw text.
+
+**The answer key was made by language models and no person has checked it.** Two annotators gave the same
+answer on 2,737 of 2,750 marked quotations. Both are the same model, so this shows that the labels are
+stable and not that they are right. A third settled the differences and the doubtful lines.
+
+| System | Correct | Wrong | Unnamed | Abstained | Missed | False detections | Quote-turn CoNLL F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ModernBookNLP Joint | 1,574 (85.82%) | 190 | 3 | 0 | 67 | 256 | 84.08 |
+| Graph with the dialogue model | 1,559 (85.01%) | 177 | 0 | 79 | 19 | 112 | 82.40 |
+| The same, guesses taken as no answer | 1,553 (84.68%) | 166 | 0 | 96 | 19 | 112 | 82.16 |
+| Graph alone | 1,438 (78.41%) | 266 | 0 | 111 | 19 | 112 | 76.93 |
+| Graph alone, guesses taken as no answer | 1,416 (77.21%) | 236 | 0 | 163 | 19 | 112 | 75.85 |
+
+| Against Joint, in points | Correct | Wrong | CoNLL F1 |
+| --- | ---: | ---: | ---: |
+| Graph with the dialogue model | −0.82 [−4.17, +2.55] | −0.71 [−3.77, +2.29] | −1.68 [−4.34, +0.92] |
+| Graph alone | −7.42 [−11.25, −3.58] | +4.14 [+0.73, +7.51] | −7.15 [−9.92, −4.44] |
+
+A win needed the intervals for correct speakers and for grouping above zero. Neither is. Intervals are 95%
+and resample authors. On the 94 passages without a doubtful line in the key the result is the same: 87.53%
+against 87.67%, −0.14 [−4.26, +3.99], and −1.13 F1 [−4.28, +1.78].
+
+- By names only, before judges matched the characters that carry no listed name, the scores are 84.24%
+  for Graph with the dialogue model, 77.81% for Graph alone and 78.30% for Joint. The judges, who did not
+  see which system made a character, give Joint 138 more correct turns, Graph with the model 14 and Graph
+  alone 11. The lead on the development passages above is by names only as well.
+- One of the two people Graph names for a line is right on 93.35% of turns. This counts
+  `possible_speakers` and is no score to compare with Joint, which gives one name.
+- The passages took 668 s for Graph with and without the model, started anew for every passage, and 736 s
+  for Joint in two processes. The computer was busy with other work, so this is no comparison of speed.
+- The scores cannot be compared with those of the blind test below: other passages, and a key that a
+  person had checked.
+- The language models in both systems may have met these public-domain books when they were trained.
 
 ### Blind test of speakers and grouping (2026-12-27)
 
