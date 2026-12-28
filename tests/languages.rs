@@ -386,15 +386,15 @@ fn honorific_names_are_one_character_with_gender() {
         (Fr, "M. Duval vit Mme Ibert. Mlle Rey arriva. Docteur Mathis partit.",
             &[("m_duval", M), ("mme_ibert", F), ("mlle_rey", F), ("docteur_mathis", M)]),
     ];
-    for &(language, text, genders) in rows {
+    for &(language, text, expected) in rows {
         let doc = analyze(language, text);
-        for &(id, gender) in genders {
+        for &(id, value) in expected {
             let character = doc
                 .characters
                 .iter()
                 .find(|c| c.id == id)
                 .unwrap_or_else(|| panic!("{id} missing"));
-            assert_eq!(character.gender, Some(gender), "{id}");
+            assert_eq!(character.gender, Some(value), "{id}");
         }
     }
 }
