@@ -185,6 +185,91 @@ fn is_hard_break(c: char) -> bool {
     )
 }
 
+/// Words that make a name of "the" before them: "Aldric the Bold", "Haldor the Second".
+#[rustfmt::skip]
+const BYNAMES: &[&str] = &[
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+    "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "great", "elder",
+    "younger", "bold", "brave", "wise", "good", "bad", "fair", "just", "pious", "cruel", "terrible",
+    "mad", "magnificent", "unready", "conqueror", "confessor", "lionheart", "black", "white", "red",
+    "grey", "gray", "tall", "short", "fat", "lame", "blind", "bald", "strong", "silent", "quiet",
+    "old", "young", "kind", "meek", "merciless", "fearless",
+];
+
+/// Suffixes a comma can divide from the name: "Ada Voss, Ph.D.".
+const COMMA_SUFFIXES: &[&str] = &["ph.d", "m.d", "esq", "esquire", "jr", "sr"];
+
+const NICKNAME_MARKS: &[(char, char)] = &[
+    ('\u{201C}', '\u{201D}'),
+    ('\u{2018}', '\u{2019}'),
+    ('"', '"'),
+    ('\'', '\''),
+    ('(', ')'),
+];
+
+/// Joins the parts of one name that punctuation or "the" divides: a nickname between a given name and
+/// a surname ("James \u{201C}Bones\u{201D} Orsick", "William (Bill) Brandle") and a byname.
+fn join_monikers(
+    text: &str,
+    entities: Vec<EntityCandidate>,
+    pack: &LanguagePack,
+) -> Vec<EntityCandidate> {
+    let mut joined: Vec<EntityCandidate> = Vec::with_capacity(entities.len());
+    let mut rest = entities.into_iter().peekable();
+    while let Some(mut entity) = rest.next() {
+        let gap = |a: &EntityCandidate, b: &EntityCandidate| text.get(a.end..b.start).unwrap_or("");
+        let mut words = entity.text.clone();
+        if let Some(nickname) = rest.peek().cloned() {
+            let marks = NICKNAME_MARKS.iter().find(|(open, _)| {
+                gap(&entity, &nickname)
+                    .strip_prefix(' ')
+                    .is_some_and(|mark| mark.chars().eq([*open]))
+            });
+            let surname = marks.and_then(|_| rest.clone().nth(1));
+            if let (Some((_, close)), Some(surname)) = (marks, surname) {
+                if gap(&nickname, &surname).chars().eq([*close, ' ']) {
+                    words = format!("{words} {} {}", nickname.text, surname.text);
+                    entity.end = surname.end;
+                    rest.next();
+                    rest.next();
+                }
+            }
+        }
+        if let Some(byname) = rest.peek() {
+            if gap(&entity, byname) == " the "
+                && BYNAMES.iter().any(|word| eq_ci(&byname.text, word))
+            {
+                words = format!("{words} the {}", byname.text);
+                entity.end = byname.end;
+                rest.next();
+            }
+        }
+        if let Some(suffix) = rest.peek() {
+            if gap(&entity, suffix) == ", " && COMMA_SUFFIXES.iter().any(|s| eq_ci(&suffix.text, s))
+            {
+                words = format!("{words} {}", suffix.text);
+                entity.end = suffix.end;
+                rest.next();
+            }
+        }
+        if words != entity.text {
+            entity.normalized = normalize_entity(strip_honorifics(&words, pack));
+            entity.text = words;
+        }
+        joined.push(entity);
+    }
+    joined
+}
+
+/// Whether `word` is written as a name, or continues `name` after an Arabic article ("Tariq al-Voss").
+fn opens_with_capital(word: &str, name: &str) -> bool {
+    let word = match word.split_once('-') {
+        Some(("al" | "el" | "ul", rest)) if !name.is_empty() => rest,
+        _ => word,
+    };
+    word.starts_with(char::is_uppercase)
+}
+
 fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCandidate> {
     let mut entities = Vec::new();
     let mut current_entity = String::new();
@@ -208,10 +293,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
 
         if is_sep {
             if !current_word.is_empty() {
-                let is_capitalized = current_word
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_uppercase())
+                let is_capitalized = opens_with_capital(&current_word, &current_entity)
                     && !(current_entity.is_empty()
                         && opens_sentence_by_position(text, &current_word, word_start, pack));
 
@@ -270,10 +352,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
     }
 
     if !current_word.is_empty() {
-        let is_capitalized = current_word
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_uppercase())
+        let is_capitalized = opens_with_capital(&current_word, &current_entity)
             && !(current_entity.is_empty()
                 && opens_sentence_by_position(text, &current_word, word_start, pack));
         if is_capitalized {
@@ -309,7 +388,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
         );
     }
 
-    entities
+    join_monikers(text, entities, pack)
 }
 
 fn lexicon_mentions(

@@ -248,7 +248,7 @@ fn analyze_document_inner(
         attributes: evidence.attributes,
     };
     let forced = entities::names::prefixed_variants(text, &document);
-    let renames = entities::identities::join_forcing(&mut document, opts, &forced);
+    let renames = entities::identities::join_forcing(text, &mut document, opts, &forced);
     if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
         for id in hypotheses
             .quotes
