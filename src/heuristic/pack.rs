@@ -692,7 +692,7 @@ const FUNCTION_WORDS: &[&str] = &[
 
 const NAME_PARTICLES: &[&str] = &[
     "de", "del", "della", "der", "des", "di", "du", "la", "le", "van", "von", "af", "ter", "bin",
-    "ibn", "al", "da", "dos", "das", "y",
+    "ibn", "bint", "ap", "ferch", "mac", "al", "da", "dos", "das", "y",
 ];
 
 #[rustfmt::skip]
@@ -715,7 +715,8 @@ const ABBREVIATIONS: &[&str] = &[
     "mr", "mrs", "ms", "dr", "prof", "rev", "fr", "sr", "jr", "st", "hon", "msgr", "lt", "capt",
     "col", "gen", "sgt", "maj", "adm", "cmdr", "gov", "sen", "rep", "det", "insp", "supt", "etc",
     "vs", "viz", "cf", "ibid", "approx", "inc", "ltd", "co", "corp", "dept", "univ", "mt", "ft",
-    "blvd", "vol", "pp",
+    "blvd", "vol", "pp", "mx", "pvt", "cpl", "lcpl", "spc", "ssgt", "msgt", "ens", "cdr", "brig",
+    "esq", "messrs", "mme", "mlle", "sra", "srta",
 ];
 
 /// Words that are also ordinary words or names: an abbreviation only when a

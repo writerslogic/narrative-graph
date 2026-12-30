@@ -1273,3 +1273,36 @@ fn person_evidence_overrides_the_name_list_head_and_lead_classes() {
     assert!(claims("Nora married Hyde Park.").is_empty());
     assert!(claims("Tom Park sang, and he smiled. Nora married Tom Park.").is_empty());
 }
+
+#[test]
+fn test_a_nickname_byname_or_suffix_stays_inside_its_name() {
+    let aliases = std::collections::BTreeMap::new();
+
+    for (text, expected) in [
+        (
+            "James \u{201C}Bones\u{201D} Orsick spoke",
+            "james_bones_orsick",
+        ),
+        ("William (Bill) Brandle spoke", "william_bill_brandle"),
+        ("Aldric the Bold spoke", "aldric_the_bold"),
+        ("Haldor the Second spoke", "haldor_the_second"),
+        ("Tariq al-Tarrow spoke", "tariq_al-tarrow"),
+        ("Leila bint Dunfrey spoke", "leila_bint_dunfrey"),
+        ("Ada Tarrow, Ph.D., spoke", "ada_tarrow_ph.d"),
+    ] {
+        let mentions = extract_entities(text, &aliases);
+        assert_eq!(mentions.len(), 1, "from {text:?}");
+        assert_eq!(mentions[0].normalized, expected, "from {text:?}");
+        assert_eq!(
+            text[mentions[0].end..].trim_start_matches(['.', ',']),
+            " spoke"
+        );
+    }
+    for text in [
+        "Brett the Count laughed",
+        "\u{201C}James,\u{201D} Orsick said",
+        "Aldric, Haldor and Corvin left",
+    ] {
+        assert!(extract_entities(text, &aliases).len() > 1, "from {text:?}");
+    }
+}
