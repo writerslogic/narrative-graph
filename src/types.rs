@@ -379,6 +379,14 @@ pub struct Dialogue {
 }
 
 impl Dialogue {
+    /// Spoken pieces paired with their turn, excluding tags in interrupted speech.
+    /// All offsets are half-open byte ranges in the original input.
+    pub fn spoken_passages(&self) -> impl Iterator<Item = ([usize; 2], &DialogueLine)> {
+        self.lines
+            .iter()
+            .flat_map(|line| line.spoken_spans.iter().map(move |&span| (span, line)))
+    }
+
     pub(crate) fn from_lines(mut lines: Vec<DialogueLine>) -> Self {
         lines.sort_by_key(|line| line.span);
         let unattributed = lines

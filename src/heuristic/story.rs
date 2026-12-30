@@ -14,10 +14,11 @@ pub(super) fn read(
     document: &DocumentAnalysis,
     supplied: &BTreeSet<[usize; 2]>,
     threads: usize,
+    include_states: bool,
 ) -> Story {
     let page = page::Page::new(text, document);
     let (scenes, movements, thoughts, states, turns, voices) = std::thread::scope(|scope| {
-        let worker = (threads > 1)
+        let worker = (include_states && threads > 1)
             .then(|| {
                 std::thread::Builder::new()
                     .spawn_scoped(scope, || states::read(&page))
@@ -31,7 +32,8 @@ pub(super) fn read(
             Some(handle) => handle
                 .join()
                 .unwrap_or_else(|err| std::panic::resume_unwind(err)),
-            None => states::read(&page),
+            None if include_states => states::read(&page),
+            None => states::States::default(),
         };
         (scenes, movements, thoughts, states, turns, voices)
     });
@@ -114,7 +116,7 @@ mod tests {
         let text = "Mary thought that Jane had returned. Mary wondered whether Jane was well. Where had Jane gone? Why did she leave? \"I left at dawn,\" Mary said. I walked back.";
         let mut doc = analyze_document(text, &Options::default()).unwrap();
         let questions = |doc: &crate::DocumentAnalysis| {
-            super::read(text, doc, &Default::default(), 1)
+            super::read(text, doc, &Default::default(), 1, true)
                 .thoughts
                 .into_iter()
                 .filter(|t| t.cue.is_none())

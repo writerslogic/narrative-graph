@@ -17,6 +17,7 @@ mod parallel;
 #[cfg(feature = "pos")]
 pub mod pos;
 mod propositions;
+pub mod prose;
 mod questions;
 mod reader_attribution;
 mod series;
@@ -44,8 +45,9 @@ pub use heuristic::{
     analyze, analyze_document, analyze_document_in, analyze_document_with_syntax,
     analyze_document_with_syntax_in, analyze_in, analyze_names_and_dialogue,
     analyze_names_and_dialogue_in, extract_aggregates, extract_aggregates_in,
-    extract_candidate_triples, extract_candidate_triples_in, find_conflicts, find_conflicts_in,
-    speech_spans, Context, WORTH_QUOTING,
+    extract_candidate_triples, extract_candidate_triples_in, extract_evidence, extract_evidence_in,
+    find_conflicts, find_conflicts_in, has_dialogue_cues, speech_spans, Context, Extraction,
+    SupportedAddress, WORTH_QUOTING,
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;

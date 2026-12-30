@@ -4,6 +4,8 @@ mod context;
 mod dialogue;
 mod entities;
 mod events;
+mod extraction;
+pub use extraction::{extract_evidence, extract_evidence_in, Extraction, SupportedAddress};
 mod forest;
 #[cfg(feature = "model")]
 pub mod model;
@@ -127,6 +129,16 @@ pub fn analyze_document_in(
         false,
         None,
     )
+}
+
+/// Whether the prose may contain quoted speech or dash-led turns worth reading together.
+pub fn has_dialogue_cues(text: &str) -> bool {
+    text.chars().any(dialogue::quotes::is_speech_mark)
+        || text.lines().any(|line| {
+            let body = line.trim_start();
+            body.starts_with(['—', '–'])
+                || dialogue::quotes::has_paired_quote_marks(body.trim_end())
+        })
 }
 
 /// Byte ranges of the speech in `text`, its quotation marks and turn dashes included, read by the
@@ -340,6 +352,7 @@ fn analyze_document_inner(
 enum DocumentScope {
     #[default]
     Full,
+    Evidence,
     NamesAndDialogue,
 }
 
@@ -495,7 +508,15 @@ fn analyze_document_with_scope(
     context.proceed()?;
     if opts.language == Language::English {
         events::qualify_turns_and_propositions(text, &mut document, context.threads(text));
-        document.story = story::read(text, &document, &supplied_addressees, context.threads(text));
+        if scope == DocumentScope::Full || !document.dialogue.lines.is_empty() {
+            document.story = story::read(
+                text,
+                &document,
+                &supplied_addressees,
+                context.threads(text),
+                scope == DocumentScope::Full,
+            );
+        }
     }
     // Joining identities above can rename either participant.
     if !renames.is_empty() {
@@ -506,9 +527,19 @@ fn analyze_document_with_scope(
     if opts.selection == Selection::HighPrecision {
         emitted.retain(|fact| fact.selected(opts.selection));
     }
-    document.timeline = emitted.iter().map(Emitted::occurrence).collect();
-    emitted.retain(|fact| fact.selected(opts.selection));
-    document.analysis = analysis_from_candidates(emitted);
+    if scope == DocumentScope::Evidence {
+        document.timeline = emitted
+            .iter()
+            .filter(|fact| fact.ends_state && fact.polarity == Polarity::Denied)
+            .map(Emitted::occurrence)
+            .collect();
+        emitted.retain(|fact| fact.selected(opts.selection));
+        document.analysis.aggregates = relations::aggregate::aggregate(emitted).0;
+    } else {
+        document.timeline = emitted.iter().map(Emitted::occurrence).collect();
+        emitted.retain(|fact| fact.selected(opts.selection));
+        document.analysis = analysis_from_candidates(emitted);
+    }
     dialogue::guesses::finish(&mut document, guess);
     Ok(document)
 }

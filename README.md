@@ -158,6 +158,7 @@ See [the evaluation](./docs/EVALUATION.md) for every test.
 | Item | What it does |
 |------|-------------|
 | `extract_candidate_triples(text, &Options)` | Relations, one entry per statement: `subject`, `relation`, `object`, `confidence`, `span` and `rule` |
+| `extract_evidence(text, &Options)` | Grouped relations, state endings, knowledge, supported speaker–addressee pairs and evidence that crosses voices |
 | `extract_aggregates(text, &Options)` | One entry per fact, with every span that states it |
 | `find_conflicts(text, &Options)` | Pairs of claims that cannot both be true |
 | `analyze(text, &Options)` | All three from one pass |
@@ -168,6 +169,11 @@ See [the evaluation](./docs/EVALUATION.md) for every test.
 | `Context` | What the caller already knows: the narrator, resolved identities, speakers, a thread limit and a cancellation flag |
 | `Series::update_chapter`, `Series::refresh_all` | Add or replace chapters and read the merged graph |
 | `DocumentAnalysis::speaker_questions(text, certain)` | Questions about uncertain speakers for a model or a person; `SpeakerQuestion::answers` reads the reply |
+
+`extract_evidence_in(text, &options, &context)` shares the document reader's attribution and identity resolution. It skips conflict detection and character state profiles. Each knowledge fact has a `span` for the statement and `content` for the proposition or topic. Both are half-open UTF-8 byte offsets in the input. Check `cross_voice_spans` for each supporting span before using it as a claim. An aggregate can have both valid and mixed evidence.
+
+`Extraction::addresses` gives one speaker and live addressee per supported pair, with the whole turn as evidence. For a full read use `DocumentAnalysis::supported_addresses()` and `DocumentAnalysis::cross_voice_spans()`. The `prose` module also exposes quotation scopes and speech tags for callers that work on individual paragraphs or supply their own cast.
+
 
 </details>
 
