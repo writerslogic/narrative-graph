@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Dash dialogue typed with two hyphens is read as dash dialogue in Spanish, Portuguese, Italian
+  and French, so plain text turns name their speakers. A line of only hyphens stays a scene
+  break, and a two hyphen pause at the start of a wrapped line opens no turn.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

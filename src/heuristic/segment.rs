@@ -113,9 +113,11 @@ fn is_boundary(
 }
 
 fn opens_dash_tag(rest: &str) -> bool {
-    rest.trim_start()
-        .strip_prefix(['\u{2014}', '\u{2013}'])
-        .is_some_and(|tag| tag.trim_start().starts_with(char::is_lowercase))
+    let rest = rest.trim_start();
+    let tag = rest
+        .strip_prefix("--")
+        .or_else(|| rest.strip_prefix(['\u{2014}', '\u{2013}']));
+    tag.is_some_and(|tag| tag.trim_start().starts_with(char::is_lowercase))
 }
 
 /// The length of leading whitespace that contains a blank line.

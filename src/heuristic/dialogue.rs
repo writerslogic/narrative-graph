@@ -969,7 +969,9 @@ fn speech_tag_span(
     } else {
         match head.rsplit_once('-') {
             Some((verb, clitic))
-                if !clitic.is_empty() && clitic.chars().all(char::is_alphabetic) =>
+                if verb.ends_with(char::is_alphabetic)
+                    && !clitic.is_empty()
+                    && clitic.chars().all(char::is_alphabetic) =>
             {
                 verb
             }

@@ -103,7 +103,7 @@ pub(crate) struct Carry {
     singles: Vec<[usize; 2]>,
     /// The text marks speech with an opening dash alone, whatever its language does.
     dashes: bool,
-    /// That dash is written `--`.
+    /// That dash is written `--`, as plain text writes the dash of a dash dialogue language.
     hyphens: bool,
 }
 
@@ -123,7 +123,9 @@ pub(crate) struct Scanned {
 impl Carry {
     pub(crate) fn new(text: &str, pack: &LanguagePack) -> Self {
         let line_paragraphs = crate::text::lines_are_paragraphs(text);
-        let hyphens = text.contains("--") && dash_speech(&join_hyphens(text), pack);
+        let hyphens = text.contains("--")
+            && (dash_speech(&join_hyphens(text), pack)
+                || pack.dash_dialogue && opens_hyphen_turn(text, line_paragraphs));
         Self {
             open: None,
             previous_end: 0,
@@ -221,9 +223,39 @@ fn dash_speech(text: &str, pack: &LanguagePack) -> bool {
         && text.chars().filter(|&c| is_speech_mark(c)).count() < count
 }
 
-/// `text` with every `--` as one dash of the same length in bytes, so that positions hold.
+/// Whether a paragraph of `text` opens a turn with `--`, at its start or after a colon, in a
+/// language whose dialogue a dash opens. A `--` pause opens nothing, also where a wrapped line
+/// starts with it: without blank lines, only a line that ends a sentence ends a paragraph.
+fn opens_hyphen_turn(text: &str, line_paragraphs: bool) -> bool {
+    let blank_lines = crate::heuristic::context::has_blank_line(text);
+    let mut may_open = true;
+    text.lines().any(|line| {
+        let ended = line.trim_end();
+        let starts = std::mem::replace(
+            &mut may_open,
+            line_paragraphs
+                || ended.is_empty()
+                || ended.ends_with(':')
+                || !blank_lines && crate::text::ends_sentence(ended),
+        );
+        let line = join_hyphens(line);
+        starts && line.trim_start().starts_with(HYPHEN_DASH) || inner_turn(&line).is_some()
+    })
+}
+
+/// `text` with every `--` as one dash of the same length in bytes, so that positions hold. A line
+/// of three or more hyphens alone is a rule between scenes and stays.
 fn join_hyphens(text: &str) -> String {
-    text.replace("--", HYPHEN_DASH)
+    let is_rule = |line: &str| line.len() > 2 && line.bytes().all(|b| b == b'-');
+    text.split_inclusive('\n')
+        .map(|line| {
+            if is_rule(line.trim()) {
+                line.to_owned()
+            } else {
+                line.replace("--", HYPHEN_DASH)
+            }
+        })
+        .collect()
 }
 
 /// The quotations of a text whose speech stands between straight single quotes, or none when it

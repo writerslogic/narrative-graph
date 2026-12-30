@@ -25,10 +25,15 @@ pub(crate) fn lines_are_paragraphs(text: &str) -> bool {
             continue;
         }
         breaks += 1;
-        let bare = line.trim_end_matches(['"', '\'', '”', '’', '»', ')', ']', '*', '_']);
-        ended += usize::from(bare.ends_with(['.', '!', '?', '…', ':', '—', '–', '-']));
+        ended += usize::from(ends_sentence(line));
     }
     breaks >= FEWEST && ended * 10 >= breaks * 9
+}
+
+/// Whether a trimmed line ends a sentence, past any mark that closes a quotation or a bracket.
+pub(crate) fn ends_sentence(line: &str) -> bool {
+    line.trim_end_matches(['"', '\'', '”', '’', '»', ')', ']', '*', '_'])
+        .ends_with(['.', '!', '?', '…', ':', '—', '–', '-'])
 }
 
 /// `text` with its paragraph-ending line breaks marked, at the same byte offsets, so that

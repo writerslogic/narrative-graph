@@ -565,3 +565,98 @@ fn bcp47_tags_select_the_reader() {
         assert_eq!(language.tag(), tag);
     }
 }
+
+#[test]
+fn two_hyphens_open_a_raya_turn_and_its_tag() {
+    let text = "Ana salió.\n\n--Espera --dijo Luis--. No te vayas.\n";
+    let doc = analyze(Es, text);
+    let lines = &doc.dialogue.lines;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].speaker.as_deref(), Some("luis"));
+    assert_eq!(lines[0].spoken_spans.len(), 2, "{lines:?}");
+    let spoken: Vec<&str> = lines[0]
+        .spoken_spans
+        .iter()
+        .map(|&[from, to]| &text[from..to])
+        .collect();
+    assert!(spoken[0].contains("Espera"), "{spoken:?}");
+    assert!(spoken[1].contains("No te vayas"), "{spoken:?}");
+}
+
+#[test]
+fn two_hyphens_as_a_narration_pause_open_no_turn() {
+    let text = "Ana salió --sin mirar atrás-- y cerró la puerta.\n";
+    assert!(analyze(Es, text).dialogue.lines.is_empty());
+}
+
+#[test]
+fn two_hyphens_touching_the_verb_keep_the_speaker() {
+    let text = "--Vou embora --disse Ana--.\n";
+    assert_eq!(speakers(Pt, text), [Some("ana".to_string())]);
+}
+
+#[test]
+fn a_line_of_only_hyphens_is_a_scene_break() {
+    let text = "--Espera --dijo Luis.\n\n-----\n\nLuis durmió toda la noche.\n";
+    assert_eq!(speakers(Es, text), [Some("luis".to_string())]);
+}
+
+#[test]
+fn a_pause_on_a_wrapped_line_opens_no_dash_dialogue() {
+    let text = "«Espera», dijo Luis\n--sin mirarla-- y salió.\n\n«No», respondió Ana.\n";
+    assert_eq!(
+        speakers(Es, text),
+        [Some("luis".to_string()), Some("ana".to_string())]
+    );
+}
+
+#[test]
+fn two_hyphens_open_a_french_dash_turn() {
+    let text = "-- Viens ici, dit Marc.\n\n-- Pourquoi ? demanda Élodie.\n";
+    assert_eq!(
+        speakers(Fr, text),
+        [Some("marc".to_string()), Some("élodie".to_string())]
+    );
+}
+
+#[test]
+fn two_hyphens_open_an_italian_dash_turn_and_its_tag() {
+    let text = "-- Vieni qui -- disse Marco -- e resta.\n-- Perché no -- chiese Elena.\n";
+    assert_eq!(
+        speakers(It, text),
+        [Some("marco".to_string()), Some("elena".to_string())]
+    );
+}
+
+#[test]
+fn two_hyphens_open_a_travessao_turn_and_its_tag() {
+    let text = "-- Vou embora -- disse Ana -- e não volto.\n-- Fica -- pediu Bruno.\n";
+    assert_eq!(
+        speakers(Pt, text),
+        [Some("ana".to_string()), Some("bruno".to_string())]
+    );
+}
+
+#[test]
+#[rustfmt::skip]
+fn two_hyphens_open_and_close_where_a_dash_does() {
+    let rows: &[(Language, &str, &[&str])] = &[
+        // The dash that closes a turn is not a scene break.
+        (It, "-- Babbo, aiutami! --\n\nPinocchio esitò.\n", &["-- Babbo, aiutami!"]),
+        // After a colon, on the next line or inside a wrapped one.
+        (Es, "Ana calló.\n\nLuis dijo:\n--No voy.\n", &["--No voy."]),
+        (Es, "Ana calló.\n\nLuis se levantó\ny dijo: --No voy.\n", &["--No voy."]),
+        // No blank lines: a turn follows a finished line, a pause does not.
+        (Es, "Ana salió.\n--Espera --dijo Luis.\n", &["--Espera --"]),
+        (Es, "Ana salió\n--sin mirar atrás-- y cerró la puerta.\n", &[]),
+        (Es, "«Espera», dijo Luis\n--sin mirarla-- y salió.\n", &["«Espera»"]),
+    ];
+    for &(language, text, want) in rows {
+        let spoken: Vec<&str> = speech_spans(text, &opts(language))
+            .unwrap()
+            .into_iter()
+            .map(|[from, to]| &text[from..to])
+            .collect();
+        assert_eq!(spoken, want, "{text:?}");
+    }
+}

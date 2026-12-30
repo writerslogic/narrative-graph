@@ -118,7 +118,6 @@ plus Old Italian: expect it to be the weakest model.
 
 ## Open
 
-- Narrative Graph reads only real dashes for dash dialogue; text typed with `--` gets no speech.
 - Italian tagging: a commercially usable morphological lexicon (Morph-it! is CC BY-SA 2.0 and
   LGPL; verify) as tagger features would fix the out-of-vocabulary errors above.
 
