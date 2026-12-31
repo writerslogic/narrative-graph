@@ -411,7 +411,7 @@ this with a local model server, for at most `--ask-seconds`.
 ### Using a reader that detects its own quotations
 
 When a local reader detects quotation boundaries and speaker identities itself,
-pass its evidence to `DocumentAnalysis::reconcile_reader_dialogue` in Rust,
+pass its evidence to `analyze_reader_dialogue_in(text, evidence, options, context)` in Rust,
 `analyzeReaderDialogueNapi(text, evidence, options)` in Node, or
 `narrative-graph document chapter.txt --reader-evidence reader.json`.
 The evidence contains `identities` with `id` and `aliases`, and `quotes` with
@@ -423,6 +423,22 @@ measured confidence of at least 0.85 when a spoken fragment overlaps. Each
 attribution identifies its source. The optional reader supplies its evidence from
 the exact same prose.
 
+For each line, `reporting_subject` marks the words doing the speaking in the
+reporting clause, including an unresolved “she” in “she said”. When Graph supplies
+the selected speaker, `speaker_mention` can point to the mention behind its
+decision, including a name earlier in the passage. Either range can be absent.
+Use the half-open ranges to inspect the text. Keep pronouns out of character
+aliases. Node returns `reportingSubject` and `speakerMention` in UTF-16 units.
+
+With a document already in hand, `DocumentAnalysis::reconcile_reader_dialogue_with`
+reuses it. This can recover a matching mention within a saved tag. The one-pass
+reader API also preserves unresolved subjects and candidate mentions during decoding.
+
+When the external reader leaves the speaker blank, Graph can also keep an
+immediate reply by the previous line's likely listener. The listener needs
+at least 0.85 confidence. Graph must independently name that person above its
+guess threshold. A paragraph break alone is fine. Narration or a scene break ends the exchange.
+
 Where Graph and the reader name different people, asking the reader once more
 settles the line better than either first answer. `DocumentAnalysis::reader_questions`,
 `readerQuestionsNapi(text, evidence, options)` or `--reader-questions` gives the
@@ -432,6 +448,14 @@ the second has the names in the other order. Put the log probability of Graph's
 speaker less that of the reader's own, averaged over the two, in the evidence's
 `answers` (`graph_over_reader`, or `graphOverReader` in Node) and reconcile again. Lines without an
 answer keep the 0.85 rule.
+
+Suppose Mara addresses Éva and Graph hears Éva reply to Mara. The reader
+initially gives both lines to Mara. With an answer to the second question, Graph
+checks whether the reader has called the listener the speaker. Both listener
+links must reach 0.85 confidence, and the two turns must be neighbours in
+the same scene. Graph compares the log odds of the disputed listener link with
+the reader’s answer. A stronger vote for Mara leaves the usual decision in place.
+The check uses the existing identity matches and adds no reader calls.
 
 Both systems' characters become one list, so a person keeps one ID whichever
 system answers a line. An ID starts with `g:` when Graph knows the person and

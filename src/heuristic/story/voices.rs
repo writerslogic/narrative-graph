@@ -80,12 +80,22 @@ pub(super) fn read(
         named.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         named.dedup_by(|a, b| a.0 == b.0);
         if !named.is_empty() {
-            let (characters, evidence) = named.into_iter().unzip();
+            let (characters, evidence): (Vec<_>, Vec<_>) = named.into_iter().unzip();
+            let offered = line
+                .listener
+                .as_ref()
+                .filter(|_| supplied.contains(&line.span));
+            let resolution = match offered {
+                Some(listener) if !characters.contains(listener) => VoiceResolution::Ambiguous {
+                    alternatives: vec![characters, vec![listener.clone()]],
+                },
+                _ => VoiceResolution::Known { characters },
+            };
             roles.push(VoiceRole {
                 kind: VoiceRoleKind::LiveAddressee,
-                resolution: VoiceResolution::Known { characters },
+                resolution,
                 evidence,
-                supplied: false,
+                supplied: offered.is_some(),
             });
         } else if let Some(listener) = &line.listener {
             let mut role = known(
@@ -240,6 +250,28 @@ mod tests {
     fn an_explicit_frame_distinguishes_actual_speech_thought_and_written_text() {
         let text = "🦊. Nora met Arun. Nora wrote: “I leave at dawn.” Arun read aloud: “It is late.” Nora thought, “I should go.” “Arun, wait,” said Nora.";
         let result = analyze_document(text, &Options::default()).unwrap();
+        for turn in result.supported_turns() {
+            if let Some(frame) = turn.voice {
+                match frame.mode {
+                    VoiceMode::DirectThought | VoiceMode::DirectWriting => {
+                        assert!(turn.speaker.is_none());
+                        assert!(turn.addressees.is_empty());
+                    }
+                    VoiceMode::ReadAloud => {
+                        let actor = frame
+                            .roles
+                            .iter()
+                            .find(|role| role.kind == VoiceRoleKind::Animator)
+                            .unwrap();
+                        let VoiceResolution::Known { characters } = &actor.resolution else {
+                            panic!("reading aloud should identify a single animator")
+                        };
+                        assert_eq!(turn.speaker, Some(characters[0].as_str()));
+                    }
+                    _ => {}
+                }
+            }
+        }
         let voices = result.story.voices;
         for (wording, mode, role, identity, tag) in [
             (

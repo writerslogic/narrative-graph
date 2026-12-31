@@ -285,44 +285,48 @@ impl Series {
     }
 
     pub fn characters(&self) -> Vec<CharacterProfile> {
-        #[derive(Default)]
-        struct Evidence<'a> {
-            aliases: BTreeSet<&'a str>,
-            genders: BTreeSet<Gender>,
-            family: BTreeSet<(&'a str, &'a str)>,
-        }
-        let mut seen: BTreeMap<&str, Evidence<'_>> = BTreeMap::new();
-        for (_, chapter) in self.chapters() {
-            for character in &chapter.characters {
-                let evidence = seen.entry(&character.id).or_default();
-                evidence
-                    .aliases
-                    .extend(character.aliases.iter().map(String::as_str));
-                evidence.genders.extend(character.gender);
-                evidence.family.extend(
-                    character
-                        .family
-                        .iter()
-                        .map(|link| (link.role.as_str(), link.relative.as_str())),
-                );
-            }
-        }
-        seen.into_iter()
-            .map(|(id, evidence)| CharacterProfile {
-                id: id.to_string(),
-                aliases: evidence.aliases.into_iter().map(str::to_string).collect(),
-                gender: (evidence.genders.len() == 1).then(|| *evidence.genders.first().unwrap()),
-                family: evidence
-                    .family
-                    .into_iter()
-                    .map(|(role, relative)| FamilyLink {
-                        role: role.to_string(),
-                        relative: relative.to_string(),
-                    })
-                    .collect(),
-            })
-            .collect()
+        merge_profiles(self.chapters().flat_map(|(_, chapter)| &chapter.characters))
     }
+}
+
+pub(crate) fn merge_profiles<'a>(
+    profiles: impl Iterator<Item = &'a CharacterProfile>,
+) -> Vec<CharacterProfile> {
+    #[derive(Default)]
+    struct Evidence<'a> {
+        aliases: BTreeSet<&'a str>,
+        genders: BTreeSet<Gender>,
+        family: BTreeSet<(&'a str, &'a str)>,
+    }
+    let mut seen: BTreeMap<&str, Evidence<'_>> = BTreeMap::new();
+    for character in profiles {
+        let evidence = seen.entry(&character.id).or_default();
+        evidence
+            .aliases
+            .extend(character.aliases.iter().map(String::as_str));
+        evidence.genders.extend(character.gender);
+        evidence.family.extend(
+            character
+                .family
+                .iter()
+                .map(|link| (link.role.as_str(), link.relative.as_str())),
+        );
+    }
+    seen.into_iter()
+        .map(|(id, evidence)| CharacterProfile {
+            id: id.to_string(),
+            aliases: evidence.aliases.into_iter().map(str::to_string).collect(),
+            gender: (evidence.genders.len() == 1).then(|| *evidence.genders.first().unwrap()),
+            family: evidence
+                .family
+                .into_iter()
+                .map(|(role, relative)| FamilyLink {
+                    role: role.to_string(),
+                    relative: relative.to_string(),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// Read chapters in order of position, sharing them among the workers as each becomes free. Workers

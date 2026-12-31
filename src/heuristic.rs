@@ -1,3 +1,15 @@
+mod discovery;
+pub use discovery::{
+    analyze_with_identities_in, CandidateKind, IdentityCandidate, IdentityEvidence,
+    IdentityObservation, LinkBasis, PronounObservation, PronounShape,
+};
+mod long;
+#[cfg(feature = "serde")]
+pub use long::SceneEvidence;
+pub use long::{
+    analyze_long_document_in, section_ranges, GapKind, LongDocument, LongReader, ReadGap,
+    ReadLimits,
+};
 mod chinese;
 mod claims;
 mod context;
@@ -5,7 +17,9 @@ mod dialogue;
 mod entities;
 mod events;
 mod extraction;
-pub use extraction::{extract_evidence, extract_evidence_in, Extraction, SupportedAddress};
+pub use extraction::{
+    extract_evidence, extract_evidence_in, Extraction, SupportedAddress, SupportedTurn,
+};
 mod forest;
 #[cfg(feature = "model")]
 pub mod model;
@@ -25,6 +39,7 @@ use crate::types::{
 };
 use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
 use dialogue::resolver::patterns::Mark;
+pub(crate) use dialogue::resolver::section_break;
 pub(crate) use events::calendar_relation;
 use pack::LanguagePack;
 use std::borrow::Cow;
@@ -356,6 +371,11 @@ enum DocumentScope {
     NamesAndDialogue,
 }
 
+#[cfg(test)]
+thread_local! {
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[allow(clippy::too_many_arguments)]
 fn analyze_document_with_scope(
     text: &str,
@@ -368,13 +388,46 @@ fn analyze_document_with_scope(
     trace: Option<&mut ResolutionTrace>,
     scope: DocumentScope,
 ) -> Result<DocumentAnalysis> {
+    read_scoped(
+        text,
+        opts,
+        context,
+        syntax,
+        resolution,
+        merging,
+        trained_speech,
+        trace,
+        scope,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_scoped(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+    syntax: Option<(events::DependencyForest<'_>, SyntaxInference)>,
+    resolution: Resolution,
+    merging: QuoteMerging,
+    trained_speech: bool,
+    trace: Option<&mut ResolutionTrace>,
+    scope: DocumentScope,
+    extra: Option<Extra<'_>>,
+) -> Result<DocumentAnalysis> {
+    #[cfg(test)]
+    READS.with(|count| count.set(count.get() + 1));
+    let discovery = matches!(extra, Some(Extra::Identities(_)));
+    let reports = matches!(extra, Some(Extra::Reports(_)));
     let guess = trace.is_none() && !trained_speech;
     let mut evidence = DocumentEvidence {
         resolution,
         merging,
         trained_speech,
         scope,
-        hypotheses: trace.is_some().then(ResolutionTrace::default),
+        observations: discovery.then(Vec::new),
+        speaker_reports: reports.then(BTreeMap::new),
+        hypotheses: (trace.is_some() || discovery).then(ResolutionTrace::default),
         ..DocumentEvidence::default()
     };
     let words = WordTable::new(text);
@@ -410,7 +463,7 @@ fn analyze_document_with_scope(
         attributes: evidence.attributes,
     };
     let renames = join_names(&words, opts, &mut document, None);
-    if let (Some(out), Some(mut hypotheses)) = (trace, evidence.hypotheses) {
+    if let Some(mut hypotheses) = evidence.hypotheses {
         for id in hypotheses
             .quotes
             .iter_mut()
@@ -434,7 +487,12 @@ fn analyze_document_with_scope(
                 id.clone_from(rename);
             }
         }
-        *out = hypotheses;
+        if let Some(items) = &mut evidence.observations {
+            discovery::alternatives(items, &hypotheses);
+        }
+        if let Some(out) = trace {
+            *out = hypotheses;
+        }
     }
     entities::identities::attribute_within_cast(&mut document, &opts.cast);
     for line in &mut document.dialogue.lines {
@@ -518,7 +576,6 @@ fn analyze_document_with_scope(
             );
         }
     }
-    // Joining identities above can rename either participant.
     if !renames.is_empty() {
         settle(&mut emitted, opts, &renames);
     }
@@ -530,18 +587,69 @@ fn analyze_document_with_scope(
     if scope == DocumentScope::Evidence {
         document.timeline = emitted
             .iter()
-            .filter(|fact| fact.ends_state && fact.polarity == Polarity::Denied)
+            .filter(|fact| extraction::state_ending(fact.ends_state, fact.polarity))
             .map(Emitted::occurrence)
             .collect();
         emitted.retain(|fact| fact.selected(opts.selection));
         document.analysis.aggregates = relations::aggregate::aggregate(emitted).0;
     } else {
+        if let Some(Extra::Section(rows)) = extra {
+            *rows = emitted;
+            dialogue::guesses::finish(&mut document, guess);
+            return Ok(document);
+        }
         document.timeline = emitted.iter().map(Emitted::occurrence).collect();
         emitted.retain(|fact| fact.selected(opts.selection));
         document.analysis = analysis_from_candidates(emitted);
     }
     dialogue::guesses::finish(&mut document, guess);
+    if let Some(Extra::Reports(out)) = extra {
+        *out = evidence.speaker_reports.unwrap_or_default();
+    } else if let Some(Extra::Identities(out)) = extra {
+        *out = evidence.observations.unwrap_or_default();
+    }
     Ok(document)
+}
+
+/// Reconcile an external reader in one pass, retaining the subject of each reporting clause.
+///
+/// # Errors
+///
+/// Propagates analysis failures and invalid reader evidence, including stale quotation ranges.
+pub fn analyze_reader_dialogue_in(
+    text: &str,
+    evidence: &crate::ReaderEvidence,
+    opts: &Options,
+    context: &Context,
+) -> Result<crate::ReaderDialogue> {
+    let mut reports = BTreeMap::new();
+    let document = read_scoped(
+        text,
+        opts,
+        context,
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        false,
+        None,
+        DocumentScope::Full,
+        Some(Extra::Reports(&mut reports)),
+    )?;
+    document.reconcile_with_reports(text, evidence, opts, &reports)
+}
+
+#[derive(Default)]
+pub(crate) struct SpeakerCues {
+    pub subject: Option<[usize; 2]>,
+    pub mention: Option<[usize; 2]>,
+}
+
+pub(crate) type SpeakerReports = BTreeMap<[usize; 2], SpeakerCues>;
+
+enum Extra<'a> {
+    Reports(&'a mut SpeakerReports),
+    Identities(&'a mut Vec<IdentityObservation>),
+    Section(&'a mut Vec<Emitted>),
 }
 
 /// Put every name of one person under one identity, and report each identity that gave way.
@@ -661,6 +769,7 @@ fn analysis_from_candidates(emitted: Vec<Emitted>) -> Analysis {
     }
 }
 
+#[derive(Debug, Clone)]
 pub(crate) struct Emitted {
     candidate: TripleCandidate,
     polarity: Polarity,
@@ -882,6 +991,8 @@ struct DocumentEvidence {
     /// Read with the speaker model's training speech verbs.
     trained_speech: bool,
     hypotheses: Option<ResolutionTrace>,
+    speaker_reports: Option<SpeakerReports>,
+    observations: Option<Vec<IdentityObservation>>,
     characters: Vec<CharacterProfile>,
     /// Identities the resolver found to name a person under another identity.
     joins: BTreeMap<String, String>,
@@ -947,6 +1058,12 @@ fn collect_document(
     let names_only = evidence
         .as_ref()
         .is_some_and(|e| e.scope == DocumentScope::NamesAndDialogue);
+    if let Some(out) = evidence
+        .as_deref_mut()
+        .and_then(|e| e.observations.as_mut())
+    {
+        discovery::observe(out, document, opts, pack, context)?;
+    }
     let mut recent = entities::coreference::Recent::default();
     let register = &document.register;
     let mut turn = dialogue::Turn::new(evidence.is_some(), &opts.cast);

@@ -11,7 +11,7 @@ pub enum PronounClass {
     Plural,
 }
 
-#[derive(Debug, Default, Clone, Hash)]
+#[derive(Debug, Default, Clone, Hash, PartialEq)]
 struct Entry {
     established: bool,
     masculine: u32,
@@ -114,7 +114,7 @@ impl Entry {
     }
 }
 
-#[derive(Debug, Default, Clone, Hash)]
+#[derive(Debug, Default, Clone, Hash, PartialEq)]
 pub struct Register {
     entries: BTreeMap<String, Entry>,
     /// The only name in the last sentence, and whether that sentence opened with it.

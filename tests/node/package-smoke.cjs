@@ -23,6 +23,11 @@ test('installed package selects its bundled addon and exposes the same CJS and E
   assert.equal(relation.relation, 'sister_of')
   assert.equal(text.slice(...relation.span), "Elena is Marco's sister")
 
+  const read = await esm.analyzeSceneNapi(text)
+  assert.deepEqual(read.document, document)
+  assert.deepEqual(read.sections, [[0,text.length]])
+  assert.deepEqual(read.gaps, [])
+
   const series = new cjs.NarrativeSeries()
   assert.equal(series.updateChapter(1, 1, 1, text), true)
   assert.deepEqual(series.chapter(1, 1), document)

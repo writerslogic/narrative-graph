@@ -382,3 +382,37 @@ fn overlap_links_run_governing_to_subordinate_on_every_backend() {
         assert_eq!(overlaps, [(span(text, "waved"), span(text, "arrived"))]);
     }
 }
+
+#[test]
+fn holder_decisions_are_checked_before_projection_and_do_not_change_the_read() {
+    use narrative_graph::{BindingBasis, IdentityDecision};
+    let text = "In 1901, Nora was restless.";
+    let doc = analyze_document(text, &Options::default()).unwrap();
+    let assigned = [IdentityDecision {
+        surface: "Nora",
+        entity: Some("the_guard"),
+    }];
+    let rejected = [IdentityDecision {
+        surface: "Nora",
+        entity: None,
+    }];
+    let claims = doc.claim_context(text, &assigned).unwrap();
+    let bound = claims.iter().find(|c| c.holder.is_some()).unwrap();
+    assert_eq!(bound.basis, BindingBasis::Assigned);
+    assert_eq!(
+        bound.proposition.arguments[bound.holder.unwrap()]
+            .entity
+            .as_deref(),
+        Some("the_guard")
+    );
+    let other = doc.claim_context(text, &rejected).unwrap();
+    let holder = other.iter().find(|c| c.holder.is_some()).unwrap();
+    assert_eq!(holder.basis, BindingBasis::Rejected);
+    assert!(holder.proposition.arguments[holder.holder.unwrap()]
+        .entity
+        .is_none());
+    assert!(doc
+        .claim_context(text, &[assigned[0], rejected[0]])
+        .is_err());
+    assert_eq!(doc, analyze_document(text, &Options::default()).unwrap());
+}

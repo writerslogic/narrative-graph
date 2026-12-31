@@ -850,7 +850,7 @@ pub(in crate::heuristic) fn within_nested_quote(
         .is_some_and(|span| span[0] <= start && end <= span[1])
 }
 
-fn section_break(gap: &str) -> bool {
+pub(crate) fn section_break(gap: &str) -> bool {
     gap.len() > 740
         || gap.lines().any(|line| {
             let line = line.trim_start();

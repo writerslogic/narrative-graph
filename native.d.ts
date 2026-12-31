@@ -21,6 +21,9 @@ export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined
 
 export declare function analyzeReaderDialogueNapi(text: string, reader: NapiReaderEvidence, opts?: NapiOptions | undefined | null): Promise<NapiReaderDialogue>
 
+/** Analyze one bounded scene locally, returning UTF-16 coordinates and explicit gaps. */
+export declare function analyzeSceneNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Promise<NapiSceneRead>
+
 export declare function analyzeSpeakersNapi(model: unknown, text: string): string
 
 export declare function createSeries(opts?: NapiOptions | undefined | null): unknown
@@ -358,6 +361,11 @@ export interface NapiPropositionQualifier {
   cue: [number, number]
 }
 
+export interface NapiRangeGap {
+  span: [number, number]
+  reason: 'section_budget' | 'boundary_context' | 'split_token'
+}
+
 export interface NapiReaderAnswer {
   span: [number, number]
   /** The log probability of Graph's speaker less that of the reader's own, averaged over both prompts. */
@@ -365,6 +373,10 @@ export interface NapiReaderAnswer {
 }
 
 export interface NapiReaderAttribution {
+  /** Reporting-clause subject in UTF-16 units, including an unresolved pronoun. */
+  reportingSubject?: [number, number]
+  /** Graph's source mention for the selected speaker in UTF-16 units. */
+  speakerMention?: [number, number]
   span: [number, number]
   speaker?: string
   confidence?: number
@@ -448,6 +460,19 @@ export interface NapiScene {
   present: Array<NapiPresence>
 }
 
+export interface NapiSceneRead {
+  schema: number
+  document: NapiDocumentAnalysis
+  sections: Array<[number, number]>
+  changed: Array<[number, number]>
+  gaps: Array<NapiRangeGap>
+  turns: Array<NapiTurnObservation>
+  /** Compact aggregates and knowledge are document.analysis.aggregates and document.knowledge. */
+  endings: Array<NapiTripleCandidate>
+  addresses: Array<NapiSupportedAddress>
+  crossVoiceSpans: Array<[number, number]>
+}
+
 export interface NapiSeriesAggregate {
   subject: string
   relation: string
@@ -489,6 +514,12 @@ export interface NapiStory {
   possessions: Array<NapiPossession>
   untruths: Array<NapiUntruth>
   voices: Array<import('./bindings/VoiceEvidence.js').VoiceEvidence>
+}
+
+export interface NapiSupportedAddress {
+  speaker: string
+  addressee: string
+  span: [number, number]
 }
 
 export interface NapiSyntaxToken {
@@ -533,6 +564,16 @@ export interface NapiTurnEvidence {
   actCue?: Array<number>
   manner: Array<Array<number>>
   addressed: Array<NapiAddressTerm>
+}
+
+export interface NapiTurnObservation {
+  /** Index of the line with its pieces, reporting tag, uncertainty and possible speakers. */
+  line: number
+  /** Index in document.story.voices for a uniquely identified source frame. */
+  voice?: number
+  disputedVoice: boolean
+  speaker?: string
+  addressees: Array<string>
 }
 
 export interface NapiUntruth {

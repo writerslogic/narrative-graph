@@ -52,15 +52,22 @@ pub(super) struct Dispute {
     known: bool,
     /// Whether the reader gives the lines before and after to the same person.
     beside: [bool; 2],
+    /// Confidence that the reader's speaker is actually the listener in a corroborated exchange.
+    listener: Option<f32>,
 }
 
 impl Dispute {
-    /// Fitted on disagreements in passages by authors that no part of either system learned from.
+    /// The underlying odds model was fitted on author-disjoint disagreements.
     pub(super) fn favours_graph(&self, answer: f32) -> bool {
         let odds = |chance: f32| {
             let chance = chance.clamp(0.01, 0.99);
             (chance / (1.0 - chance)).ln()
         };
+        // Both listener links support the exchange. Keep the reader's choice
+        // available when its log odds outweigh the conflicting listener link.
+        if self.listener.is_some_and(|p| answer > -odds(p)) {
+            return true;
+        }
         let own = odds(self.chance);
         let one = |fact: bool| f32::from(u8::from(fact));
         -1.434_684_6 + 0.610_604_76 * own - 0.226_107_16 * (own - odds(0.95)).max(0.0)
@@ -90,6 +97,14 @@ impl Compared<'_> {
             };
             Some(Dispute {
                 at,
+                listener: found.listener_confidence.filter(|&p| {
+                    line.addressed
+                        && p >= crate::WORTH_QUOTING
+                        && found
+                            .listener
+                            .as_deref()
+                            .is_some_and(|id| people.graph_matches(id, person))
+                }),
                 chance: found.confidence.unwrap_or(0.0),
                 known: person.id.starts_with("g:"),
                 beside: [same(at.checked_sub(1)), same(at.checked_add(1))],
@@ -263,6 +278,43 @@ mod tests {
             assert!(question.prompts[0].len() < 14_000);
             assert_eq!(question.lines[0].span, evidence.quotes[0].span);
         }
+    }
+
+    #[test]
+    fn both_ends_of_an_exchange_can_correct_a_listener_mistaken_for_a_speaker() {
+        let (text, mut graph, mut evidence) = disputed(0.65, 1);
+        // The reader hears Mara speak twice. Graph hears Mara address Éva and Éva answer Mara.
+        evidence.quotes[0].speaker = Some("1".into());
+        evidence.answers.push(ReaderAnswer {
+            span: evidence.quotes[0].span,
+            graph_over_reader: -1.0,
+        });
+        let speaker = |document: &DocumentAnalysis, evidence: &ReaderEvidence| {
+            document
+                .reconcile_reader_dialogue(&text, evidence)
+                .unwrap()
+                .lines[1]
+                .speaker
+                .clone()
+                .unwrap()
+        };
+        let (before, reply) = graph.dialogue.lines.split_at_mut(1);
+        before[0].listener = reply[0].speaker.clone();
+        before[0].listener_confidence = Some(WORTH_QUOTING);
+        reply[0].listener = before[0].speaker.clone();
+        reply[0].listener_confidence = Some(WORTH_QUOTING);
+        assert_eq!(speaker(&graph, &evidence), "g:éva");
+        evidence.answers[0].graph_over_reader = -10.0;
+        assert_eq!(speaker(&graph, &evidence), "g:mara");
+        evidence.answers[0].graph_over_reader = -1.0;
+        graph.dialogue.lines[1].listener_confidence = Some(WORTH_QUOTING - 0.001);
+        assert_eq!(speaker(&graph, &evidence), "g:mara");
+        graph.dialogue.lines[1].listener_confidence = Some(WORTH_QUOTING);
+        graph.dialogue.lines[0].listener_confidence = None;
+        assert_eq!(speaker(&graph, &evidence), "g:mara");
+        graph.dialogue.lines[0].listener_confidence = Some(WORTH_QUOTING);
+        graph.dialogue.lines[1].listener = Some("outside".into());
+        assert_eq!(speaker(&graph, &evidence), "g:mara");
     }
 
     #[test]

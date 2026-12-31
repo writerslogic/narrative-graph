@@ -12,6 +12,8 @@ pub enum NarrativeGraphError {
     InvalidEvidenceSpan([usize; 2]),
     InvalidEvidenceConfidence(f32),
     InvalidReaderEvidence,
+    /// A section size or section count is outside the bounded reader policy.
+    InvalidReadLimits,
     /// The flag given to [`Context::with_cancellation`](crate::Context::with_cancellation) was set.
     Cancelled,
     /// Bytes given as a Universal Dependencies parser model are not one.
@@ -39,6 +41,7 @@ pub(crate) fn check_text_len(text: &str) -> Result<()> {
 impl fmt::Display for NarrativeGraphError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidReadLimits => f.write_str("Invalid document section limits"),
             NarrativeGraphError::InvalidConfidenceThreshold(value) => write!(
                 f,
                 "Confidence threshold must be between 0.0 and 1.0, got {value}"

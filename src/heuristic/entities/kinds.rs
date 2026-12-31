@@ -5,6 +5,11 @@ use crate::heuristic::pack::{among, lists, LanguagePack, Slot};
 use crate::heuristic::segment::is_section;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum Kind {
     Person,
     Place,

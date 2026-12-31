@@ -854,6 +854,13 @@ impl<'a> People<'a> {
         }
     }
 
+    /// The listener may be outside both the cast and the list of speakers.
+    pub(super) fn graph_matches(&self, id: &str, person: &ReaderIdentity) -> bool {
+        self.index
+            .get(&(Source::Graph, id))
+            .is_some_and(|&at| self.merged[&self.root(at)].id == person.id)
+    }
+
     /// The person that an ID from either system names, once `link` has run.
     pub(super) fn identity(&self, source: Source, id: &str) -> &ReaderIdentity {
         &self.merged[&self.root(self.index[&(source, id)])]

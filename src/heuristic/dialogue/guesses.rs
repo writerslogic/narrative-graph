@@ -122,7 +122,15 @@ mod tests {
 
     #[test]
     fn a_guess_is_never_the_listener_and_settles_the_line() {
-        let (line, unattributed) = finished(&[("ann", 0.32), ("ben", 0.3)], Some("ann"));
+        let mut document = open_line(&[("ann", 0.32), ("ben", 0.3)], Some("ann"));
+        finish(&mut document, true);
+        let turn = document.supported_turns().next().unwrap();
+        assert!(turn.line.is_guess());
+        assert_eq!(turn.speaker, None);
+        assert_eq!(turn.addressees, ["ann"]);
+        assert!(document.supported_addresses().is_empty());
+        let line = turn.line;
+        let unattributed = document.dialogue.unattributed;
         assert_eq!(line.speaker.as_deref(), Some("ben"));
         assert!(line.possible_speakers.is_empty());
         assert_eq!(unattributed, 0);

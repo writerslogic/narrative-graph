@@ -7,6 +7,7 @@ mod offsets;
 #[cfg(feature = "pos")]
 pub mod pos;
 pub mod questions;
+pub mod scene;
 pub mod series;
 // The generated registration is compiled out of unit tests, which leaves these
 // private-module functions unreferenced there.

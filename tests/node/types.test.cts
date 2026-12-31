@@ -18,3 +18,6 @@ if (attribution?.status === 'ambiguous') {
   const alternative: string[] | undefined = attribution.alternatives[0]
   void alternative
 }
+
+const scene: Promise<binding.NapiSceneRead> = binding.analyzeSceneNapi('Nora entered.')
+void scene

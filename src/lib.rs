@@ -36,18 +36,24 @@ pub use calibration::{rule_calibration, CalibrationGroup, RuleCalibration};
 pub use dialogue_model::{read_document, DialogueManifest, DialogueModel, JoinWeights};
 pub use error::{NarrativeGraphError, Result};
 pub use evidence::{
-    EarlierStateMatch, EvidenceAnchor, EvidenceCoverage, OwnedDialogueResponse, OwnedProposition,
-    OwnedPropositionLink, PropositionEvidence, RelationEvidence, SourcePassage,
+    BindingBasis, ClaimContext, EarlierStateMatch, EvidenceAnchor, EvidenceCoverage,
+    IdentityDecision, OwnedDialogueResponse, OwnedProposition, OwnedPropositionLink,
+    PropositionEvidence, RelationEvidence, SourcePassage,
 };
 #[cfg(feature = "model")]
 pub use heuristic::model::StudentModel;
+#[cfg(feature = "serde")]
+pub use heuristic::SceneEvidence;
 pub use heuristic::{
     analyze, analyze_document, analyze_document_in, analyze_document_with_syntax,
-    analyze_document_with_syntax_in, analyze_in, analyze_names_and_dialogue,
-    analyze_names_and_dialogue_in, extract_aggregates, extract_aggregates_in,
+    analyze_document_with_syntax_in, analyze_in, analyze_long_document_in,
+    analyze_names_and_dialogue, analyze_names_and_dialogue_in, analyze_reader_dialogue_in,
+    analyze_with_identities_in, extract_aggregates, extract_aggregates_in,
     extract_candidate_triples, extract_candidate_triples_in, extract_evidence, extract_evidence_in,
-    find_conflicts, find_conflicts_in, has_dialogue_cues, speech_spans, Context, Extraction,
-    SupportedAddress, WORTH_QUOTING,
+    find_conflicts, find_conflicts_in, has_dialogue_cues, section_ranges, speech_spans,
+    CandidateKind, Context, Extraction, GapKind, IdentityCandidate, IdentityEvidence,
+    IdentityObservation, LinkBasis, LongDocument, LongReader, PronounObservation, PronounShape,
+    ReadGap, ReadLimits, SupportedAddress, SupportedTurn, WORTH_QUOTING,
 };
 #[cfg(feature = "model")]
 pub use narrative_model::NarrativeModel;

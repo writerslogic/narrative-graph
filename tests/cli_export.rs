@@ -95,3 +95,34 @@ fn graphml_counts_match_the_aggregates() {
     assert_eq!(xml.matches("<data key=\"denied\">").count(), facts.len());
     assert_eq!(xml.matches("<graph ").count(), 1);
 }
+
+#[test]
+fn scene_keeps_all_utf8_source_coordinates_in_one_envelope() {
+    let text = "🦊. Elena said, “Wait.”";
+    let mut child = Command::new(env!("CARGO_BIN_EXE_narrative-graph"))
+        .args(["scene", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    let scene: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(scene["schema"], 1);
+    assert_eq!(
+        scene["read"]["sections"],
+        serde_json::json!([[0, text.len()]])
+    );
+    assert_eq!(scene["read"]["gaps"], serde_json::json!([]));
+    assert_eq!(
+        scene["turns"][0]["line"],
+        scene["read"]["document"]["dialogue"]["lines"][0]
+    );
+    assert!(scene["turns"][0]["line"].is_object());
+}

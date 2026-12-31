@@ -623,3 +623,149 @@ fn a_name_spaced_with_wide_whitespace_before_i_keeps_its_own_span() {
         );
     }
 }
+
+#[test]
+fn a_bounded_read_is_lossless_and_reuses_equivalent_sections() {
+    use narrative_graph::{
+        analyze_long_document_in, Context, LongReader, ReadLimits, ResolvedMention,
+    };
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let options = Options::default();
+    let context = Context::default().with_threads(1);
+    let limits = ReadLimits {
+        section_bytes: 48,
+        max_sections: 12,
+    };
+    let text = "🪶 Zoë walked home.\n\nMara had a friend.\n\n“Wait,” said Elena. Then Elena left.\n\nElena walked to the river.";
+    let mut reader = LongReader::default();
+    let fresh = reader.read(text, &options, &context, &[], limits).unwrap();
+    assert!(fresh.sections.len() >= 2);
+    assert!(!fresh.gaps.is_empty());
+    assert_eq!(fresh.sections[0][0], 0);
+    assert_eq!(fresh.sections.last().unwrap()[1], text.len());
+    assert!(fresh.sections.windows(2).all(|w| w[0][1] == w[1][0]));
+    for &[a, b] in &fresh.sections {
+        assert!(a < b && b - a <= limits.section_bytes && text.get(a..b).is_some());
+    }
+    assert_eq!(fresh.changed, fresh.sections);
+    fresh.document.proposition_evidence(text, &[]).unwrap();
+    for [a, b] in fresh.document.story.spans() {
+        assert!(text.get(a..b).is_some());
+    }
+    let again = reader.read(text, &options, &context, &[], limits).unwrap();
+    assert!(again.changed.is_empty());
+    assert_eq!(again.document, fresh.document);
+    let seam = fresh.sections[0][1];
+    let crossing = context
+        .clone()
+        .with_resolved_mentions(vec![ResolvedMention {
+            span: [seam - 1, seam + 1],
+            name: "Mara".into(),
+            confidence: 1.0,
+        }]);
+    assert!(reader.read(text, &options, &crossing, &[], limits).is_err());
+    let stopped = context
+        .clone()
+        .with_cancellation(Arc::new(AtomicBool::new(true)));
+    assert!(matches!(
+        reader.read(text, &options, &stopped, &[], limits),
+        Err(narrative_graph::NarrativeGraphError::Cancelled)
+    ));
+    assert!(reader
+        .read(text, &options, &context, &[], limits)
+        .unwrap()
+        .changed
+        .is_empty());
+    let edited = text.replace("river", "riverbank");
+    let update = reader
+        .read(&edited, &options, &context, &[], limits)
+        .unwrap();
+    let clean = analyze_long_document_in(&edited, &options, &context, &[], limits).unwrap();
+    assert_eq!(update.document, clean.document);
+    assert_eq!(update.gaps, clean.gaps);
+    assert_eq!(update.changed, [*update.sections.last().unwrap()]);
+    let prefix = analyze_long_document_in(
+        text,
+        &options,
+        &context,
+        &[],
+        ReadLimits {
+            max_sections: 1,
+            ..limits
+        },
+    )
+    .unwrap();
+    assert_eq!(prefix.gaps.last().unwrap().span, [seam, text.len()]);
+    assert!(prefix.complete().is_none());
+}
+
+#[test]
+fn section_limits_preserve_unbroken_unicode_and_the_native_ceiling() {
+    use narrative_graph::{
+        analyze_long_document_in, error::TEXT_LIMIT, section_ranges, Context, ReadLimits,
+    };
+    let opts = Options::default();
+    let context = Context::default().with_threads(1);
+    for len in [TEXT_LIMIT - 1, TEXT_LIMIT, TEXT_LIMIT + 1] {
+        let mut text = " ".repeat(len - 4);
+        text.push('🦊');
+        let bounded =
+            analyze_long_document_in(&text, &opts, &context, &[], ReadLimits::default()).unwrap();
+        let direct = analyze_document(&text, &opts);
+        if len <= TEXT_LIMIT {
+            assert_eq!(bounded.complete(), Some(direct.unwrap()));
+        } else {
+            assert!(direct.is_err());
+            assert_eq!(bounded.sections.len(), 2);
+            assert_eq!(bounded.sections.last().unwrap()[1], len);
+        }
+    }
+    for n in 3..=5 {
+        let text = "🐉".repeat(6);
+        let parts = section_ranges(
+            &text,
+            &opts,
+            &context,
+            &[],
+            ReadLimits {
+                section_bytes: n,
+                max_sections: 6,
+            },
+        );
+        if n < 4 {
+            assert!(parts.is_err());
+        } else {
+            let parts = parts.unwrap();
+            assert_eq!(parts.len(), 6);
+            assert!(parts.iter().all(|&[a, b]| &text[a..b] == "🐉"));
+        }
+    }
+}
+
+#[test]
+fn discovery_retains_competing_names_without_changing_the_read() {
+    use narrative_graph::{analyze_with_identities_in, CastMember, Context};
+    let text = "Anna Gray met Rita Gray. Gray spoke. She sat down.";
+    let opts = Options {
+        cast: ["Anna", "Rita"]
+            .map(|first| CastMember {
+                id: first.to_lowercase(),
+                aliases: vec![format!("{first} Gray"), "Gray".into()],
+            })
+            .to_vec(),
+        ..Options::default()
+    };
+    let read = analyze_with_identities_in(text, &opts, &Context::default()).unwrap();
+    assert_eq!(read.document, analyze_document(text, &opts).unwrap());
+    let name = read
+        .observations
+        .iter()
+        .find(|m| &text[m.span[0]..m.span[1]] == "Gray")
+        .unwrap();
+    assert_eq!(name.candidates.len(), 2);
+    assert!(read
+        .observations
+        .iter()
+        .any(|m| m.pronoun && &text[m.span[0]..m.span[1]] == "She"));
+}

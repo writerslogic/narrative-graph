@@ -256,3 +256,15 @@ AGPL-3.0-only, or a commercial license for software not released under the AGPL:
   <a href="https://github.com/writerslogic/narrative-graph/issues">Issues</a> &middot;
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
+
+## Sharing a scene read
+
+In Rust call `analyze_document_in` once for a scene up to 1 MiB. Keep the result
+in an `Arc` for concurrent readers. `document.evidence()` returns the same compact
+relations as `extract_evidence_in` on those inputs. `document.supported_turns()`
+also retains unresolved dialogue, the reporting tag and interrupted spoken pieces.
+Use `supported_addresses()` for live pairs. A speaker can have no known listener.
+
+For longer scenes use `analyze_long_document_in` or retain one `LongReader` per active
+scene. Inspect `gaps` before publishing. `complete()` yields a legacy document only
+for a fully covered scene. See [the reader contract](docs/ARCHITECTURE.md#bounded-scene-evidence).

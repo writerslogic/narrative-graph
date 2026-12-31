@@ -14,6 +14,7 @@ import type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
 export {
   analyzeAsyncNapi,
   analyzeDocumentNapi,
+  analyzeSceneNapi,
   analyzeDocumentAsyncNapi,
   analyzeReaderDialogueNapi,
   readerQuestionsNapi,
@@ -38,6 +39,9 @@ export type { VoiceMode } from './bindings/VoiceMode.js'
 export type { VoiceResolution } from './bindings/VoiceResolution.js'
 export type { VoiceRole } from './bindings/VoiceRole.js'
 export type { VoiceRoleKind } from './bindings/VoiceRoleKind.js'
+/** Rust JSON and WASM use half-open UTF-8 byte ranges. Native JS calls use UTF-16. */
+export type { Extraction as Utf8Extraction } from './bindings/Extraction.js'
+export type { SupportedAddress as Utf8SupportedAddress } from './bindings/SupportedAddress.js'
 export type DocumentAnalysis = NapiDocumentAnalysis
 
 export type {
@@ -95,6 +99,10 @@ export type {
   NapiResolvedMention,
   NapiResolvedSpeaker,
   NapiScene,
+  NapiSceneRead,
+  NapiRangeGap,
+  NapiSupportedAddress,
+  NapiTurnObservation,
   NapiSeriesAggregate,
   NapiSeriesDelta,
   NapiSpeakerQuestion,

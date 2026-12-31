@@ -85,7 +85,6 @@ impl Utf16Offsets {
         let Self::Table(table) = self else {
             return self;
         };
-        // Keep this match exhaustive. Missing an offset would panic during sparse lookup.
         let DocumentAnalysis {
             analysis,
             characters: _,
