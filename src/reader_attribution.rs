@@ -58,11 +58,27 @@ pub enum AttributionSource {
     Reader,
 }
 
+/// Final speaker decision and optional source ranges, in UTF-8 bytes.
+///
+/// `reporting_subject` includes unresolved pronouns. `speaker_mention` is the mention
+/// behind Graph's chosen speaker and may fall outside the reporting clause.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ReaderAttribution {
     pub span: [usize; 2],
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub reporting_subject: Option<[usize; 2]>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub speaker_mention: Option<[usize; 2]>,
     pub speaker: Option<String>,
     pub confidence: Option<f32>,
     pub source: AttributionSource,
@@ -81,41 +97,33 @@ const SAID_I: f32 = 0.95;
 /// Lines without a name that are this close belong to one unnamed speaker.
 const UNNAMED_LINES: usize = 4;
 
-/// Attributed Graph lines in source order, searchable by the text they speak.
-struct SpokenLines<'a>(Vec<(&'a DialogueLine, &'a str, usize)>);
+/// Graph lines in source order, searchable by the text they speak.
+struct SpokenLines<'a>(Vec<(&'a DialogueLine, usize)>);
 
 impl<'a> SpokenLines<'a> {
     fn new(lines: &'a [DialogueLine], keep: impl Fn(&DialogueLine) -> bool) -> Self {
         let mut spoken: Vec<_> = lines
             .iter()
-            .filter(|line| !line.is_guess() && keep(line))
-            .filter_map(|line| {
-                let end = line.spoken_spans.iter().map(|span| span[1]).max()?;
-                Some((line, line.speaker.as_deref()?, end))
-            })
+            .filter(|line| keep(line))
+            .filter_map(|line| Some((line, line.spoken_spans.iter().map(|span| span[1]).max()?)))
             .collect();
         spoken.sort_by_key(|item| item.0.span);
         let mut max_end = 0;
         for item in &mut spoken {
-            max_end = max_end.max(item.2);
-            item.2 = max_end;
+            max_end = max_end.max(item.1);
+            item.1 = max_end;
         }
         Self(spoken)
     }
 
-    /// The first line that speaks any of the words in the range.
-    fn overlapping(&self, [start, end]: [usize; 2]) -> Option<(&'a DialogueLine, &'a str)> {
-        let first = self.0.partition_point(|item| item.2 <= start);
+    /// The first line that speaks any word in the range.
+    fn overlapping(&self, [start, end]: [usize; 2]) -> Option<&'a DialogueLine> {
+        let first = self.0.partition_point(|item| item.1 <= start);
         self.0[first..]
             .iter()
             .take_while(|item| item.0.span[0] < end)
-            .find(|item| {
-                item.0
-                    .spoken_spans
-                    .iter()
-                    .any(|&[a, b]| a < end && start < b)
-            })
-            .map(|&(line, speaker, _)| (line, speaker))
+            .map(|item| item.0)
+            .find(|line| line.spoken_spans.iter().any(|&[a, b]| a < end && start < b))
     }
 }
 
@@ -130,6 +138,9 @@ impl DocumentAnalysis {
         self.reconcile_reader_dialogue_with(text, evidence, &Options::default())
     }
 
+    /// For reporting subjects and candidate mentions retained during decoding, use
+    /// [`crate::analyze_reader_dialogue_in`].
+    ///
     /// Use an external reader's quotation boundaries. Keep a confident Graph
     /// speaker when one of its spoken spans overlaps the reader's quote.
     ///
@@ -148,6 +159,16 @@ impl DocumentAnalysis {
         text: &str,
         evidence: &ReaderEvidence,
         opts: &Options,
+    ) -> Result<ReaderDialogue> {
+        self.reconcile_with_reports(text, evidence, opts, &BTreeMap::new())
+    }
+
+    pub(crate) fn reconcile_with_reports(
+        &self,
+        text: &str,
+        evidence: &ReaderEvidence,
+        opts: &Options,
+        reports: &crate::heuristic::SpeakerReports,
     ) -> Result<ReaderDialogue> {
         let compared = Compared::new(self, text, evidence)?;
         let mut answers = compared.plain();
@@ -183,46 +204,73 @@ impl DocumentAnalysis {
             .iter()
             .zip(answers)
             .enumerate()
-            .map(|(at, (line, speaker))| ReaderAttribution {
-                span: line.span,
-                speaker: Some(match speaker {
-                    Some((source, id)) => {
-                        let person = people.identity(source, id);
-                        identities
-                            .entry(person.id.clone())
-                            .or_insert_with(|| person.clone());
-                        person.id.clone()
-                    }
-                    None => {
-                        let (count, last) = &mut unnamed;
-                        if !last.is_some_and(|last| at - last <= UNNAMED_LINES) {
-                            *count += 1;
+            .map(|(at, (line, speaker))| {
+                let cues = line.turn.and_then(|turn| reports.get(&turn.span));
+                let valid = |&[a, b]: &[usize; 2]| a < b && text.get(a..b).is_some();
+                ReaderAttribution {
+                    span: line.span,
+                    reporting_subject: cues.and_then(|cue| cue.subject).filter(valid),
+                    speaker_mention: match (speaker, line.graph) {
+                        (Some((Source::Graph, id)), Some((turn, name)))
+                            if name == id && !turn.supplied =>
+                        {
+                            cues.and_then(|cue| cue.mention)
+                                .or_else(|| self.tag_mention(turn, id))
+                                .filter(valid)
                         }
-                        *last = Some(at);
-                        let id = format!("u:{count}");
-                        identities
-                            .entry(id.clone())
-                            .or_insert_with(|| ReaderIdentity {
-                                id: id.clone(),
-                                aliases: Vec::new(),
-                            });
-                        id
-                    }
-                }),
-                confidence: match speaker {
-                    Some((Source::Graph, _)) => line.graph.and_then(|(line, _)| line.confidence),
-                    _ => None,
-                },
-                source: match speaker {
-                    Some((Source::Graph, _)) => AttributionSource::Graph,
-                    _ => AttributionSource::Reader,
-                },
+                        _ => None,
+                    },
+                    speaker: Some(match speaker {
+                        Some((source, id)) => {
+                            let person = people.identity(source, id);
+                            identities
+                                .entry(person.id.clone())
+                                .or_insert_with(|| person.clone());
+                            person.id.clone()
+                        }
+                        None => {
+                            let (count, last) = &mut unnamed;
+                            if !last.is_some_and(|last| at - last <= UNNAMED_LINES) {
+                                *count += 1;
+                            }
+                            *last = Some(at);
+                            let id = format!("u:{count}");
+                            identities
+                                .entry(id.clone())
+                                .or_insert_with(|| ReaderIdentity {
+                                    id: id.clone(),
+                                    aliases: Vec::new(),
+                                });
+                            id
+                        }
+                    }),
+                    confidence: match speaker {
+                        Some((Source::Graph, _)) => {
+                            line.graph.and_then(|(line, _)| line.confidence)
+                        }
+                        _ => None,
+                    },
+                    source: match speaker {
+                        Some((Source::Graph, _)) => AttributionSource::Graph,
+                        _ => AttributionSource::Reader,
+                    },
+                }
             })
             .collect();
         Ok(ReaderDialogue {
             identities: identities.into_values().collect(),
             lines,
         })
+    }
+
+    fn tag_mention(&self, line: &DialogueLine, id: &str) -> Option<[usize; 2]> {
+        let [a, b] = line.tag_span?;
+        let first = self.mentions.partition_point(|mention| mention.span[0] < a);
+        self.mentions[first..]
+            .iter()
+            .take_while(|mention| mention.span[0] < b)
+            .find(|mention| mention.span[1] <= b && mention.id == id)
+            .map(|mention| mention.span)
     }
 
     /// What to ask the reader about the quotations whose speaker it and Graph disagree on.
@@ -244,9 +292,12 @@ impl DocumentAnalysis {
 
 /// One quotation of the reader's, with what each system says about it.
 struct Line<'a> {
+    turn: Option<&'a DialogueLine>,
     span: [usize; 2],
     graph: Option<(&'a DialogueLine, &'a str)>,
     reader: Option<&'a str>,
+    /// A neighbouring turn has Graph's candidate as its likely listener.
+    addressed: bool,
     /// Graph's speaker stands without asking the reader.
     settled: bool,
 }
@@ -280,8 +331,13 @@ impl<'a> Compared<'a> {
                 return Err(NarrativeGraphError::InvalidReaderEvidence);
             }
         }
-        let attributed = SpokenLines::new(&document.dialogue.lines, |_| true);
-        let confident = SpokenLines::new(&document.dialogue.lines, sure);
+        let answered = |line: &DialogueLine| line.speaker.is_some() && !line.is_guess();
+        let attributed = SpokenLines::new(&document.dialogue.lines, answered);
+        let confident = SpokenLines::new(&document.dialogue.lines, |line| {
+            answered(line) && sure(line)
+        });
+        let unresolved = SpokenLines::new(&document.dialogue.lines, |line| !answered(line));
+        let exchange = supported_replies(text, &document.dialogue.lines);
         let pronouns: BTreeMap<_, _> = evidence
             .identities
             .iter()
@@ -306,9 +362,11 @@ impl<'a> Compared<'a> {
             if external.is_some_and(|id| !reader.contains(id)) {
                 return Err(NarrativeGraphError::InvalidReaderEvidence);
             }
-            let graph = confident
+            let answer = confident
                 .overlapping(quote.span)
                 .or_else(|| attributed.overlapping(quote.span));
+            let turn = answer.or_else(|| unresolved.overlapping(quote.span));
+            let graph = answer.and_then(|line| line.speaker.as_deref().map(|id| (line, id)));
             // "She" is nobody's name, so whomever Graph finds is the better answer.
             let named = graph.is_some_and(|(_, name)| {
                 let sex = external.and_then(|id| pronouns.get(id));
@@ -317,10 +375,15 @@ impl<'a> Compared<'a> {
                 })
             });
             lines.push(Line {
+                turn,
                 span: quote.span,
                 graph,
+                addressed: answer.is_some_and(|line| exchange.addressed.contains(&line.span)),
                 reader: external.filter(|_| !named),
-                settled: named || graph.is_some_and(|(line, _)| sure(line)),
+                settled: named
+                    || graph.is_some_and(|(line, _)| {
+                        sure(line) || external.is_none() && exchange.replies.contains(&line.span)
+                    }),
             });
         }
         lines.sort_by_key(|line| line.span);
@@ -369,6 +432,45 @@ impl<'a> Compared<'a> {
     }
 }
 
+#[derive(Default)]
+struct Exchange {
+    /// Either neighbour addresses the candidate.
+    addressed: BTreeSet<[usize; 2]>,
+    /// The preceding speaker addresses the candidate with no intervening narration.
+    replies: BTreeSet<[usize; 2]>,
+}
+
+fn supported_replies(text: &str, turns: &[DialogueLine]) -> Exchange {
+    let mut support = Exchange::default();
+    for pair in turns.windows(2) {
+        let (before, reply) = (&pair[0], &pair[1]);
+        let Some(gap) = text.get(before.span[1]..reply.span[0]) else {
+            continue;
+        };
+        if crate::heuristic::section_break(gap) {
+            continue;
+        }
+        for (line, other) in [(before, reply), (reply, before)] {
+            let (Some(speaker), Some(listener)) = (&line.speaker, &line.listener) else {
+                continue;
+            };
+            if speaker == listener
+                || other.speaker.as_ref() != Some(listener)
+                || !line.listener_confidence.is_some_and(|p| p >= WORTH_QUOTING)
+                || other.is_guess()
+                || sure(other)
+            {
+                continue;
+            }
+            support.addressed.insert(other.span);
+            if line.span == before.span && gap.trim().is_empty() {
+                support.replies.insert(other.span);
+            }
+        }
+    }
+    support
+}
+
 /// Whether Graph's speaker stands without asking the reader.
 fn sure(line: &DialogueLine) -> bool {
     line.confidence
@@ -395,6 +497,105 @@ mod tests {
             quote: words.into(),
             speaker: speaker.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn reporting_subjects_survive_abstention_and_interrupted_speech() {
+        let text = "🕰 “Wait,” she said.\n\n“Come,” said Éva, “quickly.”";
+        let evidence = ReaderEvidence {
+            quotes: ["quickly.", "Wait,", "Come,"]
+                .map(|quote| said(text, quote, None))
+                .into(),
+            ..Default::default()
+        };
+        let dialogue = crate::analyze_reader_dialogue_in(
+            text,
+            &evidence,
+            &Options::default(),
+            &crate::Context::default(),
+        )
+        .unwrap();
+        let subjects: Vec<_> = dialogue
+            .lines
+            .iter()
+            .map(|line| {
+                let [a, b] = line.reporting_subject.expect("reporting clause");
+                &text[a..b]
+            })
+            .collect();
+        assert_eq!(subjects, ["she", "Éva", "Éva"]);
+        assert_eq!(dialogue.lines[0].speaker.as_deref(), Some("u:1"));
+        assert_eq!(dialogue.lines[0].speaker_mention, None);
+        assert!(dialogue
+            .identities
+            .iter()
+            .find(|p| p.id == "u:1")
+            .unwrap()
+            .aliases
+            .is_empty());
+        assert_eq!(
+            dialogue.lines[1].speaker_mention,
+            dialogue.lines[1].reporting_subject
+        );
+        assert_eq!(
+            dialogue.lines[2].speaker_mention,
+            dialogue.lines[1].speaker_mention
+        );
+        assert_eq!(dialogue.lines[1].speaker, dialogue.lines[2].speaker);
+    }
+
+    #[test]
+    fn a_confident_listener_supports_only_an_immediate_unanswered_reply() {
+        let text =
+            "Éva entered the room. Mara greeted Éva. Mara said, “Are you coming?”\n\n“Of course.”";
+        let mut graph = analyze_document(text, &Options::default()).unwrap();
+        let first = graph.dialogue.lines[0].speaker.clone().unwrap();
+        let answer = graph
+            .characters
+            .iter()
+            .find(|person| person.id != first)
+            .unwrap()
+            .id
+            .clone();
+        let mut evidence = ReaderEvidence {
+            quotes: vec![said(text, "Of course.", None)],
+            ..Default::default()
+        };
+        let resolve = |graph: &DocumentAnalysis, evidence: &ReaderEvidence| {
+            graph
+                .reconcile_reader_dialogue(text, evidence)
+                .unwrap()
+                .lines[0]
+                .speaker
+                .clone()
+                .unwrap()
+        };
+        let lines = &mut graph.dialogue.lines;
+        lines[0].listener = Some(answer.clone());
+        lines[0].listener_confidence = Some(WORTH_QUOTING);
+        lines[1].speaker = Some(answer.clone());
+        lines[1].confidence = Some(0.7);
+        assert_eq!(resolve(&graph, &evidence), format!("g:{answer}"));
+        evidence.identities.push(identity("other", "Nora"));
+        evidence.quotes[0].speaker = Some("other".into());
+        assert_eq!(resolve(&graph, &evidence), "r:other");
+        evidence.quotes[0].speaker = None;
+        graph.dialogue.lines[0].listener_confidence = Some(WORTH_QUOTING - 0.001);
+        assert_eq!(resolve(&graph, &evidence), "u:1");
+        graph.dialogue.lines[0].listener_confidence = Some(1.0);
+        graph.dialogue.lines[1].confidence = Some(0.3);
+        assert_eq!(resolve(&graph, &evidence), "u:1");
+        let separated = text.replacen('\n', "\n\nSomeone entered.\n\n", 1);
+        let mut graph = analyze_document(&separated, &Options::default()).unwrap();
+        graph.dialogue.lines[0].listener = Some(answer.clone());
+        graph.dialogue.lines[0].listener_confidence = Some(1.0);
+        graph.dialogue.lines[1].speaker = Some(answer);
+        graph.dialogue.lines[1].confidence = Some(0.7);
+        evidence.quotes[0] = said(&separated, "Of course.", None);
+        let merged = graph
+            .reconcile_reader_dialogue(&separated, &evidence)
+            .unwrap();
+        assert_eq!(merged.lines[0].speaker.as_deref(), Some("u:1"));
     }
 
     #[test]

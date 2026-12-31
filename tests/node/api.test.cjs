@@ -49,6 +49,10 @@ test('reader dialogue retains confident attribution and validates UTF-16 source 
   assert.deepEqual(result.lines.map((line) => [
     text.slice(...line.span), line.source, line.speaker,
   ]), [['Wait.', 'graph', 'g:mara'], ['Éva', 'reader', 'r:eva']])
+  assert.equal(text.slice(...result.lines[0].reportingSubject), 'Mara')
+  assert.equal(text.slice(...result.lines[0].speakerMention), 'Mara')
+  assert.equal(result.lines[1].reportingSubject, undefined)
+  assert.equal(result.lines[1].speakerMention, undefined)
   const mara = { ...reader, identities: [{ id: 'eva', aliases: ['Mara', 'Éva'] }] }
   const shared = await analyzeReaderDialogueNapi(text, mara)
   assert.deepEqual(shared.lines.map((line) => line.speaker), ['g:mara', 'g:mara'])
@@ -556,4 +560,20 @@ test('async document analysis applies exact addressee feedback and preserves exp
   await assert.rejects(analyzeDocumentAsyncNapi(text, null, {
     addressees: [{ ...addressee, quote: [1, quote[1]] }],
   }), /Invalid evidence span/)
+})
+
+test('scene turns index one document in UTF-16 after supplementary characters', async () => {
+  const { analyzeSceneNapi } = await import('../../index.mjs')
+  const text = '🦊. Nora entered. “I am here,” Nora said.'
+  const scene = await analyzeSceneNapi(text)
+  assert.equal(scene.schema, 1)
+  assert.deepEqual(scene.sections, [[0, text.length]])
+  assert.deepEqual(scene.gaps, [])
+  const [turn] = scene.turns
+  const line = scene.document.dialogue.lines[turn.line]
+  assert.equal(turn.speaker, 'nora')
+  assert.ok(text.slice(...line.span).includes('I am here'))
+  assert.deepEqual(turn.addressees, [])
+  assert.equal(turn.disputedVoice, false)
+  assert.equal(scene.document.story.voices[turn.voice].mode, 'direct_speech')
 })

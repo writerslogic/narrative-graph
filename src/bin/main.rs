@@ -36,6 +36,16 @@ struct Args {
 enum Command {
     /// Analyze a document and write its source evidence as JSON
     Document(Box<DocumentArgs>),
+    /// Read bounded local evidence, source turns and coverage as schema 1 JSON
+    Scene {
+        /// Input file (or - for stdin)
+        input: PathBuf,
+        #[arg(long, value_enum, default_value_t = Lang::English)]
+        language: Lang,
+        /// Scene-relative identity and attribution evidence
+        #[arg(long)]
+        resolved: Option<PathBuf>,
+    },
     /// Extract candidate triples from a file
     Extract {
         /// Input file (or - for stdin)
@@ -290,6 +300,25 @@ impl From<MergeMode> for QuoteMerging {
 
 fn main() -> anyhow::Result<()> {
     let command = Args::parse().command;
+    if let Command::Scene {
+        input,
+        language,
+        resolved,
+    } = command
+    {
+        let limits = narrative_graph::ReadLimits::default();
+        let text = read_bounded(&input, limits.max_sections * limits.section_bytes)?;
+        let opts = Options {
+            language: language.into(),
+            ..Options::default()
+        };
+        let context = resolved_context(read_resolved(resolved.as_deref())?, None);
+        let scene = narrative_graph::analyze_long_document_in(&text, &opts, &context, &[], limits)?;
+        return write_json_line(
+            &mut BufWriter::new(io::stdout().lock()),
+            &scene.scene_evidence(),
+        );
+    }
     if let Command::Document(args) = command {
         let DocumentArgs {
             input,
@@ -372,6 +401,15 @@ fn main() -> anyhow::Result<()> {
         if parse_local && options.language != Language::English {
             anyhow::bail!("--parse-local requires --language english");
         }
+        let reader = if let Some(path) = reader_evidence {
+            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
+            let evidence: ReaderEvidence =
+                serde_json::from_reader(BufReader::new(file.take(16 * TEXT_LIMIT as u64)))
+                    .with_context(|| format!("Read reader evidence from {}", path.display()))?;
+            Some(evidence)
+        } else {
+            None
+        };
         let document = if syntax.is_some() || parse_local {
             let tokens: Vec<SyntaxToken> = if let Some(path) = syntax {
                 let file =
@@ -389,6 +427,12 @@ fn main() -> anyhow::Result<()> {
             let resolved = read_resolved(resolved.as_deref())?;
             let given = resolved.speakers.clone();
             let context = read_context(resolved)?;
+            if let Some(evidence) = reader.as_ref().filter(|_| !reader_questions) {
+                let result = narrative_graph::analyze_reader_dialogue_in(
+                    &text, evidence, &options, &context,
+                )?;
+                return write_json_line(&mut out, &result);
+            }
             let first = analyze_document_in(&text, &options, &context)?;
             match ask {
                 None => first,
@@ -403,11 +447,7 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         };
-        if let Some(path) = reader_evidence {
-            let file = fs::File::open(&path).with_context(|| format!("Open {}", path.display()))?;
-            let evidence: ReaderEvidence =
-                serde_json::from_reader(BufReader::new(file.take(16 * TEXT_LIMIT as u64)))
-                    .with_context(|| format!("Read reader evidence from {}", path.display()))?;
+        if let Some(evidence) = reader {
             if reader_questions {
                 let questions = document.reader_questions(&text, &evidence, &options)?;
                 return write_json_line(&mut out, &questions);
@@ -536,7 +576,11 @@ fn parse_with_local_model(
 
 /// Reads at most `TEXT_LIMIT` bytes into memory and refuses a longer input.
 fn read_input(input: &Path) -> anyhow::Result<String> {
-    let limit = TEXT_LIMIT as u64 + 1;
+    read_bounded(input, TEXT_LIMIT)
+}
+
+fn read_bounded(input: &Path, ceiling: usize) -> anyhow::Result<String> {
+    let limit = ceiling as u64 + 1;
     let mut bytes = Vec::new();
     if input.as_os_str() == "-" {
         io::stdin()
@@ -544,9 +588,9 @@ fn read_input(input: &Path) -> anyhow::Result<String> {
             .take(limit)
             .read_to_end(&mut bytes)
             .context("failed to read stdin")?;
-        if bytes.len() > TEXT_LIMIT {
+        if bytes.len() > ceiling {
             anyhow::bail!(
-                "stdin is over the {TEXT_LIMIT}-byte limit; split it into chapters or sections"
+                "stdin is over the {ceiling}-byte limit; split it into chapters or sections"
             );
         }
         return String::from_utf8(bytes).context("stdin is not UTF-8");
@@ -554,19 +598,19 @@ fn read_input(input: &Path) -> anyhow::Result<String> {
     let failed = || format!("failed to read {}", input.display());
     let file = fs::File::open(input).with_context(failed)?;
     let length = file.metadata().with_context(failed)?.len();
-    if length > TEXT_LIMIT as u64 {
+    if length > ceiling as u64 {
         return Err(NarrativeGraphError::TextTooLong {
             length: usize::try_from(length).unwrap_or(usize::MAX),
-            limit: TEXT_LIMIT,
+            limit: ceiling,
         }
         .into());
     }
     file.take(limit)
         .read_to_end(&mut bytes)
         .with_context(failed)?;
-    if bytes.len() > TEXT_LIMIT {
+    if bytes.len() > ceiling {
         anyhow::bail!(
-            "{} grew past the {TEXT_LIMIT}-byte limit while it was read",
+            "{} grew past the {ceiling}-byte limit while it was read",
             input.display()
         );
     }

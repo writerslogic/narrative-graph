@@ -246,24 +246,52 @@ pub(crate) fn full_given_name(word: &str) -> &str {
         .map_or(word, |(_, full)| full)
 }
 
-fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usize> {
+pub(in crate::heuristic) fn claimants(
+    own: &BTreeSet<String>,
+    members: &[BTreeSet<String>],
+) -> Vec<usize> {
     let levels: [fn(&str) -> Option<String>; 3] =
         [|form| Some(form.to_string()), surname_key, full_name_key];
     for key in levels {
         let mine: BTreeSet<String> = own.iter().filter_map(|form| key(form)).collect();
-        let mut matched = members.iter().enumerate().filter(|(_, forms)| {
-            forms
-                .iter()
-                .filter_map(|form| key(form))
-                .any(|k| mine.contains(&k))
-        });
-        match (matched.next(), matched.next()) {
-            (Some((member, _)), None) => return Some(member),
-            (Some(_), Some(_)) => return None,
-            (None, _) => {}
+        let matched: Vec<_> = members
+            .iter()
+            .enumerate()
+            .filter(|(_, forms)| {
+                forms
+                    .iter()
+                    .filter_map(|form| key(form))
+                    .any(|k| mine.contains(&k))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if !matched.is_empty() {
+            return matched;
         }
     }
-    None
+    Vec::new()
+}
+
+fn claimant(own: &BTreeSet<String>, members: &[BTreeSet<String>]) -> Option<usize> {
+    match claimants(own, members).as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    }
+}
+
+pub(in crate::heuristic) fn cast_forms(opts: &Options) -> Vec<BTreeSet<String>> {
+    opts.cast
+        .iter()
+        .map(|member| {
+            member
+                .aliases
+                .iter()
+                .map(|alias| form(alias))
+                .chain([form(&member.id)])
+                .filter(|form| !form.is_empty())
+                .collect()
+        })
+        .collect()
 }
 
 pub(crate) fn constrain_redirects(
@@ -301,19 +329,7 @@ pub(crate) fn constrain_redirects(
             .or_default()
             .extend(own.iter().cloned());
     }
-    let members: Vec<BTreeSet<String>> = opts
-        .cast
-        .iter()
-        .map(|member| {
-            member
-                .aliases
-                .iter()
-                .map(|alias| form(alias))
-                .chain([form(&member.id)])
-                .filter(|form| !form.is_empty())
-                .collect()
-        })
-        .collect();
+    let members = cast_forms(opts);
     let mut groups = members.clone();
     for (group, member) in groups.iter_mut().zip(&opts.cast) {
         if let Some(own) = gathered.get(member.id.as_str()) {

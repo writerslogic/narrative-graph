@@ -237,6 +237,13 @@ impl Context {
                 return Err(NarrativeGraphError::InvalidEvidenceConfidence(confidence));
             }
         }
+        for decision in &self.decisions {
+            for &[a, b] in &decision.quotes {
+                if a >= b || text.get(a..b).is_none() {
+                    return Err(NarrativeGraphError::InvalidEvidenceSpan([a, b]));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -559,5 +566,86 @@ pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguageP
             .map(|p| (p.text, p.start))
             .collect();
         register.observe(sent_text, &mentions, &pronouns, pack);
+    }
+}
+
+impl Context {
+    pub(super) fn same_inputs(&self, other: &Self) -> bool {
+        self.register == other.register
+            && self.narrator == other.narrator
+            && self.mentions == other.mentions
+            && self.speakers == other.speakers
+            && self.addressees == other.addressees
+            && self.decisions == other.decisions
+    }
+
+    pub(super) fn detached(mut self) -> Self {
+        self.cancelled = None;
+        self
+    }
+
+    pub(super) fn scene_context(&self) -> Self {
+        Self {
+            register: self.register.clone(),
+            narrator: self.narrator.clone(),
+            threads: self.threads,
+            cancelled: self.cancelled.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn localize(&self, base: &Context, [start, end]: [usize; 2]) -> Result<Self> {
+        let mut local = base.scene_context();
+        local.cancelled.clone_from(&self.cancelled);
+        local.threads = self.threads;
+        let within = |span: [usize; 2]| -> Result<bool> {
+            if span[1] <= start || span[0] >= end {
+                return Ok(false);
+            }
+            if span[0] < start || span[1] > end {
+                return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
+            }
+            Ok(true)
+        };
+        let shift = |span: [usize; 2]| span.map(|pos| pos - start);
+        for m in &self.mentions {
+            if within(m.span)? {
+                local.mentions.push(ResolvedMention {
+                    span: shift(m.span),
+                    ..m.clone()
+                });
+            }
+        }
+        for s in &self.speakers {
+            if within(s.quote)? {
+                local.speakers.push(ResolvedSpeaker {
+                    quote: shift(s.quote),
+                    ..s.clone()
+                });
+            }
+        }
+        for a in &self.addressees {
+            if within(a.quote)? {
+                local.addressees.push(ResolvedAddressee {
+                    quote: shift(a.quote),
+                    ..a.clone()
+                });
+            }
+        }
+        for decision in &self.decisions {
+            let mut count = 0;
+            for &span in &decision.quotes {
+                count += usize::from(within(span)?);
+            }
+            if count > 0 {
+                if count != decision.quotes.len() {
+                    return Err(NarrativeGraphError::InvalidReaderEvidence);
+                }
+                let mut rebased = decision.clone();
+                rebased.quotes.iter_mut().for_each(|s| *s = shift(*s));
+                local.decisions.push(rebased);
+            }
+        }
+        Ok(local)
     }
 }

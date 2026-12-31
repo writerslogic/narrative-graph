@@ -78,8 +78,7 @@ pub struct VoiceEvidence {
 }
 
 impl VoiceEvidence {
-    #[cfg(feature = "node-api")]
-    pub(crate) fn convert_spans(&mut self, map: impl Fn(Span) -> Span) {
+    pub(crate) fn convert_spans(&mut self, mut map: impl FnMut(Span) -> Span) {
         self.span = map(self.span);
         for span in self
             .content

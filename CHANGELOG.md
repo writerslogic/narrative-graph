@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
+### Added
+
+- Project compact evidence and inspect independent turn roles from a retained document.
+- Inspect the reporting subject and speaker mention separately in reader dialogue.
+  Rust callers constructing `ReaderAttribution` literals must supply the new
+  `reporting_subject` and `speaker_mention` fields. Both accept `None`.
+- Inspect source identities, grounded claim arguments, reporting scope and calendar cues.
+- Recognize nicknames, bynames and suffixes when linking character mentions.
+- Read large scenes with explicit coverage gaps, conservative seam links, localized
+  corrections and reuse of sections under matching reader context. Added the local
+  `scene` command, asynchronous Node scene API and WebAssembly JSON scene reader.
+  Exhaustive Rust matches on `NarrativeGraphError` need an arm for `InvalidReadLimits`.
+
+### Changed
+
+- Graph can resolve a disputed speaker when both participants address each other.
+  A confident listener can also support an immediate reply the reader leaves unnamed.
+- An uncertain speaker no longer hides an independently established audience. Conflicting
+  supplied and explicit audience evidence remains ambiguous. Existing compact address fields
+  continue to require both endpoints.
+
 ### Fixed
 
 - Dash dialogue typed with two hyphens is read as dash dialogue in Spanish, Portuguese, Italian

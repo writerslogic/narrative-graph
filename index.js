@@ -124,6 +124,7 @@ module.exports.readDocument = readDocument
 module.exports.analyzeAsyncNapi = binding.analyzeAsyncNapi
 module.exports.analyzeDocumentAsyncNapi = binding.analyzeDocumentAsyncNapi
 module.exports.analyzeDocumentNapi = binding.analyzeDocumentNapi
+module.exports.analyzeSceneNapi = binding.analyzeSceneNapi
 module.exports.analyzeReaderDialogueNapi = binding.analyzeReaderDialogueNapi
 module.exports.readerQuestionsNapi = binding.readerQuestionsNapi
 module.exports.analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi

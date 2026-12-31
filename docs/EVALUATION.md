@@ -509,6 +509,74 @@ a difference of +0.60 [−4.78, +6.12]: level, not ahead. The reader alone has 7
 entity and coreference models of Joint were trained on data that includes LitBank. Every
 passage here is answered by trees that never saw its author.
 
+### When a listener answers (development only)
+
+On the 182 passages after the author exclusions and key corrections above, we
+replayed the same stored reader decisions against the exact Graph analysis used
+to ask each question. Using a different speaker model can change who A and B
+refer to even if the quotation offsets still match. With the listener evidence
+disabled, the replay reproduced all 11,054 original speaker assignments.
+
+| System on 7,159 eligible turns | Correct by name | Wrong | Unnamed | Missed | Quote-turn CoNLL F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ModernBookNLP Joint | 5,765 (80.53%) | 1,165 | 117 | 112 | 80.95 |
+| Graph plus reader with the second question, before | 6,403 (89.44%) | 648 | 86 | 22 | 88.04 |
+| Same with the two listener checks | 6,414 (89.59%) | 644 | 79 | 22 | 88.14 |
+
+The checks corrected seven wrong answers and filled seven unnamed turns, five
+correctly. One correct answer became wrong. These passages helped choose the
+checks. The earlier blind results stand as measured.
+
+**Which turns account for the lead?** Both systems named the right speaker on
+5,476 turns. Only Graph plus reader got 938 right. Only Joint got 289 right.
+Both missed the right name on 456. The paired difference
+was 649 turns, or 9.07 percentage points. Graph with the reader led on 117
+authors, tied on 33 and trailed on 23. Resampling 173 authors with replacement
+10,000 times, keeping each author's turns together, gave a 95% percentile
+interval of +6.80 to +11.56 points. This interval describes variation across
+development authors. It does not account for choosing rules on these passages.
+
+We replayed the stored disputes twice, forcing every answer toward Graph and
+then every answer toward the reader. Each replay rebuilt identities. Of the
+745 turns Graph with the reader missed by name, 138 overlapped a disputed
+quotation and scored correctly in at least one replay. That includes 80 of
+the 289 turns Joint alone got right. Among the other 607 failures, the
+automatic matcher had no identity for 304, matched a different person for
+281, and found no covering prediction for 22. These counts describe the two
+replays. Changing individual choices can also change which identities merge.
+
+A chooser fitted with each author group left out in turn gained 12 correct
+names and 0.53 CoNLL F1 overall. It lost two correct names in one group and
+three in another. We retained the previous chooser.
+
+**How many failures involve an identity match?** Consider only turns with one
+reference speaker. Count a predicted group when it covers at least two such
+turns, all have the same reference speaker, and the automatic matcher failed to
+link the group to that person. Graph had 34 such groups covering 159 turns.
+Joint had 64 covering 290. This flags candidates for blinded review. A system
+can still have assigned the wrong person consistently. We awarded no extra
+credit. CoNLL F1 compares speaker groups directly.
+
+The name-only lead is 649 turns. Review can change only identities without
+an automatic match. Even a reviewer with the answer key could recover at most
+405 of Joint’s 456 affected turns. For each unresolved group, count how often
+each eligible reference person speaks and take the largest count. One identity
+gets one match throughout the passage. If Graph recovered nothing and Joint
+reached that ceiling, the difference would still be 244 turns (3.41 percentage
+points) on this development set. This bound applies to the frozen predictions
+and the stated matching rule. It estimates neither a judge’s decisions nor the
+result on a new passage.
+
+**Where does a group mix speakers?** Across 7,136 single-speaker turns, 196
+Graph groups contained more than one reference person. Within each group,
+subtract the largest speaker count from the total. This leaves 339 turns.
+Splitting every group by the original system and speaker ID, even with an ideal
+choice of the most frequent reference speaker for each part, removes only 45
+of those conflicts. The remaining 294 already occur within one source ID.
+Those require revisiting individual turns or separating the voices within a
+source’s prediction. A trial that blocked merges for confident listeners added
+20 correct names but lowered CoNLL F1. We dropped that rule.
+
 ### Blind test without a reader (2026-12-28)
 
 **Level with ModernBookNLP Joint, not ahead.** The tested program is 0.11.0 as released, with the
@@ -597,10 +665,13 @@ data. Without the two, 117 passages and 1,774 turns, both endpoints still hold:
 | Reader alone | 1,539 (86.75%) | 146 | 84.53 |
 | Graph alone | 1,279 (72.10%) | 262 | 72.67 |
 
-Characters whose names the answer key does not list were matched to its people by judges
-who read the passage and did not see which system made the character. That step gives Joint
-105 more correct turns and Graph with the reader 8. By names only the scores are 88.08%
-and 79.03%.
+Judges matched characters that the automatic rules could not link to the answer
+key. They saw the mentions and their context, with the system name and its
+quotation assignments hidden. For the 117 passages, this added 104 correct
+turns for Joint and 8 for Graph with the reader. Before review the counts were
+1,402 and 1,561 out of 1,774 (79.03% and 87.99%). The original 119 passages
+gave gains of 105 and 8. Quote-turn CoNLL F1 uses the systems’ own speaker
+groups and is independent of this review.
 
 What the test does not show:
 

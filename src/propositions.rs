@@ -84,12 +84,7 @@ impl Proposition {
         {
             return None;
         }
-        let holders = participants(text, &self.arguments, &[Patient])?;
-        let holders = if holders.is_empty() {
-            participants(text, &self.arguments, &[Subject, Agent])?
-        } else {
-            holders
-        };
+        let holders = participants(text, &self.arguments, &[self.holder_role()?])?;
         if holders.is_empty() {
             return None;
         }

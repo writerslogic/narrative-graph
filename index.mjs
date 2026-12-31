@@ -13,6 +13,7 @@ export const analyzeNapi = binding.analyzeNapi
 export const analyzeAsyncNapi = binding.analyzeAsyncNapi
 export const analyzeDocumentAsyncNapi = binding.analyzeDocumentAsyncNapi
 export const analyzeDocumentNapi = binding.analyzeDocumentNapi
+export const analyzeSceneNapi = binding.analyzeSceneNapi
 export const analyzeReaderDialogueNapi = binding.analyzeReaderDialogueNapi
 export const readerQuestionsNapi = binding.readerQuestionsNapi
 export const analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi

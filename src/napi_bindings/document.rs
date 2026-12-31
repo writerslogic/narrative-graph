@@ -155,6 +155,12 @@ pub struct NapiReaderQuestion {
 
 #[napi(object)]
 pub struct NapiReaderAttribution {
+    /// Reporting-clause subject in UTF-16 units, including an unresolved pronoun.
+    #[napi(ts_type = "[number, number]")]
+    pub reporting_subject: Option<Vec<u32>>,
+    /// Graph's source mention for the selected speaker in UTF-16 units.
+    #[napi(ts_type = "[number, number]")]
+    pub speaker_mention: Option<Vec<u32>>,
     #[napi(ts_type = "[number, number]")]
     pub span: Vec<u32>,
     pub speaker: Option<String>,
@@ -181,10 +187,13 @@ impl Task for ReaderDialogueTask {
 
     fn compute(&mut self) -> napi::Result<Self::Output> {
         let reader = reader_from_utf16(&self.text, &mut self.reader)?;
-        let graph = crate::analyze_document(&self.text, &self.options).map_err(failure)?;
-        let result = graph
-            .reconcile_reader_dialogue_with(&self.text, &reader, &self.options)
-            .map_err(failure)?;
+        let result = crate::analyze_reader_dialogue_in(
+            &self.text,
+            &reader,
+            &self.options,
+            &crate::Context::default(),
+        )
+        .map_err(failure)?;
         let offsets = Utf16Offsets::new(&self.text)?;
         Ok(NapiReaderDialogue {
             identities: result
@@ -199,6 +208,8 @@ impl Task for ReaderDialogueTask {
                 .lines
                 .into_iter()
                 .map(|line| NapiReaderAttribution {
+                    reporting_subject: line.reporting_subject.map(|span| offsets.span(span)),
+                    speaker_mention: line.speaker_mention.map(|span| offsets.span(span)),
                     span: offsets.span(line.span),
                     speaker: line.speaker,
                     confidence: line.confidence.map(f64::from),

@@ -7,6 +7,7 @@ pub(in crate::heuristic) mod patterns;
 mod reconstruct;
 pub(in crate::heuristic) mod reread;
 mod speech;
+pub(crate) use speech::section_break;
 
 use crate::heuristic::context::Context;
 use crate::heuristic::dialogue::QuoteMerging;
@@ -870,6 +871,32 @@ pub(crate) fn resolve(
         evidence.reading = Some(reading);
         evidence.joins = joins;
         evidence.nested = nested_spans.clone();
+    }
+
+    if let Some(reports) = &mut evidence.speaker_reports {
+        use crate::heuristic::SpeakerCues;
+        for (line, row) in dialogue.lines.iter().zip(&quote_rows) {
+            let subject = row.report.map(|report| report.subject);
+            let mention = line.speaker.as_deref().and_then(|speaker| {
+                row.choices.iter().find_map(|candidate| {
+                    let id = people.id(candidate.id?);
+                    let joined = evidence.joins.get(id).map_or(id, String::as_str);
+                    candidate.source.filter(|_| joined == speaker)
+                })
+            });
+            if subject.is_some() || mention.is_some() {
+                reports.insert(line.span, SpeakerCues { subject, mention });
+            }
+        }
+        for (line, report) in &embedded {
+            reports.insert(
+                line.span,
+                SpeakerCues {
+                    subject: Some(report.subject),
+                    mention: line.speaker.as_ref().map(|_| report.subject),
+                },
+            );
+        }
     }
 
     evidence.addressed = dialogue

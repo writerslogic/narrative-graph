@@ -7,12 +7,7 @@ use wasm_bindgen::prelude::*;
 use crate::types::Options;
 
 fn run(text: &str, options_json: Option<&str>) -> Result<String, String> {
-    let options: Options = match options_json {
-        Some(json) if !json.trim().is_empty() => {
-            serde_json::from_str(json).map_err(|e| format!("invalid options JSON: {e}"))?
-        }
-        _ => Options::default(),
-    };
+    let options = parse_options(options_json)?;
     let analysis = crate::analyze(text, &options).map_err(|e| e.to_string())?;
     serde_json::to_string(&analysis).map_err(|e| e.to_string())
 }
@@ -46,4 +41,32 @@ mod tests {
         assert!(run("x", Some("{")).unwrap_err().contains("options"));
         assert!(run("x", Some(r#"{"min_confidence":1.5}"#)).is_err());
     }
+}
+
+fn parse_options(options_json: Option<&str>) -> Result<Options, String> {
+    let options: Options = match options_json {
+        Some(json) if !json.trim().is_empty() => {
+            serde_json::from_str(json).map_err(|e| format!("invalid options JSON: {e}"))?
+        }
+        _ => Options::default(),
+    };
+    Ok(options)
+}
+
+/// Read bounded scene evidence as schema 1 JSON with UTF-8 offsets.
+///
+/// # Errors
+///
+/// Rejects invalid options or documents beyond the scene admission limit.
+#[wasm_bindgen(js_name = analyzeScene)]
+pub fn analyze_scene(text: &str, options_json: Option<String>) -> Result<String, JsError> {
+    let opts = parse_options(options_json.as_deref()).map_err(|e| JsError::new(&e))?;
+    let limits = crate::ReadLimits::default();
+    if text.len() > limits.max_sections * limits.section_bytes {
+        return Err(JsError::new("Scene exceeds the byte budget"));
+    }
+    let read =
+        crate::analyze_long_document_in(text, &opts, &crate::Context::default(), &[], limits)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+    serde_json::to_string(&read.scene_evidence()).map_err(|e| JsError::new(&e.to_string()))
 }

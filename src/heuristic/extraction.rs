@@ -1,10 +1,30 @@
 use super::{analyze_document_with_scope, Context, DocumentScope, QuoteMerging, Resolution};
 use crate::{AggregateTriple, KnowledgeFact, Options, Result, TripleCandidate};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+
+/// Borrowed attribution for a turn, including guesses and abstentions.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct SupportedTurn<'a> {
+    /// The raw candidates, confidence, source pieces, supplied attribution and reporting tag.
+    pub line: &'a crate::DialogueLine,
+    /// Uniquely matched speech, writing or thought evidence.
+    pub voice: Option<&'a crate::VoiceEvidence>,
+    /// Position in the source document's voice list, including nonverbal frames.
+    pub voice_index: Option<usize>,
+    /// Several equal frames support different interpretations of this line.
+    pub disputed_voice: bool,
+    /// An independently supported live speaker.
+    pub speaker: Option<&'a str>,
+    /// Independently supported live listeners, including a joint audience.
+    pub addressees: &'a [String],
+}
 
 /// A supported speaker and live addressee with their source turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct SupportedAddress {
     pub speaker: String,
     pub addressee: String,
@@ -14,6 +34,7 @@ pub struct SupportedAddress {
 /// Relations and accompanying evidence in half-open UTF-8 byte offsets.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct Extraction {
     /// Grouped relations, with all source spans including any flagged below.
     pub aggregates: Vec<AggregateTriple>,
@@ -54,36 +75,126 @@ pub fn extract_evidence_in(text: &str, opts: &Options, context: &Context) -> Res
         DocumentScope::Evidence,
     )?;
     context.proceed()?;
+    Ok(project(Cow::Owned(document)))
+}
+
+fn project(document: Cow<'_, crate::DocumentAnalysis>) -> Extraction {
     let addresses = document.supported_addresses();
     let cross_voice_spans = document.cross_voice_spans();
-    Ok(Extraction {
-        aggregates: document.analysis.aggregates,
-        endings: document
-            .timeline
-            .into_iter()
-            .map(|fact| fact.candidate)
-            .collect(),
-        knowledge: document.knowledge,
+    let (aggregates, endings, knowledge) = match document {
+        Cow::Owned(compact) => (
+            compact.analysis.aggregates,
+            compact
+                .timeline
+                .into_iter()
+                .map(|fact| fact.candidate)
+                .collect(),
+            compact.knowledge,
+        ),
+        Cow::Borrowed(full) => (
+            full.analysis.aggregates.clone(),
+            full.timeline
+                .iter()
+                .filter(|fact| fact.is_state_ending())
+                .map(|fact| fact.candidate.clone())
+                .collect(),
+            full.knowledge.clone(),
+        ),
+    };
+    Extraction {
+        aggregates,
+        endings,
+        knowledge,
         addresses,
         cross_voice_spans,
-    })
+    }
+}
+
+pub(super) fn state_ending(ends_state: bool, polarity: crate::Polarity) -> bool {
+    ends_state && polarity == crate::Polarity::Denied
+}
+
+impl crate::FactOccurrence {
+    /// True for an explicit end to a previous state.
+    pub fn is_state_ending(&self) -> bool {
+        state_ending(self.ends_state, self.polarity)
+    }
 }
 
 impl crate::DocumentAnalysis {
+    /// Project compact evidence without reading the source again.
+    pub fn evidence(&self) -> Extraction {
+        project(Cow::Borrowed(self))
+    }
+
+    /// Observe both roles independently, in source order, including unresolved turns.
+    pub fn supported_turns(&self) -> impl Iterator<Item = SupportedTurn<'_>> {
+        let voices = &self.story.voices;
+        self.dialogue.lines.iter().map(move |line| {
+            let exact = frames_at(voices, line.span);
+            let matching = match line.spoken_spans.as_slice() {
+                [piece] if exact.is_empty() => {
+                    let end = voices.partition_point(|v| v.span[0] <= piece[0]);
+                    let start = voices[..end].partition_point(|v| {
+                        v.span[0] < piece[0].saturating_sub(char::MAX.len_utf8())
+                    });
+                    &voices[start..end]
+                }
+                _ => exact,
+            };
+            let mut frames = matching.iter().filter(|v| {
+                v.span == line.span
+                    || line.spoken_spans.first().is_some_and(|piece| {
+                        v.content
+                            .iter()
+                            .any(|span| span[0] <= piece[0] && span[1] >= piece[1])
+                    })
+            });
+            let first = frames.next();
+            let disputed_voice = frames.next().is_some();
+            let voice = first.filter(|_| !disputed_voice);
+            let live = !disputed_voice
+                && voice.map_or(true, |frame| {
+                    matches!(
+                        frame.mode,
+                        crate::VoiceMode::DirectSpeech | crate::VoiceMode::ReadAloud
+                    )
+                });
+            let speaker = if live {
+                live_speaker(voice, line)
+            } else {
+                None
+            };
+            let addressees = if live {
+                live_addressees(voice, line)
+            } else {
+                &[]
+            };
+            SupportedTurn {
+                line,
+                voice,
+                disputed_voice,
+                voice_index: voice.map(|frame| voices.partition_point(|v| v.span < frame.span)),
+                speaker,
+                addressees,
+            }
+        })
+    }
+
     /// Live pairs with enough attribution evidence to support a claim.
     /// Joint addressees share a turn span. Thoughts, writing, guesses and self-address are excluded.
     pub fn supported_addresses(&self) -> Vec<SupportedAddress> {
         let mut addresses = Vec::new();
-        for line in &self.dialogue.lines {
-            let Some(speaker) = &line.speaker else {
+        for turn in self.supported_turns() {
+            let Some(speaker) = turn.speaker else {
                 continue;
             };
-            for addressee in live_addressees(&self.story.voices, line) {
+            for addressee in turn.addressees {
                 if speaker != addressee {
                     addresses.push(SupportedAddress {
-                        speaker: speaker.clone(),
+                        speaker: speaker.to_owned(),
                         addressee: addressee.clone(),
-                        span: line.span,
+                        span: turn.line.span,
                     });
                 }
             }
@@ -113,32 +224,60 @@ impl crate::DocumentAnalysis {
     }
 }
 
+fn frames_at(voices: &[crate::VoiceEvidence], span: [usize; 2]) -> &[crate::VoiceEvidence] {
+    let start = voices.partition_point(|voice| voice.span < span);
+    let end = voices.partition_point(|voice| voice.span <= span);
+    &voices[start..end]
+}
+
+fn live_speaker<'a>(
+    voice: Option<&'a crate::VoiceEvidence>,
+    line: &'a crate::DialogueLine,
+) -> Option<&'a str> {
+    use crate::{VoiceResolution, VoiceRoleKind};
+    let frame = voice.and_then(|v| {
+        v.roles
+            .iter()
+            .find(|role| role.kind == VoiceRoleKind::Animator)
+    });
+    let explicit = match frame.map(|role| &role.resolution) {
+        Some(VoiceResolution::Known { characters }) => match characters.as_slice() {
+            [id] => Some(id.as_str()),
+            _ => return None,
+        },
+        Some(
+            VoiceResolution::Ambiguous { .. }
+            | VoiceResolution::NotApplicable
+            | VoiceResolution::Absent,
+        ) => return None,
+        _ => None,
+    };
+    if voice.is_some_and(|v| v.mode == crate::VoiceMode::ReadAloud) && !line.supplied {
+        return explicit;
+    }
+    line.speaker.as_deref().filter(|speaker| {
+        explicit.map_or(true, |id| id == *speaker)
+            && line.confidence.map_or(true, |chance| {
+                (crate::WORTH_QUOTING..=1.0).contains(&chance)
+            })
+    })
+}
+
 fn live_addressees<'a>(
-    voices: &'a [crate::VoiceEvidence],
+    voice: Option<&'a crate::VoiceEvidence>,
     line: &'a crate::DialogueLine,
 ) -> &'a [String] {
-    use crate::{VoiceMode, VoiceResolution, VoiceRoleKind};
-    if line
-        .confidence
-        .is_some_and(|chance| chance < crate::WORTH_QUOTING)
-    {
-        return &[];
-    }
-    let first = voices.partition_point(|voice| voice.span < line.span);
-    let Some(voice) = voices.get(first).filter(|voice| voice.span == line.span) else {
-        return if line.is_surely_attributed() {
+    use crate::{VoiceResolution, VoiceRoleKind};
+    let reliable = line.listener_confidence.map_or(true, |chance| {
+        (crate::WORTH_QUOTING..=1.0).contains(&chance)
+    });
+    let Some(voice) = voice else {
+        return if reliable {
             line.listener.as_slice()
         } else {
             &[]
         };
     };
-    if voices
-        .get(first + 1)
-        .is_some_and(|next| next.span == line.span)
-        || !matches!(voice.mode, VoiceMode::DirectSpeech | VoiceMode::ReadAloud)
-    {
-        return &[];
-    }
     let mut roles = voice
         .roles
         .iter()
@@ -157,7 +296,7 @@ fn live_addressees<'a>(
                     .iter()
                     .any(|&[start, end]| start < a && b < end)
         });
-    if explicit || line.is_surely_attributed() {
+    if explicit || reliable {
         characters
     } else {
         &[]
@@ -189,6 +328,7 @@ mod tests {
         let opts = Options::default();
         let full = analyze_document(text, &opts).unwrap();
         let read = extract_evidence(text, &opts).unwrap();
+        assert_eq!(full.evidence(), read);
         assert_eq!(read.aggregates, full.analysis.aggregates);
         assert_eq!(read.knowledge, full.knowledge);
         assert_eq!(read.addresses, full.supported_addresses());
@@ -209,9 +349,40 @@ mod tests {
     }
 
     #[test]
+    fn projection_preserves_corrections_and_selection_without_reader_work() {
+        let text = "Éva saw Hugo. “Leave now.” Elena was no longer Marco's friend. Éva was never Hugo's friend.";
+        let start = text.find("Leave now.").unwrap();
+        let context = Context::default().with_resolved_speakers(vec![crate::ResolvedSpeaker {
+            quote: [start, start + "Leave now.".len()],
+            speaker: "Éva".into(),
+            confidence: 1.0,
+        }]);
+        for selection in [
+            crate::Selection::Standard,
+            crate::Selection::HighPrecision,
+            crate::Selection::Discovery,
+        ] {
+            let opts = Options {
+                selection,
+                ..Options::default()
+            };
+            let full = crate::analyze_document_in(text, &opts, &context).unwrap();
+            let compact = extract_evidence_in(text, &opts, &context).unwrap();
+            let before = super::super::READS.with(std::cell::Cell::get);
+            assert_eq!(full.evidence(), compact);
+            assert_eq!(super::super::READS.with(std::cell::Cell::get), before);
+        }
+    }
+
+    #[test]
     fn addresses_keep_joint_listeners_and_exclude_nonvocal_lines() {
         let text = "Cathy Earnshaw and Heathcliff entered. Ellen looked up. “Cathy, Heathcliff, look here,” Ellen said.";
         let read = extract_evidence(text, &Options::default()).unwrap();
+        let document = analyze_document(text, &Options::default()).unwrap();
+        let turn = document.supported_turns().next().unwrap();
+        assert_eq!(turn.addressees.len(), 2);
+        assert_eq!(turn.speaker, Some("ellen"));
+        assert_eq!(document.evidence(), read);
         assert_eq!(read.addresses.len(), 2, "{:?}", read.addresses);
         assert!(read
             .addresses

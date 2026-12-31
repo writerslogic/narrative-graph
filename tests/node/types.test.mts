@@ -1,5 +1,7 @@
 import binding, {
   analyzeDocumentNapi,
+  analyzeSceneNapi,
+  type NapiSceneRead,
   analyzeNamesAndDialogueNapi,
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
@@ -150,3 +152,6 @@ void [quality, upos, symbol, posSpan?.feats]
 // @ts-expect-error UPOS tags are the uppercase UD names.
 const lowerTag: Upos = 'noun'
 void lowerTag
+
+const scene: Promise<NapiSceneRead> = analyzeSceneNapi('Nora entered.')
+void scene

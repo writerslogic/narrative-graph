@@ -637,3 +637,68 @@ designed, but the design is narrow:
 - **Assertion gating is lexical**: the negation, condition and modal checks
   read only the text between the two mentions, so a denial expressed outside
   that window ("It was a lie. Elena is Marco's sister.") is not caught.
+
+## Bounded scene evidence
+
+Graph 0.12.0 introduces an additive scene contract. Input and stored Rust anchors are
+half-open UTF-8 byte ranges on the exact original string. The caller owns revision
+identity and must provide the matching bytes for every projection.
+
+- Use the names and dialogue reader for mentions and attributed lines. Its output
+  omits events and responses. Compact extraction retains the selected aggregates,
+  explicit state endings, knowledge, supported pairs and spans crossing a speech
+  boundary. A full read can supply those fields without a second extraction.
+- Use the full reader for propositions, turns and claim context. Inspect
+  `line` for the measured chance, alternatives, author evidence, spoken ranges and
+  reporting tag. A missing role, a disputed role and a low-confidence candidate
+  each require abstention. A listener alone supports no directed pair.
+- `analyze_with_identities_in` adds observations to the same read for discovery.
+  Review the exact source spelling using the span. Candidates can tie. The caller
+  chooses whether to approve any identity. `claim_context` binds a unique holder
+  under explicit surface assignments and rejections. It retains the predicate,
+  denial, modality, enclosing frame, reporting links and explicit time bounds.
+  A calendar bound identifies an expression in the text. Chronological interpretation
+  and author decisions remain with the consumer.
+
+The direct limit is 1,048,576 bytes. Section sizes run from 4 bytes to that limit.
+The default section count is 32 and the maximum is 256. `section_ranges` preserves
+every included byte, preferring the caller's ordered source map, paragraphs and
+sentences. Provide corrections in scene coordinates. A correction crossing a cut
+fails the read. Cancellation also returns an error before installing the revision.
+An English read learns from previous sections. Joint windows around a cut supply
+links only when both predicates and their attributes still agree with their owners.
+Identity, relationships and aggregates are reconciled in scene coordinates.
+
+A gap identifies omitted bytes, a split token or uncertain context. Independent
+observations can still be shown under partial coverage. Exclude gaps from negative
+evidence and completeness decisions. Each section owns its own occurrences.
+A persistent reader compares exact text, options and incoming context before
+local reuse. `changed` records recomputed source sections. A gap remains visible
+even when that section was served from memory. Discard a reader on project close.
+
+### Scene projection schema 1
+
+`narrative-graph scene FILE` and WASM `analyzeScene(text, optionsJson)` return
+`schema`, `read`, `evidence` and `turns` using byte offsets. The CLI uses local
+heuristics and accepts resolved evidence. The Node `analyzeSceneNapi` promise
+uses UTF-16 code units. It returns the document, coverage, ending candidates,
+cross-voice spans and supported roles keyed by line index. Read spoken pieces,
+confidence, supplied corrections, competing speakers and cues from that line.
+Read grouped relations and knowledge from the shared document. All three entry
+points limit input to 32 MiB and surface section exhaustion explicitly.
+
+
+### Reviewing inferred identity
+
+`analyze_with_identities_in` keeps the original document alongside observations.
+`pronouns` gives anchors, alternatives through the corresponding observation, a
+resolution basis, a score when measured, and an optional antecedent. The supplemental
+English path uses a 300-byte window and at most 16 hops within a paragraph and
+quotation scope. A comma-led forward reference needs one compatible subject within
+100 bytes in the same sentence. Ties, competing alternatives and missing evidence
+can leave the link unresolved. The additional scores are heuristic estimates.
+`consistent_pronouns()` applies the grammatical-form majority filter, keeping
+tied classes out of character totals. Spanish review weighs él and ella. Chinese
+uses the native mention reader. The review list stops at 10,000 observations and
+sets `truncated` when that budget excludes candidates. The host keeps explicit
+author bindings and rejection history separate from these proposals.

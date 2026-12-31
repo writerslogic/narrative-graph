@@ -1266,3 +1266,12 @@ pub(super) fn ground_syntax_attribution(
         }
     }
 }
+
+/// Source expression and inclusive YYYYMMDD bounds for one explicit year or calendar day.
+impl Proposition {
+    /// Look up this predicate's dated phrase without inferring story chronology.
+    pub fn calendar_bounds(&self, text: &str) -> Option<([usize; 2], [u32; 2])> {
+        let date = chronology::CalendarAnchor::read(text, 0, self)?;
+        Some((date.cue, [date.first_day, date.last_day]))
+    }
+}

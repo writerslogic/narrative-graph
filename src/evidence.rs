@@ -1,3 +1,5 @@
+mod claims;
+pub use claims::{BindingBasis, ClaimContext, IdentityDecision};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -118,18 +120,7 @@ impl DocumentAnalysis {
         text: &str,
         passages: &'a [SourcePassage],
     ) -> Result<PropositionEvidence<'a>> {
-        let mut end = 0;
-        let mut labels = BTreeSet::new();
-        for (i, p) in passages.iter().enumerate() {
-            if p.span[0] < end
-                || !valid(text, p.span)
-                || p.id.is_empty()
-                || !labels.insert((&p.id, p.revision))
-            {
-                return Err(NarrativeGraphError::InvalidPassage(i));
-            }
-            end = p.span[1];
-        }
+        validate_passages(text, passages)?;
         let locate = |span: [usize; 2]| {
             if !valid(text, span) {
                 return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
@@ -362,7 +353,7 @@ fn independent_prior(text: &str, state: &Proposition, transition: &Proposition) 
         || !state
             .arguments
             .iter()
-            .any(|a| a.role == SemanticRole::Subject && a.entity.is_some())
+            .any(|a| Some(a.role) == state.holder_role() && a.entity.is_some())
     {
         return false;
     }
@@ -371,4 +362,20 @@ fn independent_prior(text: &str, state: &Proposition, transition: &Proposition) 
         .is_some_and(|key| {
             transition.state_key(text, SemanticRole::Source).as_deref() == Some(&key)
         })
+}
+
+pub(crate) fn validate_passages(text: &str, passages: &[SourcePassage]) -> Result<()> {
+    let mut end = 0;
+    let mut labels = BTreeSet::new();
+    for (i, p) in passages.iter().enumerate() {
+        if p.span[0] < end
+            || !valid(text, p.span)
+            || p.id.is_empty()
+            || !labels.insert((&p.id, p.revision))
+        {
+            return Err(NarrativeGraphError::InvalidPassage(i));
+        }
+        end = p.span[1];
+    }
+    Ok(())
 }
