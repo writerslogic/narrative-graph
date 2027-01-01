@@ -257,6 +257,19 @@ AGPL-3.0-only, or a commercial license for software not released under the AGPL:
   <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
+## Who is being addressed?
+
+The optional [manuscript reader](examples/addressees/README.md) uses the Graph
+`scene` command to propose a set of listeners for each line. For example, a later
+reply can help identify a second listener who was silent when the question was
+asked. Each JSON row reports the quotation’s UTF-8 byte range, inferred speaker,
+supported listeners and model proposals separately.
+
+The example ships in the source, crate and npm archives under
+`examples/addressees/`. It runs locally with Python, scikit-learn and training
+data you prepare. See the example for development results with marked turns
+and a known roster. Accuracy on raw manuscripts remains unmeasured.
+
 ## Sharing a scene read
 
 In Rust call `analyze_document_in` once for a scene up to 1 MiB. Keep the result
