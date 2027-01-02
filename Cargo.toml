@@ -1,6 +1,6 @@
 [package]
 name = "narrative-graph"
-version = "0.12.1"
+version = "0.12.2"
 edition = "2021"
 autobins = false
 rust-version = "1.77"

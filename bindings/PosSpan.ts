@@ -19,6 +19,6 @@ end: number, upos: Upos,
  * none. English gives nouns and names `Number`; adjectives `Degree` (`Pos`, `Cmp`, `Sup`) and
  * adverbs `Cmp` or `Sup`; verbs and auxiliaries `VerbForm` with `Tense`, `Mood`, `Number` and
  * `Person` where the form shows them. A bare verb that could be an imperative or a present
- * tense carries none.
+ * tense carries none. Empty when features were omitted by [`tag_without_features`].
  */
 feats: string, };

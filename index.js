@@ -107,14 +107,11 @@ function readDocument(text, opts, evidence) {
     : binding.analyzeDocumentAsyncNapi(text, opts, evidence)
 }
 
-function tagPartsOfSpeech(text, language) {
-  if (typeof binding.tagPartsOfSpeech !== 'function') {
-    throw new Error(
-      'this build of narrative-graph has no part-of-speech tagger; it was built without the ' +
-        '`pos` feature'
-    )
-  }
-  return binding.tagPartsOfSpeech(text, language)
+function missingPos() {
+  throw new Error(
+    'this build of narrative-graph has no part-of-speech tagger; it was built without the ' +
+      '`pos` feature'
+  )
 }
 
 module.exports.NarrativeSeries = NarrativeSeries
@@ -128,6 +125,7 @@ module.exports.analyzeSceneNapi = binding.analyzeSceneNapi
 module.exports.analyzeReaderDialogueNapi = binding.analyzeReaderDialogueNapi
 module.exports.readerQuestionsNapi = binding.readerQuestionsNapi
 module.exports.analyzeNamesAndDialogueNapi = binding.analyzeNamesAndDialogueNapi
+module.exports.analyzeNamesAndSpeechNapi = binding.analyzeNamesAndSpeechNapi
 module.exports.analyzeDocumentWithSyntaxNapi = binding.analyzeDocumentWithSyntaxNapi
 module.exports.analyzeNapi = binding.analyzeNapi
 module.exports.extractAggregatesNapi = binding.extractAggregatesNapi
@@ -135,4 +133,5 @@ module.exports.extractCandidateTriplesNapi = binding.extractCandidateTriplesNapi
 module.exports.findConflictsNapi = binding.findConflictsNapi
 module.exports.speakerAnswers = binding.speakerAnswers
 module.exports.speakerQuestions = binding.speakerQuestions
-module.exports.tagPartsOfSpeech = tagPartsOfSpeech
+module.exports.tagPartsOfSpeech = binding.tagPartsOfSpeech ?? missingPos
+module.exports.tagWithoutFeatures = binding.tagWithoutFeatures ?? missingPos

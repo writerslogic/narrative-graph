@@ -17,6 +17,12 @@ export declare function analyzeDocumentWithSyntaxNapi(text: string, syntax: Arra
 
 export declare function analyzeNamesAndDialogueNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiNamesDialogueAnalysis
 
+/**
+ * Name mentions and spoken passages as half-open UTF-16 ranges.
+ * Spoken passages exclude interleaved dialogue tags.
+ */
+export declare function analyzeNamesAndSpeechNapi(text: string, opts?: NapiOptions | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): NapiNamesAndSpeech
+
 export declare function analyzeNapi(text: string, opts?: NapiOptions | undefined | null): NapiAnalysis
 
 export declare function analyzeReaderDialogueNapi(text: string, reader: NapiReaderEvidence, opts?: NapiOptions | undefined | null): Promise<NapiReaderDialogue>
@@ -274,6 +280,11 @@ export interface NapiMovement {
   kind: string
   trigger: Array<number>
   span: Array<number>
+}
+
+export interface NapiNamesAndSpeech {
+  names: Array<[number, number]>
+  spoken: Array<[number, number]>
 }
 
 export interface NapiNamesDialogueAnalysis {
@@ -609,7 +620,10 @@ export declare function speakerModelFromBytes(manifest: Buffer, model: Buffer, t
 /** Asks about every line whose speaker is missing or less certain than `certain`, 0.85 by default. */
 export declare function speakerQuestions(text: string, opts?: NapiOptions | undefined | null, certain?: number | undefined | null, evidence?: NapiResolvedEvidence | undefined | null): Array<NapiSpeakerQuestion>
 
-/** English only: any other BCP 47 `language` returns `{ status: "unsupported" }`. */
+/** English only. Other languages return `{ status: "unsupported", spans: [] }`. */
 export declare function tagPartsOfSpeech(text: string, language: string): NapiPosTagging
+
+/** Return the same tags and ranges with empty feature strings. */
+export declare function tagWithoutFeatures(text: string, language: string): NapiPosTagging
 
 export declare function updateSeriesChapter(binding: unknown, book: number, chapter: number, revision: number, text: string): boolean

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.2] - 2027-01-02
+
+### Added
+
+- Read name and spoken ranges with `analyze_names_and_speech`, including
+  interrupted quotations. The same projection is available in Node,
+  WebAssembly and the CLI with `document --names-speech-only`.
+- Reuse editor word ranges with `WordBoundaries` in Rust. Call
+  `pos::tag_without_features` for tags and offsets alone.
+
+### Changed
+
+- The built-in English tagger tokenizes each sentence once and shares
+  repeated spellings when counting capitalization.
+
 ## [0.12.1] - 2027-01-01
 
 ### Added

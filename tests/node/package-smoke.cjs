@@ -28,6 +28,13 @@ test('installed package selects its bundled addon and exposes the same CJS and E
   assert.deepEqual(read.sections, [[0,text.length]])
   assert.deepEqual(read.gaps, [])
 
+  const compact = esm.analyzeNamesAndSpeechNapi(text)
+  assert.deepEqual(compact.names, document.mentions.filter((m) => m.kind === 'name').map((m) => m.span))
+  assert.deepEqual(compact.spoken, [])
+  const tags = cjs.tagWithoutFeatures(text, 'en')
+  assert.equal(tags.status, 'tagged')
+  assert.ok(tags.spans.length > 0 && tags.spans.every((s) => s.feats === ''))
+
   const series = new cjs.NarrativeSeries()
   assert.equal(series.updateChapter(1, 1, 1, text), true)
   assert.deepEqual(series.chapter(1, 1), document)

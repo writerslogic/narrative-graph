@@ -262,7 +262,7 @@ impl LongReader {
                 changed.push(range);
                 let mut rows = Vec::new();
                 let graph = read_scoped(
-                    part,
+                    WordTable::new(part),
                     opts,
                     &local,
                     None,

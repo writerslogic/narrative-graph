@@ -307,6 +307,17 @@ pub struct NamesDialogueAnalysis {
     pub dialogue: Dialogue,
 }
 
+/// Name mentions and the spoken parts of quotations, in source order.
+/// Ranges are half-open UTF-8 byte offsets, excluding intervening speech tags.
+/// This projection carries no identity or attribution decisions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+pub struct NamesAndSpeech {
+    pub names: Vec<[usize; 2]>,
+    pub spoken: Vec<[usize; 2]>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]

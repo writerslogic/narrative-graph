@@ -1,5 +1,6 @@
 //! Document-wide counts of how each word is written, built on first use and shared by every pass.
 
+use crate::text::LetterRuns;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
@@ -15,13 +16,19 @@ struct Uses {
 
 pub(super) struct WordTable<'a> {
     text: &'a str,
+    pub(super) runs: LetterRuns<'a>,
     uses: OnceLock<HashMap<Cow<'a, str>, Uses>>,
 }
 
 impl<'a> WordTable<'a> {
     pub fn new(text: &'a str) -> Self {
+        Self::with_runs(text, LetterRuns::default())
+    }
+
+    pub fn with_runs(text: &'a str, runs: LetterRuns<'a>) -> Self {
         Self {
             text,
+            runs,
             uses: OnceLock::new(),
         }
     }
@@ -32,7 +39,7 @@ impl<'a> WordTable<'a> {
 
     fn uses(&self, lower: &str) -> Uses {
         self.uses
-            .get_or_init(|| count(self.text))
+            .get_or_init(|| count(self.text, self.runs))
             .get(lower)
             .copied()
             .unwrap_or_default()
@@ -68,39 +75,26 @@ impl<'a> WordTable<'a> {
     }
 }
 
-fn count(text: &str) -> HashMap<Cow<'_, str>, Uses> {
+fn count<'a>(text: &'a str, runs: LetterRuns<'a>) -> HashMap<Cow<'a, str>, Uses> {
     let mut table: HashMap<Cow<'_, str>, Uses> = HashMap::new();
-    let mut before = None;
-    let mut rest = text;
-    loop {
-        let end = rest
-            .find(|c: char| !c.is_alphabetic())
-            .unwrap_or(rest.len());
-        let (word, tail) = rest.split_at(end);
-        let after = tail.chars().next();
-        if let Some(first) = word.chars().next() {
-            let key = if word.bytes().all(|b| b.is_ascii_lowercase()) {
-                Cow::Borrowed(word)
-            } else {
-                Cow::Owned(word.to_lowercase())
-            };
-            let plain = key == word
-                && !before.is_some_and(char::is_alphanumeric)
-                && !after.is_some_and(char::is_alphanumeric);
-            let uses = table.entry(key).or_default();
-            if first.is_lowercase() {
-                uses.lowercase += 1;
-            } else {
-                uses.capitalized += 1;
-            }
-            uses.plain += usize::from(plain);
-        }
-        let Some(c) = after else {
-            return table;
+    for (start, word) in runs.words(text, false) {
+        let key = if word.bytes().all(|b| b.is_ascii_lowercase()) {
+            Cow::Borrowed(word)
+        } else {
+            Cow::Owned(word.to_lowercase())
         };
-        before = Some(c);
-        rest = &tail[c.len_utf8()..];
+        let plain = key == word
+            && !text[..start].ends_with(char::is_alphanumeric)
+            && !text[start + word.len()..].starts_with(char::is_alphanumeric);
+        let uses = table.entry(key).or_default();
+        if word.starts_with(char::is_lowercase) {
+            uses.lowercase += 1;
+        } else {
+            uses.capitalized += 1;
+        }
+        uses.plain += usize::from(plain);
     }
+    table
 }
 
 fn standalone_matches(text: &str, lower: &str) -> usize {

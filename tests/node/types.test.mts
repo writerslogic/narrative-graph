@@ -3,6 +3,7 @@ import binding, {
   analyzeSceneNapi,
   type NapiSceneRead,
   analyzeNamesAndDialogueNapi,
+  analyzeNamesAndSpeechNapi,
   analyzeDocumentWithSyntaxNapi,
   extractCandidateTriplesNapi,
   readDocument,
@@ -12,6 +13,7 @@ import binding, {
   speakerAnswers,
   speakerQuestions,
   tagPartsOfSpeech,
+  tagWithoutFeatures,
   type NapiResolvedSpeaker,
   type NapiSpeakerQuestion,
   type SpeakerAnalysis,
@@ -19,6 +21,7 @@ import binding, {
   type SpeakerQuote,
   type NapiOptions,
   type NapiNamesDialogueAnalysis,
+  type NapiNamesAndSpeech,
   type NapiDialogueResponse,
   type NapiDocumentAnalysis,
   type NapiPosSpan,
@@ -76,6 +79,12 @@ const document = analyzeDocumentNapi('Cass met Nora.')
 const namesDialogue: NapiNamesDialogueAnalysis = analyzeNamesAndDialogueNapi('Cass met Nora.')
 const narrowedLines: typeof document.dialogue.lines = namesDialogue.dialogue.lines
 void narrowedLines
+const ranges: NapiNamesAndSpeech = analyzeNamesAndSpeechNapi('Cass met Nora.', opts, { narrator: 'cass' })
+const names: [number, number][] = ranges.names
+const spoken: [number, number][] = ranges.spoken
+void [names, spoken]
+// @ts-expect-error The compact result contains only ranges.
+void ranges.dialogue
 const syntax: NapiSyntaxToken[] = [{ span: [5, 8], head: 0, kind: 'verb', dependency: 'root' }]
 const decoded: typeof document = analyzeDocumentWithSyntaxNapi('Cass met Nora.', syntax, undefined, { narrator: 'cass' })
 void decoded
@@ -144,6 +153,8 @@ const later: Promise<NapiDocumentAnalysis> = reader.analyzeDocumentAsync('x')
 void [modelled, later]
 
 const tagging: NapiPosTagging = tagPartsOfSpeech('Zoë ran.', 'en')
+const withoutFeatures: NapiPosTagging = tagWithoutFeatures('Zoë ran.', 'en')
+void withoutFeatures
 const quality: PosQuality | undefined = tagging.quality
 const posSpan: NapiPosSpan | undefined = tagging.spans[0]
 const upos: Upos | undefined = posSpan?.upos

@@ -152,11 +152,11 @@ try {
 
 ## WebAssembly
 
-The opt-in `wasm` feature (wasm-bindgen, target `wasm32-unknown-unknown`) exports one
-function, `analyze(text, optionsJson?)`, that takes the `Options` as a JSON object (field
-names as in the Rust struct, e.g. `min_confidence`) and returns the `Analysis` as a JSON
-string. Invalid options throw. Offsets are UTF-8 byte offsets. The feature does not include
-`model`; do not combine them for wasm builds.
+The opt-in `wasm` feature exports `analyze`, `analyzeScene` and `analyzeNamesAndSpeech`.
+Each takes `(text, optionsJson?)` with Rust field names such as `min_confidence`.
+Each returns JSON with UTF-8 byte offsets. Invalid options throw. Add the `pos`
+feature to expose `tag_parts_of_speech(text, language)` and
+`tag_without_features(text, language)`. Leave `model` disabled for Wasm builds.
 
 ```sh
 cargo build --release --target wasm32-unknown-unknown --features wasm
@@ -170,7 +170,7 @@ generated `pkg/` is a build output and is not committed or published.
 
 ```toml
 [dependencies]
-narrative-graph = "0.3"
+narrative-graph = "0.12.2"
 ```
 
 ```rust
@@ -182,15 +182,48 @@ let candidates = extract_candidate_triples(
 )?;
 ```
 
-## Propositions and links
+## Names and speech
+
+Use `analyze_names_and_speech` or `analyze_names_and_speech_in` to highlight
+name mentions and spoken passages. The result contains two arrays of half-open
+byte ranges. `names` includes only mentions of kind `Name`. `spoken` follows
+`Dialogue::spoken_passages()`, so a speech tag between two quoted parts stays
+outside both ranges. This result has no speaker, listener or pronoun identities.
+The CLI flag `document --names-speech-only` skips the installed dialogue model.
+Node's `analyzeNamesAndSpeechNapi(text, opts?, evidence?)` uses UTF-16 ranges.
+
+An editor can reuse existing word boundaries on the same text. Supply ordered,
+nonempty, nonoverlapping UTF-8 byte ranges. Omitted words, compounds and punctuation
+still follow Graph's own segmentation rules. The following Rust example uses
+the `pos` feature.
+
+```rust
+use narrative_graph::{Context, Options, WordBoundaries};
+
+fn main() -> narrative_graph::Result<()> {
+    let text = "Nora ran quickly.";
+    let words = WordBoundaries::new(text, [[0, 4], [5, 8], [9, 16]])?;
+    let ranges = words.analyze_names_and_speech_in(&Options::default(), &Context::default())?;
+    let tags = words.tag_without_features("en")?;
+    println!("{ranges:?} {tags:?}");
+    Ok(())
+}
+```
+
+For text without existing boundaries, use `pos::tag_without_features` in Rust
+or `tagWithoutFeatures` in Node. These return the usual token ranges, quality
+and tags with empty `feats` strings. Use `pos::tag` or `tagPartsOfSpeech`
+when you also need grammatical features.
 
 When a caller needs only character mentions and attributed dialogue lines,
 `analyze_names_and_dialogue` and `analyze_names_and_dialogue_in` return those
 fields without the event and relation passes. Node callers can use
-`analyzeNamesAndDialogueNapi`; the CLI accepts `document --names-dialogue-only`.
+`analyzeNamesAndDialogueNapi`. The CLI accepts `document --names-dialogue-only`.
 Mention spans and dialogue lines have the same source offsets and attribution
 as full document analysis. Response links require propositions and are empty in
 this mode.
+
+## Propositions and links
 
 Use `analyze_document`, `analyzeDocumentNapi`, or a chapter from `Series` /
 `NarrativeSeries`. English analysis returns two source-ordered arrays.

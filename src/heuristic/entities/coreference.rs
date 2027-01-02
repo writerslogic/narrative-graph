@@ -11,7 +11,7 @@ use crate::heuristic::pack::{among, lists, LanguagePack};
 use crate::heuristic::relations::{self, Scope, Stance};
 use crate::heuristic::words::WordTable;
 use crate::heuristic::{dialogue, entities::identities, segment};
-use crate::text::unique;
+use crate::text::{unique, LetterRuns};
 use crate::types::{CharacterProfile, FamilyLink, Gender, Options};
 use crate::Result;
 use std::borrow::Cow;
@@ -130,13 +130,14 @@ impl<'a> Document<'a> {
                                 ..
                             }: &Sentence<'a>| {
                     context.proceed()?;
+                    let runs = words.runs.at_offset(*start);
                     let named = if segment::is_heading(text, sentence, *start, pack) {
                         Vec::new()
                     } else {
-                        entities::named_mentions(sentence, aliases, pack, quotes)
+                        entities::named_mentions(sentence, aliases, pack, quotes, runs)
                     };
-                    let pronouns = entities::extract_pronouns(sentence, pack);
-                    Ok((named, pronouns, person_descriptions(sentence, pack)))
+                    let pronouns = entities::extract_pronouns(sentence, pack, runs);
+                    Ok((named, pronouns, person_descriptions(sentence, pack, runs)))
                 };
                 document.sentences[range]
                     .iter()
@@ -955,13 +956,15 @@ fn description_mention(
 }
 
 fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    text.split(|c: char| !c.is_alphabetic() && c != '-')
-        .filter(|word| !word.is_empty())
-        .map(move |word| (word.as_ptr() as usize - text.as_ptr() as usize, word))
+    LetterRuns::default().words(text, true)
 }
 
-fn person_descriptions(text: &str, pack: &LanguagePack) -> Vec<PersonDescription> {
-    words(text)
+fn person_descriptions(
+    text: &str,
+    pack: &LanguagePack,
+    runs: LetterRuns<'_>,
+) -> Vec<PersonDescription> {
+    runs.words(text, true)
         .filter_map(|(start, word)| {
             let definite = word.eq_ignore_ascii_case("the");
             if !definite && !word.eq_ignore_ascii_case("a") && !word.eq_ignore_ascii_case("an") {
