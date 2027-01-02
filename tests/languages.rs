@@ -28,7 +28,9 @@ fn extract(language: Language, text: &str) -> Vec<TripleCandidate> {
 }
 
 fn analyze(language: Language, text: &str) -> DocumentAnalysis {
-    analyze_document(text, &opts(language)).expect("analysis failed")
+    let doc = analyze_document(text, &opts(language)).expect("analysis failed");
+    doc.validate_ranges(text).unwrap();
+    doc
 }
 
 fn has(c: &[TripleCandidate], s: &str, r: &str, o: &str) -> bool {

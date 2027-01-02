@@ -1,4 +1,5 @@
 mod claims;
+mod turns;
 pub use claims::{BindingBasis, ClaimContext, IdentityDecision};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -110,6 +111,160 @@ pub struct PropositionEvidence<'a> {
 }
 
 impl DocumentAnalysis {
+    /// Validate document offsets, confidence values and linked evidence on the supplied UTF-8 text.
+    /// A caller restoring a saved read must also match the source revision and extraction settings.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed spans, links, attributions and out-of-range confidence values.
+    pub fn validate_ranges(&self, text: &str) -> Result<()> {
+        let check = |span| {
+            valid(text, span)
+                .then_some(())
+                .ok_or(NarrativeGraphError::InvalidEvidenceSpan(span))
+        };
+        let nested = |outer, inner| {
+            check(outer)?;
+            if !contains(outer, inner) {
+                return Err(NarrativeGraphError::InvalidEvidenceSpan(inner));
+            }
+            check(inner)
+        };
+        self.validate_turns(text)?;
+        for candidate in self
+            .analysis
+            .candidates
+            .iter()
+            .chain(self.timeline.iter().map(|f| &f.candidate))
+        {
+            check(candidate.span)?;
+            confidence(candidate.confidence)?;
+        }
+        for aggregate in self.analysis.aggregates.iter().chain(
+            self.analysis
+                .conflicts
+                .iter()
+                .flat_map(|c| [&c.left, &c.right]),
+        ) {
+            confidence(aggregate.confidence)?;
+            if aggregate.spans.is_empty() {
+                return Err(NarrativeGraphError::InvalidReaderEvidence);
+            }
+            aggregate.spans.iter().copied().try_for_each(check)?;
+        }
+        for fact in &self.timeline {
+            if let Some(value) = fact.calibrated_confidence {
+                confidence(value)?;
+            }
+            if let Some(e) = &fact.evidence {
+                nested(e.sentence, e.cue)?;
+                for entity in [&e.subject, &e.object] {
+                    nested(e.sentence, entity.span)?;
+                    if let Some(value) = entity.supplied {
+                        confidence(value)?;
+                    }
+                }
+            }
+        }
+        for event in &self.events {
+            nested(event.span, event.trigger)?;
+        }
+        for fact in &self.knowledge {
+            nested(fact.span, fact.content)?;
+        }
+        for lock in &self.locks {
+            check(lock.object_span)?;
+            nested(lock.span, lock.trigger)?;
+        }
+        for transfer in &self.transfers {
+            check(transfer.object_span)?;
+            nested(transfer.span, transfer.trigger)?;
+        }
+        for attribute in &self.attributes {
+            nested(attribute.span, attribute.value_span)?;
+        }
+        self.checked_predicates(text)?;
+        Ok(())
+    }
+
+    fn checked_predicates(&self, text: &str) -> Result<BTreeMap<[usize; 2], &Proposition>> {
+        use NarrativeGraphError::InvalidEvidenceSpan;
+        let mut predicates = BTreeMap::new();
+        for p in &self.propositions {
+            for span in [p.span, p.predicate]
+                .into_iter()
+                .chain(p.utterance)
+                .chain(p.arguments.iter().map(|a| a.span))
+                .chain(p.qualifiers.iter().map(|q| q.cue))
+            {
+                if !valid(text, span) {
+                    return Err(InvalidEvidenceSpan(span));
+                }
+            }
+            if !contains(p.span, p.predicate) || predicates.insert(p.predicate, p).is_some() {
+                return Err(InvalidEvidenceSpan(p.predicate));
+            }
+        }
+        for link in &self.proposition_links {
+            if link.from == link.to || !predicates.contains_key(&link.from) {
+                return Err(InvalidEvidenceSpan(link.from));
+            }
+            if !predicates.contains_key(&link.to) {
+                return Err(InvalidEvidenceSpan(link.to));
+            }
+            if !valid(text, link.cue) {
+                return Err(InvalidEvidenceSpan(link.cue));
+            }
+        }
+        for response in &self.dialogue.responses {
+            let utterance = response.utterance;
+            if !valid(text, utterance) {
+                return Err(InvalidEvidenceSpan(utterance));
+            }
+            let line = self
+                .dialogue
+                .lines
+                .binary_search_by_key(&utterance, |l| l.span)
+                .map(|i| &self.dialogue.lines[i])
+                .map_err(|_| InvalidEvidenceSpan(utterance))?;
+            let is_spoken = |span| {
+                line.spoken_spans
+                    .iter()
+                    .any(|piece| contains(utterance, *piece) && contains(*piece, span))
+            };
+            if !predicates
+                .get(&response.antecedent)
+                .and_then(|p| p.utterance)
+                .is_some_and(|piece| {
+                    contains(piece, response.antecedent) && piece[1] <= utterance[0]
+                })
+            {
+                return Err(InvalidEvidenceSpan(response.antecedent));
+            }
+            for span in
+                std::iter::once(response.cue).chain(response.argument.iter().map(|a| a.span))
+            {
+                if !valid(text, span) || !is_spoken(span) {
+                    return Err(InvalidEvidenceSpan(span));
+                }
+            }
+            if let Some(span) = response.replacement {
+                if !predicates
+                    .get(&span)
+                    .and_then(|p| p.utterance)
+                    .is_some_and(|piece| {
+                        line.spoken_spans.contains(&piece)
+                            && contains(piece, span)
+                            && contains(utterance, piece)
+                    })
+                {
+                    return Err(InvalidEvidenceSpan(span));
+                }
+            }
+        }
+        Ok(predicates)
+    }
+
     /// Locate each proposition and link anchor in ordered, nonoverlapping source passages.
     ///
     /// # Errors
@@ -121,43 +276,32 @@ impl DocumentAnalysis {
         passages: &'a [SourcePassage],
     ) -> Result<PropositionEvidence<'a>> {
         validate_passages(text, passages)?;
+        let predicates = self.checked_predicates(text)?;
         let locate = |span: [usize; 2]| {
-            if !valid(text, span) {
-                return Err(NarrativeGraphError::InvalidEvidenceSpan(span));
-            }
             let i = passages.partition_point(|p| p.span[1] <= span[0]);
             let placement = passages.get(i).filter(|p| contains(p.span, span));
-            Ok(EvidenceAnchor {
+            EvidenceAnchor {
                 span,
                 owner: placement.map(|_| i),
                 local: placement.map(|p| span.map(|offset| offset - p.span[0])),
-            })
+            }
         };
         let mut coverage = EvidenceCoverage::default();
         let mut propositions = Vec::with_capacity(self.propositions.len());
-        let mut predicates = BTreeMap::new();
         for proposition in &self.propositions {
-            let predicate = locate(proposition.predicate)?;
-            if predicates
-                .insert(proposition.predicate, (proposition, predicate))
-                .is_some()
-            {
-                return Err(NarrativeGraphError::InvalidEvidenceSpan(
-                    proposition.predicate,
-                ));
-            }
-            let clause = locate(proposition.span)?;
-            let arguments = proposition
+            let predicate = locate(proposition.predicate);
+            let clause = locate(proposition.span);
+            let arguments: Vec<_> = proposition
                 .arguments
                 .iter()
                 .map(|arg| locate(arg.span))
-                .collect::<Result<Vec<_>>>()?;
-            let utterance = proposition.utterance.map(locate).transpose()?;
-            let qualifiers = proposition
+                .collect();
+            let utterance = proposition.utterance.map(locate);
+            let qualifiers: Vec<_> = proposition
                 .qualifiers
                 .iter()
                 .map(|q| locate(q.cue))
-                .collect::<Result<Vec<_>>>()?;
+                .collect();
             coverage.unowned_qualifiers += qualifiers.iter().filter(|a| a.owner.is_none()).count();
             coverage.unowned_predicates += usize::from(predicate.owner.is_none());
             coverage.unowned_clauses += usize::from(clause.owner.is_none());
@@ -202,17 +346,9 @@ impl DocumentAnalysis {
         let mut earlier_state_matches = Vec::new();
         let mut observed_matches = BTreeSet::new();
         for link in &self.proposition_links {
-            if link.from == link.to {
-                return Err(NarrativeGraphError::InvalidEvidenceSpan(link.from));
-            }
-            let endpoint = |span| {
-                predicates
-                    .get(&span)
-                    .copied()
-                    .ok_or(NarrativeGraphError::InvalidEvidenceSpan(span))
-            };
-            let ((state, from), (transition, to)) = (endpoint(link.from)?, endpoint(link.to)?);
-            let cue = locate(link.cue)?;
+            let (state, transition) = (predicates[&link.from], predicates[&link.to]);
+            let (from, to) = (locate(link.from), locate(link.to));
+            let cue = locate(link.cue);
             coverage.cross_passage_links +=
                 usize::from(matches!((from.owner, to.owner), (Some(a), Some(b)) if a != b));
             coverage.unowned_link_anchors += [from, to, cue]
@@ -254,56 +390,11 @@ impl DocumentAnalysis {
         }
         let mut responses = Vec::with_capacity(self.dialogue.responses.len());
         for response in &self.dialogue.responses {
-            let utterance = locate(response.utterance)?;
-            let line = self
-                .dialogue
-                .lines
-                .binary_search_by_key(&utterance.span, |l| l.span)
-                .map(|i| &self.dialogue.lines[i])
-                .map_err(|_| NarrativeGraphError::InvalidEvidenceSpan(utterance.span))?;
-            let is_spoken = |span| {
-                line.spoken_spans
-                    .iter()
-                    .any(|piece| contains(utterance.span, *piece) && contains(*piece, span))
-            };
-            let spoken = |span| {
-                if is_spoken(span) {
-                    locate(span)
-                } else {
-                    Err(NarrativeGraphError::InvalidEvidenceSpan(span))
-                }
-            };
-            let antecedent = predicates
-                .get(&response.antecedent)
-                .filter(|(p, _)| {
-                    p.utterance.is_some_and(|piece| {
-                        contains(piece, response.antecedent) && piece[1] <= utterance.span[0]
-                    })
-                })
-                .map(|&(_, anchor)| anchor)
-                .ok_or(NarrativeGraphError::InvalidEvidenceSpan(
-                    response.antecedent,
-                ))?;
-            let cue = spoken(response.cue)?;
-            let argument = response
-                .argument
-                .as_ref()
-                .map(|a| spoken(a.span))
-                .transpose()?;
-            let replacement = response
-                .replacement
-                .map(|span| {
-                    predicates
-                        .get(&span)
-                        .filter(|(p, _)| {
-                            p.utterance.is_some_and(|piece| {
-                                line.spoken_spans.contains(&piece) && contains(piece, span)
-                            }) && is_spoken(span)
-                        })
-                        .map(|&(_, anchor)| anchor)
-                        .ok_or(NarrativeGraphError::InvalidEvidenceSpan(span))
-                })
-                .transpose()?;
+            let utterance = locate(response.utterance);
+            let antecedent = locate(response.antecedent);
+            let cue = locate(response.cue);
+            let argument = response.argument.as_ref().map(|a| locate(a.span));
+            let replacement = response.replacement.map(locate);
             coverage.unowned_response_anchors += [
                 Some(utterance),
                 Some(antecedent),
@@ -343,6 +434,13 @@ fn contains(outer: [usize; 2], inner: [usize; 2]) -> bool {
 
 fn valid(text: &str, [start, end]: [usize; 2]) -> bool {
     start < end && text.get(start..end).is_some()
+}
+
+fn confidence(value: f32) -> Result<()> {
+    (0.0..=1.0)
+        .contains(&value)
+        .then_some(())
+        .ok_or(NarrativeGraphError::InvalidEvidenceConfidence(value))
 }
 
 fn independent_prior(text: &str, state: &Proposition, transition: &Proposition) -> bool {

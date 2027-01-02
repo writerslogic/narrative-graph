@@ -642,6 +642,11 @@ fn a_bounded_read_is_lossless_and_reuses_equivalent_sections() {
     let fresh = reader.read(text, &options, &context, &[], limits).unwrap();
     assert!(fresh.sections.len() >= 2);
     assert!(!fresh.gaps.is_empty());
+    assert_eq!(
+        narrative_graph::ReadGap::validate_partial(text, &fresh.gaps),
+        Ok(text.len())
+    );
+    fresh.document.validate_ranges(text).unwrap();
     #[cfg(feature = "json")]
     {
         let wire = serde_json::to_string(&fresh.gaps).unwrap();
@@ -709,7 +714,42 @@ fn a_bounded_read_is_lossless_and_reuses_equivalent_sections() {
     )
     .unwrap();
     assert_eq!(prefix.gaps.last().unwrap().span, [seam, text.len()]);
+    assert_eq!(
+        narrative_graph::ReadGap::validate_partial(text, &prefix.gaps),
+        Ok(seam)
+    );
+    prefix.document.validate_ranges(&text[..seam]).unwrap();
     assert!(prefix.complete().is_none());
+}
+
+#[test]
+fn partial_reads_check_the_gap_budget_and_the_unread_suffix() {
+    use narrative_graph::{GapKind, ReadGap, ReadLimits};
+    let text = "🪶".repeat(ReadLimits::MAX_SECTIONS + 3);
+    let mut gaps: Vec<_> = (0..=ReadLimits::MAX_SECTIONS)
+        .map(|i| ReadGap {
+            span: [4 * i, 4 * (i + 2)],
+            reason: GapKind::BoundaryContext,
+        })
+        .collect();
+    for count in [255, 256] {
+        assert_eq!(
+            ReadGap::validate_partial(&text, &gaps[..count]),
+            Ok(text.len())
+        );
+    }
+    assert!(ReadGap::validate_partial(&text, &gaps).is_err());
+    assert!(ReadGap::validate_partial(&text, &[]).is_err());
+    gaps.truncate(3);
+    gaps[2].reason = GapKind::SectionBudget;
+    for start in [8, 13] {
+        gaps[2].span = [start, text.len()];
+        assert!(ReadGap::validate_partial(&text, &gaps).is_err());
+    }
+    gaps[2].span = [12, text.len()];
+    assert_eq!(ReadGap::validate_partial(&text, &gaps), Ok(12));
+    gaps.swap(0, 1);
+    assert!(ReadGap::validate_partial(&text, &gaps).is_err());
 }
 
 #[test]

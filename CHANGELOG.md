@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rust clients can supply local evidence for each section and overlapping
   boundary window with `analyze_long_document_with_feedback`. The `serde`
   feature now reads as well as writes coverage gaps.
+- Clients restoring evidence can check document ranges, turn attribution
+  and partial coverage against the original UTF-8 input before attaching it.
 
 ## [0.12.2] - 2027-01-02
 

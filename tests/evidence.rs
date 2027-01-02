@@ -1,5 +1,6 @@
 use narrative_graph::{
-    analyze_document, CastMember, DocumentAnalysis, Language, LockState, Options,
+    analyze_document, analyze_names_and_dialogue, CastMember, DocumentAnalysis, Language,
+    LockState, NarrativeGraphError, Options,
 };
 
 fn member(id: &str, aliases: &[&str]) -> CastMember {
@@ -30,7 +31,7 @@ fn ids(doc: &DocumentAnalysis) -> Vec<&str> {
 }
 
 fn read(text: &str) -> DocumentAnalysis {
-    analyze_document(text, &Options::default()).unwrap()
+    with_cast(text, Vec::new())
 }
 
 fn with_cast(text: &str, cast: Vec<CastMember>) -> DocumentAnalysis {
@@ -38,7 +39,9 @@ fn with_cast(text: &str, cast: Vec<CastMember>) -> DocumentAnalysis {
         cast,
         ..Options::default()
     };
-    analyze_document(text, &options).unwrap()
+    let doc = analyze_document(text, &options).unwrap();
+    doc.validate_ranges(text).unwrap();
+    doc
 }
 
 fn who(doc: &DocumentAnalysis) -> Vec<Option<&str>> {
@@ -54,6 +57,82 @@ fn handovers(doc: &DocumentAnalysis) -> Vec<(&str, &str, &str)> {
         .iter()
         .map(|t| (t.giver.as_str(), t.receiver.as_str(), t.object.as_str()))
         .collect()
+}
+
+#[test]
+fn interrupted_answers_keep_tags_out_of_spoken_evidence() {
+    let text = "“Where do you work?” Ada asked.\n\n“At the Archive,” Ben said, “for nine years.”";
+    let mut doc = read(text);
+    let mut focused = analyze_names_and_dialogue(text, &Options::default()).unwrap();
+    focused.validate_ranges(text).unwrap();
+
+    let tag = doc.dialogue.lines[1].tag_span.unwrap();
+    doc.dialogue.responses[0].cue = tag;
+    assert!(doc.validate_ranges(text).is_err());
+
+    let reply = &mut focused.dialogue.lines[1];
+    assert_eq!(reply.spoken_spans.len(), 2);
+    reply.spoken_spans[0][1] = tag[1];
+    assert!(focused.validate_ranges(text).is_err());
+}
+
+#[test]
+fn only_the_full_read_can_anchor_responses_and_story_cues() {
+    let text = "“Where do you work?”\n\n“At the Archive.”";
+    let mut doc = read(text);
+    let mut focused = analyze_names_and_dialogue(text, &Options::default()).unwrap();
+    focused.validate_ranges(text).unwrap();
+    focused.dialogue.responses = doc.dialogue.responses.clone();
+    assert!(focused.validate_ranges(text).is_err());
+
+    let split_quote = [1, '“'.len_utf8()];
+    doc.story.turns[0].act_cue = Some(split_quote);
+    assert_eq!(
+        doc.validate_ranges(text),
+        Err(NarrativeGraphError::InvalidEvidenceSpan(split_quote))
+    );
+}
+
+#[test]
+fn attribution_confidence_accepts_only_finite_probabilities() {
+    let text = "“Why?” Marco asked.";
+    let mut doc = read(text);
+    for confidence in [0.0, 1.0] {
+        doc.dialogue.lines[0].confidence = Some(confidence);
+        doc.validate_ranges(text).unwrap();
+    }
+    for confidence in [-f32::EPSILON, 1.0 + f32::EPSILON, f32::NAN] {
+        doc.dialogue.lines[0].confidence = Some(confidence);
+        assert!(matches!(
+            doc.validate_ranges(text),
+            Err(NarrativeGraphError::InvalidEvidenceConfidence(_))
+        ));
+    }
+}
+
+#[test]
+fn link_endpoints_must_name_predicates_even_at_valid_utf8_offsets() {
+    let text = "Éva closed the gate.\n\nTherefore, René left.";
+    let mut doc = read(text);
+    let subject = [0, "Éva".len()];
+    doc.proposition_links[0].from = subject;
+    assert_eq!(
+        doc.validate_ranges(text),
+        Err(NarrativeGraphError::InvalidEvidenceSpan(subject))
+    );
+}
+
+#[test]
+fn lock_and_event_triggers_must_belong_to_their_own_occurrences() {
+    let text = "Elena locked the study door. Mr. Hale died.";
+    let mut doc = read(text);
+    let locked = doc.locks[0].trigger;
+    let died = doc.events[0].trigger;
+    doc.locks[0].trigger = died;
+    assert!(doc.validate_ranges(text).is_err());
+    doc.locks[0].trigger = locked;
+    doc.events[0].trigger = locked;
+    assert!(doc.validate_ranges(text).is_err());
 }
 
 #[test]
@@ -85,6 +164,7 @@ fn chinese_tags_cover_the_speaker_and_the_speech_verb() {
         ..Options::default()
     };
     let doc = analyze_document(text, &opts).unwrap();
+    doc.validate_ranges(text).unwrap();
     assert_eq!(
         speakers(&doc, text),
         [

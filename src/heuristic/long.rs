@@ -22,6 +22,11 @@ pub struct ReadLimits {
     pub max_sections: usize,
 }
 
+impl ReadLimits {
+    /// Hard ceiling for a scene, including one gap per seam and any omitted suffix.
+    pub const MAX_SECTIONS: usize = 256;
+}
+
 impl Default for ReadLimits {
     fn default() -> Self {
         Self {
@@ -54,6 +59,41 @@ pub enum GapKind {
 pub struct ReadGap {
     pub span: Span,
     pub reason: GapKind,
+}
+
+impl ReadGap {
+    /// Check the ordered gaps of a partial read and return the end of the read prefix.
+    /// Boundary gaps limit inference but can still contain observations.
+    ///
+    /// # Errors
+    ///
+    /// Rejects missing or excessive gaps, invalid UTF-8 ranges and misplaced budget cuts.
+    pub fn validate_partial(text: &str, gaps: &[Self]) -> Result<usize> {
+        if !(1..=ReadLimits::MAX_SECTIONS).contains(&gaps.len()) {
+            return Err(NarrativeGraphError::InvalidReadLimits);
+        }
+        let mut previous: Option<Span> = None;
+        for (i, gap) in gaps.iter().enumerate() {
+            let [start, end] = gap.span;
+            if start >= end
+                || text.get(start..end).is_none()
+                || previous.is_some_and(|span| span >= gap.span || span[1] > end)
+            {
+                return Err(NarrativeGraphError::InvalidEvidenceSpan(gap.span));
+            }
+            if gap.reason == GapKind::SectionBudget {
+                if end != text.len()
+                    || i + 1 != gaps.len()
+                    || previous.is_some_and(|span| span[1] > start)
+                {
+                    return Err(NarrativeGraphError::InvalidEvidenceSpan(gap.span));
+                }
+                return Ok(start);
+            }
+            previous = Some(gap.span);
+        }
+        Ok(text.len())
+    }
 }
 
 /// Scene-relative evidence and the limits on what it establishes.
@@ -115,11 +155,11 @@ pub fn section_ranges(
 ) -> Result<Vec<Span>> {
     context.proceed()?;
     if !(4..=TEXT_LIMIT).contains(&limits.section_bytes)
-        || !(1..=256).contains(&limits.max_sections)
+        || !(1..=ReadLimits::MAX_SECTIONS).contains(&limits.max_sections)
     {
         return Err(NarrativeGraphError::InvalidReadLimits);
     }
-    let ceiling = TEXT_LIMIT * 256;
+    let ceiling = TEXT_LIMIT * ReadLimits::MAX_SECTIONS;
     if text.len() > ceiling {
         return Err(NarrativeGraphError::TextTooLong {
             length: text.len(),
