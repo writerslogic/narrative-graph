@@ -22,6 +22,11 @@ pub struct ReadLimits {
     pub max_sections: usize,
 }
 
+impl ReadLimits {
+    /// Hard ceiling for a scene, including one gap per seam and any omitted suffix.
+    pub const MAX_SECTIONS: usize = 256;
+}
+
 impl Default for ReadLimits {
     fn default() -> Self {
         Self {
@@ -35,7 +40,7 @@ impl Default for ReadLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Serialize),
+    derive(serde::Serialize, serde::Deserialize),
     serde(rename_all = "snake_case")
 )]
 pub enum GapKind {
@@ -46,10 +51,49 @@ pub enum GapKind {
 
 /// Missing or context-dependent evidence at a section boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct ReadGap {
     pub span: Span,
     pub reason: GapKind,
+}
+
+impl ReadGap {
+    /// Check the ordered gaps of a partial read and return the end of the read prefix.
+    /// Boundary gaps limit inference but can still contain observations.
+    ///
+    /// # Errors
+    ///
+    /// Rejects missing or excessive gaps, invalid UTF-8 ranges and misplaced budget cuts.
+    pub fn validate_partial(text: &str, gaps: &[Self]) -> Result<usize> {
+        if !(1..=ReadLimits::MAX_SECTIONS).contains(&gaps.len()) {
+            return Err(NarrativeGraphError::InvalidReadLimits);
+        }
+        let mut previous: Option<Span> = None;
+        for (i, gap) in gaps.iter().enumerate() {
+            let [start, end] = gap.span;
+            if start >= end
+                || text.get(start..end).is_none()
+                || previous.is_some_and(|span| span >= gap.span || span[1] > end)
+            {
+                return Err(NarrativeGraphError::InvalidEvidenceSpan(gap.span));
+            }
+            if gap.reason == GapKind::SectionBudget {
+                if end != text.len()
+                    || i + 1 != gaps.len()
+                    || previous.is_some_and(|span| span[1] > start)
+                {
+                    return Err(NarrativeGraphError::InvalidEvidenceSpan(gap.span));
+                }
+                return Ok(start);
+            }
+            previous = Some(gap.span);
+        }
+        Ok(text.len())
+    }
 }
 
 /// Scene-relative evidence and the limits on what it establishes.
@@ -111,11 +155,11 @@ pub fn section_ranges(
 ) -> Result<Vec<Span>> {
     context.proceed()?;
     if !(4..=TEXT_LIMIT).contains(&limits.section_bytes)
-        || !(1..=256).contains(&limits.max_sections)
+        || !(1..=ReadLimits::MAX_SECTIONS).contains(&limits.max_sections)
     {
         return Err(NarrativeGraphError::InvalidReadLimits);
     }
-    let ceiling = TEXT_LIMIT * 256;
+    let ceiling = TEXT_LIMIT * ReadLimits::MAX_SECTIONS;
     if text.len() > ceiling {
         return Err(NarrativeGraphError::TextTooLong {
             length: text.len(),
@@ -138,14 +182,7 @@ pub fn section_ranges(
             end
         } else if let Some(p) = passages[..boundary].last().filter(|p| p.span[1] >= min) {
             p.span[1]
-        } else if let Some(pos) = window
-            .rfind(
-                "
-
-",
-            )
-            .filter(|pos| start + pos + 2 >= min)
-        {
+        } else if let Some(pos) = window.rfind("\n\n").filter(|pos| start + pos + 2 >= min) {
             start + pos + 2
         } else {
             let sentences = segment::split_sentences(window, language_pack(opts.language, false));
@@ -202,6 +239,27 @@ pub fn analyze_long_document_in(
     LongReader::default().read(text, opts, context, passages, limits)
 }
 
+/// Supply corrections for each section and any overlapping boundary reads.
+///
+/// The callback receives the absolute byte offset, exact slice, and the incoming
+/// context with scene corrections localized to that slice. Return `None` to use
+/// it unchanged, or a replacement context with slice-relative coordinates.
+/// The callback also runs once for a scene that fits in a single read.
+///
+/// # Errors
+///
+/// Propagates callback and reader errors, including invalid local evidence.
+pub fn analyze_long_document_with_feedback<E: From<NarrativeGraphError>>(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+    passages: &[SourcePassage],
+    limits: ReadLimits,
+    feedback: impl FnMut(usize, &str, &Context) -> std::result::Result<Option<Context>, E>,
+) -> std::result::Result<LongDocument, E> {
+    LongReader::default().read_with(text, opts, context, passages, limits, feedback)
+}
+
 impl LongReader {
     /// Reuse a local analysis only when its text and incoming context still agree.
     /// A failed or cancelled read leaves the previous revision available.
@@ -217,12 +275,26 @@ impl LongReader {
         passages: &[SourcePassage],
         limits: ReadLimits,
     ) -> Result<LongDocument> {
+        self.read_with(text, opts, context, passages, limits, |_, _, _| Ok(None))
+    }
+
+    fn read_with<E: From<NarrativeGraphError>>(
+        &mut self,
+        text: &str,
+        opts: &Options,
+        context: &Context,
+        passages: &[SourcePassage],
+        limits: ReadLimits,
+        mut feedback: impl FnMut(usize, &str, &Context) -> std::result::Result<Option<Context>, E>,
+    ) -> std::result::Result<LongDocument, E> {
         context.proceed()?;
         confidence_threshold(opts)?;
         let sections = section_ranges(text, opts, context, passages, limits)?;
         context.validate(text)?;
         if text.len() <= limits.section_bytes {
-            let document = analyze_document_in(text, opts, context)?;
+            let input = feedback(0, text, context)?;
+            context.proceed()?;
+            let document = analyze_document_in(text, opts, input.as_ref().unwrap_or(context))?;
             context.proceed()?;
             self.sections.clear();
             self.seams.clear();
@@ -249,7 +321,9 @@ impl LongReader {
         for (index, &range @ [start, end]) in sections.iter().enumerate() {
             context.proceed()?;
             let part = &text[start..end];
-            let local = learned.localize(context, range)?;
+            let local = context.localize(&learned, range)?;
+            let local = feedback(start, part, &local)?.unwrap_or(local);
+            context.proceed()?;
             let cached = self.sections.get(index).filter(|entry| {
                 self.options.as_ref() == Some(opts)
                     && self.policy == Some(limits)
@@ -287,29 +361,41 @@ impl LongReader {
             if let Some(scene) = &mut combined {
                 let prior = &scene.propositions[prior_count..];
                 let section_changed = cached.is_none();
-                let links =
-                    if !prior_changed && !section_changed && self.starts.get(index) == Some(&start)
-                    {
-                        self.seams[index - 1].clone()
-                    } else {
-                        boundary_links(
-                            text,
-                            start,
-                            previous..end,
-                            limits.section_bytes,
-                            prior,
-                            &graph.propositions,
-                            |offset, window| {
-                                context.proceed()?;
-                                let frame = next
-                                    .last()
-                                    .map_or(context, |entry: &Arc<Section>| &entry.input);
-                                let bounded =
-                                    frame.localize(context, [offset, offset + window.len()])?;
-                                analyze_document_in(window, opts, &bounded)
-                            },
-                        )?
-                    };
+                let links = if !prior_changed
+                    && !section_changed
+                    && self.starts.get(index) == Some(&start)
+                {
+                    self.seams[index - 1].clone()
+                } else {
+                    boundary_links::<E>(
+                        text,
+                        start,
+                        previous..end,
+                        limits.section_bytes,
+                        prior,
+                        &graph.propositions,
+                        |offset, window| {
+                            context.proceed()?;
+                            let frame = next
+                                .last()
+                                .map_or(context, |entry: &Arc<Section>| &entry.input);
+                            // A seam may cut a valid section correction. Only that
+                            // optional read is skipped. Invalid feedback still fails.
+                            let bounded =
+                                match context.localize(frame, [offset, offset + window.len()]) {
+                                    Err(
+                                        NarrativeGraphError::InvalidEvidenceSpan(_)
+                                        | NarrativeGraphError::InvalidReaderEvidence,
+                                    ) => return Ok(None),
+                                    result => result?,
+                                };
+                            let input = feedback(offset, window, &bounded)?;
+                            context.proceed()?;
+                            let local = input.as_ref().unwrap_or(&bounded);
+                            Ok(Some(analyze_document_in(window, opts, local)?))
+                        },
+                    )?
+                };
                 seams.push(links.clone());
                 scene.proposition_links.extend(links);
                 prior_count = scene.propositions.len();
@@ -405,15 +491,15 @@ fn append(graph: &mut DocumentAnalysis, mut next: DocumentAnalysis) {
 
 // Re-read only the seam. The same predicate can acquire a different speaker,
 // modality or actor with more context, so compare both complete endpoints.
-fn boundary_links(
+fn boundary_links<E: From<NarrativeGraphError>>(
     text: &str,
     cut: usize,
     sections: std::ops::Range<usize>,
     limit: usize,
     before: &[Proposition],
     after: &[Proposition],
-    read: impl FnOnce(usize, &str) -> Result<DocumentAnalysis>,
-) -> Result<Vec<PropositionLink>> {
+    read: impl FnOnce(usize, &str) -> std::result::Result<Option<DocumentAnalysis>, E>,
+) -> std::result::Result<Vec<PropositionLink>, E> {
     let Some(left) = before.iter().max_by_key(|p| p.predicate) else {
         return Ok(Vec::new());
     };
@@ -443,12 +529,8 @@ fn boundary_links(
         .filter(|p| start <= p.span[0] && p.span[1] <= end)
         .map(|p| (p.predicate, p))
         .collect::<BTreeMap<_, _>>();
-    let mut joint = match read(start, &text[start..end]) {
-        Err(
-            NarrativeGraphError::InvalidEvidenceSpan(_)
-            | NarrativeGraphError::InvalidReaderEvidence,
-        ) => return Ok(Vec::new()),
-        result => result?,
+    let Some(mut joint) = read(start, &text[start..end])? else {
+        return Ok(Vec::new());
     };
     rebase(&mut joint, &mut [], &text[start..end], start)?;
     let matches = joint

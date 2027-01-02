@@ -97,7 +97,7 @@ impl DocumentAnalysis {
         text: &str,
         decisions: &'a [IdentityDecision<'a>],
     ) -> Result<Vec<ClaimContext<'a>>> {
-        let checked = self.proposition_evidence(text, &[])?;
+        self.checked_predicates(text)?;
         let mut assignments = BTreeMap::new();
         for decision in decisions {
             if decision.surface.is_empty()
@@ -130,8 +130,7 @@ impl DocumentAnalysis {
                 .or_insert(entity);
         }
         let mut scopes = BTreeMap::<Span, Scope<'_>>::new();
-        for edge in checked.relations {
-            let link = edge.link;
+        for link in &self.proposition_links {
             if link.kind == PropositionLinkKind::Content {
                 let parent = scopes.entry(link.from).or_default();
                 parent.disputed |= attach(&mut parent.content, link);
@@ -159,9 +158,8 @@ impl DocumentAnalysis {
             end = end.max(span[1]);
             *prefix = end;
         }
-        let mut claims = Vec::with_capacity(checked.propositions.len());
-        for item in checked.propositions {
-            let p = item.proposition;
+        let mut claims = Vec::with_capacity(self.propositions.len());
+        for p in &self.propositions {
             let [a, b] = p.predicate;
             let mut width = usize::MAX;
             let mut voice = None;

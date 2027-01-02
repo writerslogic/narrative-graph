@@ -688,6 +688,14 @@ An English read learns from previous sections. Joint windows around a cut supply
 links only when both predicates and their attributes still agree with their owners.
 Identity, relationships and aggregates are reconciled in scene coordinates.
 
+When feedback is available only for individual sections, use
+`analyze_long_document_with_feedback`. The callback receives a UTF-8 byte
+offset, the exact source slice and its incoming context. Clone that context
+to add local corrections, or return `Ok(None)` to keep it. Boundary windows
+overlap the adjacent sections. A callback error rejects the whole read.
+If a boundary window would cut a valid correction, Graph omits that window's
+links and reports the section gap.
+
 A gap identifies omitted bytes, a split token or uncertain context. Independent
 observations can still be shown under partial coverage. Exclude gaps from negative
 evidence and completeness decisions. Each section owns its own occurrences.

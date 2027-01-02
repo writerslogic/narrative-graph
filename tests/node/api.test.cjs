@@ -603,3 +603,24 @@ test('scene turns index one document in UTF-16 after supplementary characters', 
   assert.equal(turn.disputedVoice, false)
   assert.equal(scene.document.story.voices[turn.voice].mode, 'direct_speech')
 })
+
+test('scene speaker feedback keeps absolute UTF-16 offsets beyond the first section', async () => {
+  const { analyzeSceneNapi } = await import('../../index.mjs')
+  const lead = '🦊.'
+  const prefix = lead + ' '.repeat(1024 * 1024 - Buffer.byteLength(lead) - 2) + '\n\n'
+  const text = prefix + 'Nora and Elena met Victor by the gate.\n\n“It is late.”\n\n“Go home,” said Elena.'
+  const start = text.indexOf('“It is late.”')
+  const quote = [start, start + '“It is late.”'.length]
+  const scene = await analyzeSceneNapi(text, null, {
+    speakers: [{ quote, speaker: 'Victor', confidence: 1 }],
+  })
+  assert.deepEqual(scene.sections, [[0, prefix.length], [prefix.length, text.length]])
+  assert.ok(scene.gaps.some(({ reason, span: [a, b] }) =>
+    reason === 'boundary_context' && 0 <= a && a < prefix.length && prefix.length < b && b <= text.length
+  ))
+  const [turn] = scene.turns
+  const line = scene.document.dialogue.lines[turn.line]
+  assert.deepEqual(line.spokenSpans, [quote])
+  assert.equal(turn.speaker, 'victor')
+  assert.equal(line.confidence, 1)
+})
