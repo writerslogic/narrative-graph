@@ -12,6 +12,7 @@
 mod english;
 
 use crate::error::{check_text_len, Result};
+use crate::text::LetterRuns;
 use crate::types::Language;
 use std::fmt;
 use std::str::FromStr;
@@ -121,7 +122,7 @@ pub struct PosSpan {
     /// none. English gives nouns and names `Number`; adjectives `Degree` (`Pos`, `Cmp`, `Sup`) and
     /// adverbs `Cmp` or `Sup`; verbs and auxiliaries `VerbForm` with `Tense`, `Mood`, `Number` and
     /// `Person` where the form shows them. A bare verb that could be an imperative or a present
-    /// tense carries none.
+    /// tense carries none. Empty when features were omitted by [`tag_without_features`].
     pub feats: String,
 }
 
@@ -179,11 +180,40 @@ pub fn support(language: &str) -> Option<PosQuality> {
 /// [`NarrativeGraphError::TextTooLong`](crate::NarrativeGraphError::TextTooLong) when `text` is
 /// longer than [`TEXT_LIMIT`](crate::error::TEXT_LIMIT) bytes, whatever the language.
 pub fn tag(text: &str, language: &str) -> Result<PosTagging> {
+    tag_text(text, language, true, LetterRuns::default())
+}
+
+/// As [`tag`], but returns an empty [`PosSpan::feats`] on every token.
+///
+/// # Errors
+///
+/// Rejects text longer than [`TEXT_LIMIT`](crate::error::TEXT_LIMIT).
+pub fn tag_without_features(text: &str, language: &str) -> Result<PosTagging> {
+    tag_text(text, language, false, LetterRuns::default())
+}
+
+impl crate::WordBoundaries<'_> {
+    /// [`tag_without_features`] using the editor's word boundaries.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the tagger's input length check.
+    pub fn tag_without_features(&self, language: &str) -> Result<PosTagging> {
+        tag_text(self.text, language, false, self.runs())
+    }
+}
+
+fn tag_text(
+    text: &str,
+    language: &str,
+    features: bool,
+    runs: LetterRuns<'_>,
+) -> Result<PosTagging> {
     check_text_len(text)?;
     Ok(match support(language) {
         Some(quality) => PosTagging::Tagged {
             quality,
-            spans: english::tag(text),
+            spans: english::tag(text, features, runs),
         },
         None => PosTagging::Unsupported,
     })
@@ -325,12 +355,47 @@ mod tests {
     }
 
     #[test]
+    fn omitting_features_and_reusing_partial_word_boundaries_preserves_tags() {
+        let text =
+            "Rose left. A rose fell. 🦊 “Don't go,” Éva said. She re-entered Room42 at 3:10 p.m.";
+        let mut expected = tag(text, "en-GB").unwrap();
+        let PosTagging::Tagged { spans, .. } = &mut expected else {
+            unreachable!()
+        };
+        assert!(spans.iter().any(|s| !s.feats.is_empty()));
+        for span in spans {
+            span.feats.clear();
+        }
+        let mut at = 0;
+        let hints = [
+            "Ro", "se", "left", "rose", "Don't", "Éva", "said", "re", "entered", "Room", "3:10",
+            "p.m.",
+        ]
+        .map(|word| {
+            let start = at + text[at..].find(word).unwrap();
+            at = start + word.len();
+            [start, at]
+        });
+        let input = crate::WordBoundaries::new(text, hints).unwrap();
+        assert_eq!(tag_without_features(text, "en-GB").unwrap(), expected);
+        assert_eq!(input.tag_without_features("en-GB").unwrap(), expected);
+        assert_eq!(
+            input.tag_without_features("fr").unwrap(),
+            PosTagging::Unsupported
+        );
+    }
+
+    #[test]
     fn text_limit_accepts_the_limit_and_rejects_one_over() {
         for length in [TEXT_LIMIT - 1, TEXT_LIMIT] {
             assert_eq!(spans(&" ".repeat(length)), [], "{length}");
         }
         for language in ["en", "fr"] {
             let error = tag(&" ".repeat(TEXT_LIMIT + 1), language).unwrap_err();
+            assert_eq!(
+                tag_without_features(&" ".repeat(TEXT_LIMIT + 1), language).unwrap_err(),
+                error
+            );
             assert_eq!(
                 error,
                 NarrativeGraphError::TextTooLong {

@@ -2,7 +2,7 @@
 
 use super::failure;
 use super::offsets::Utf16Offsets;
-use crate::pos::{tag, PosQuality, PosTagging};
+use crate::pos::{self, PosQuality, PosTagging};
 use napi_derive::napi;
 
 #[napi(object)]
@@ -24,17 +24,30 @@ pub struct NapiPosTagging {
     pub spans: Vec<NapiPosSpan>,
 }
 
-/// English only: any other BCP 47 `language` returns `{ status: "unsupported" }`.
+/// English only. Other languages return `{ status: "unsupported", spans: [] }`.
 #[napi]
 pub fn tag_parts_of_speech(text: String, language: String) -> napi::Result<NapiPosTagging> {
-    let PosTagging::Tagged { quality, spans } = tag(&text, &language).map_err(failure)? else {
+    to_napi_tagging(&text, pos::tag(&text, &language).map_err(failure)?)
+}
+
+/// Return the same tags and ranges with empty feature strings.
+#[napi]
+pub fn tag_without_features(text: String, language: String) -> napi::Result<NapiPosTagging> {
+    to_napi_tagging(
+        &text,
+        pos::tag_without_features(&text, &language).map_err(failure)?,
+    )
+}
+
+fn to_napi_tagging(text: &str, result: PosTagging) -> napi::Result<NapiPosTagging> {
+    let PosTagging::Tagged { quality, spans } = result else {
         return Ok(NapiPosTagging {
             status: "unsupported".to_string(),
             quality: None,
             spans: Vec::new(),
         });
     };
-    let offsets = Utf16Offsets::new(&text)?;
+    let offsets = Utf16Offsets::new(text)?;
     let quality = match quality {
         PosQuality::Approximate => "approximate",
     };

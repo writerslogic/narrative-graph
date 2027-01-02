@@ -19,14 +19,35 @@ pub fn analyze(text: &str, options_json: Option<String>) -> Result<String, JsErr
     run(text, options_json.as_deref()).map_err(|e| JsError::new(&e))
 }
 
+fn encode<T: serde::Serialize>(result: crate::Result<T>) -> Result<String, JsError> {
+    let value = result.map_err(|e| JsError::new(&e.to_string()))?;
+    serde_json::to_string(&value).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Read just the name and spoken ranges as JSON with UTF-8 byte offsets.
+#[wasm_bindgen(js_name = analyzeNamesAndSpeech)]
+pub fn analyze_names_and_speech(
+    text: &str,
+    options_json: Option<String>,
+) -> Result<String, JsError> {
+    let options = parse_options(options_json.as_deref()).map_err(|e| JsError::new(&e))?;
+    encode(crate::analyze_names_and_speech(text, &options))
+}
+
 /// Tags every token of `text` with a Universal Dependencies part of speech and returns the
 /// `PosTagging` as a JSON string: `{"status":"tagged","quality":"approximate","spans":[...]}` with
 /// UTF-8 byte offsets, or `{"status":"unsupported"}` for any language but English.
 #[cfg(feature = "pos")]
 #[wasm_bindgen]
 pub fn tag_parts_of_speech(text: &str, language: &str) -> Result<String, JsError> {
-    let tagging = crate::pos::tag(text, language).map_err(|e| JsError::new(&e.to_string()))?;
-    serde_json::to_string(&tagging).map_err(|e| JsError::new(&e.to_string()))
+    encode(crate::pos::tag(text, language))
+}
+
+/// As `tag_parts_of_speech`, returning an empty `feats` string for each token.
+#[cfg(feature = "pos")]
+#[wasm_bindgen]
+pub fn tag_without_features(text: &str, language: &str) -> Result<String, JsError> {
+    encode(crate::pos::tag_without_features(text, language))
 }
 
 #[cfg(test)]

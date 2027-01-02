@@ -33,6 +33,18 @@ fn a_damaged_or_missing_model_is_an_error_unless_it_is_not_wanted() {
         let errors = String::from_utf8(failed.stderr).unwrap();
         assert!(errors.contains("--graph-only"), "{errors}");
         assert!(!document(model, &["--names-dialogue-only"]).status.success());
+        let spans = document(model, &["--names-speech-only"]);
+        assert!(
+            spans.status.success(),
+            "{}",
+            String::from_utf8_lossy(&spans.stderr)
+        );
+        let expected =
+            narrative_graph::analyze_names_and_speech(TEXT, &Default::default()).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<narrative_graph::NamesAndSpeech>(&spans.stdout).unwrap(),
+            expected
+        );
     }
     let alone = document(Path::new("off"), &[]);
     assert!(alone.status.success() && !alone.stdout.is_empty());
@@ -40,5 +52,10 @@ fn a_damaged_or_missing_model_is_an_error_unless_it_is_not_wanted() {
         assert!(document(&folder, more).status.success(), "{more:?}");
     }
     assert_eq!(document(&folder, &["--graph-only"]).stdout, alone.stdout);
+    assert!(
+        !document(&folder, &["--names-speech-only", "--names-dialogue-only"])
+            .status
+            .success()
+    );
     std::fs::remove_dir_all(folder).unwrap();
 }

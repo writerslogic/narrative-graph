@@ -527,6 +527,20 @@ units. Supplied evidence is converted the other way, and a span that splits a
 character throws. Cached series chapters keep only the offsets their evidence
 uses.
 
+## Names and spoken ranges
+
+The `NamesAndSpeech` scope keeps name revision and quotation reconstruction.
+It skips the second speaker model, listener inference and speech pronoun
+linking. The resolver still appends embedded quotes. Script cues and the
+sentence-opener filter run before the reader projects name mentions and
+the spoken parts of each line. Consumers that need attributed dialogue
+must request `NamesAndDialogue` or the full document.
+
+`WordBoundaries` validates source offsets once. The name reader, pronoun
+scanner, description scanner, word counts and built-in English tagger can
+skip the interiors of supplied ASCII letter runs. The reader checks joins
+and punctuation itself, including when a caller supplies only part of a word.
+
 ## Part-of-speech tagging (`src/pos.rs`, `pos` feature)
 
 `pos::tag(text, language) -> Result<PosTagging>` returns `PosTagging::Tagged { quality, spans }`
@@ -534,6 +548,11 @@ with one `PosSpan { start, end, upos, feats }` per token (UTF-8 byte offsets on 
 spans in order, together covering every non-whitespace character), or `PosTagging::Unsupported`.
 `pos::support(language)` answers without tagging. Text over `TEXT_LIMIT` bytes is
 `TextTooLong` in every language. The tagger is not used by the extractor.
+
+The English tagger tokenizes into a single buffer, counts capitalization
+across the document and tags each sentence separately. Lowercase ASCII
+spellings borrow the input. `pos::tag_without_features` keeps the same
+token spans and UPOS labels while skipping feature calculation.
 
 Languages: English only, `PosQuality::Approximate`. `language` is a BCP 47 tag or a name
 `Language::from_tag` reads; anything else, and Spanish, Portuguese, Italian, German, French and

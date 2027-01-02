@@ -560,7 +560,7 @@ pub(super) fn observe_text(register: &mut Register, text: &str, pack: &LanguageP
         }
         let named = entities::mentions_for_register(sent_text, pack);
         let mentions: Vec<_> = named.iter().filter(|m| !quotes.inside(m.start)).collect();
-        let pronouns: Vec<_> = entities::extract_pronouns(sent_text, pack)
+        let pronouns: Vec<_> = entities::extract_pronouns(sent_text, pack, Default::default())
             .into_iter()
             .filter(|p| !quotes.inside(p.start))
             .map(|p| (p.text, p.start))

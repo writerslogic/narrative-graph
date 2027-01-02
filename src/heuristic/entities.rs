@@ -11,6 +11,7 @@ pub(super) mod variants;
 use super::dialogue::quotes::QuoteMap;
 use super::pack::{eq_ci, lists, LanguagePack};
 use super::segment;
+use crate::text::LetterRuns;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -33,7 +34,7 @@ pub struct EntityCandidate {
 pub fn extract_entities(text: &str, aliases: &BTreeMap<String, String>) -> Vec<EntityCandidate> {
     let pack = &super::pack::ENGLISH;
     let quotes = QuoteMap::default();
-    let mut entities = named_mentions(text, aliases, pack, &quotes);
+    let mut entities = named_mentions(text, aliases, pack, &quotes, LetterRuns::default());
     entities.extend(resolve_pronouns(text, pack, &entities));
     entities.sort_by_key(|m| m.start);
     entities
@@ -41,7 +42,7 @@ pub fn extract_entities(text: &str, aliases: &BTreeMap<String, String>) -> Vec<E
 
 // Learn the register from source spellings before aliases or pronouns change a name.
 pub fn mentions_for_register(text: &str, pack: &LanguagePack) -> Vec<EntityCandidate> {
-    extract_capitalized_entities(text, pack)
+    extract_capitalized_entities(text, pack, LetterRuns::default())
 }
 
 pub(super) fn named_mentions(
@@ -49,8 +50,9 @@ pub(super) fn named_mentions(
     aliases: &BTreeMap<String, String>,
     pack: &LanguagePack,
     quotes: &QuoteMap,
+    runs: LetterRuns<'_>,
 ) -> Vec<EntityCandidate> {
-    let mut entities = extract_capitalized_entities(text, pack);
+    let mut entities = extract_capitalized_entities(text, pack, runs);
     for entity in &mut entities {
         if let Some(canonical) = aliases.get(&entity.text) {
             entity.normalized = canonical.clone();
@@ -463,7 +465,11 @@ fn join_monikers(
     joined
 }
 
-fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCandidate> {
+fn extract_capitalized_entities(
+    text: &str,
+    pack: &LanguagePack,
+    runs: LetterRuns<'_>,
+) -> Vec<EntityCandidate> {
     let mut entities = Vec::new();
     let mut run = Run::default();
     let mut word_start = None;
@@ -472,7 +478,7 @@ fn extract_capitalized_entities(text: &str, pack: &LanguagePack) -> Vec<EntityCa
     let mut after_opener = false;
 
     let sentinel = std::iter::once((text.len(), ' '));
-    for (byte_pos, c) in text.char_indices().chain(sentinel) {
+    for (byte_pos, c) in runs.char_indices(text).chain(sentinel) {
         let dash =
             c == '-' && (text[..byte_pos].ends_with('-') || text[byte_pos + 1..].starts_with('-'));
         if !(c.is_whitespace() || dash || (is_separator(c) && !joins_name(text, byte_pos, c, pack)))
@@ -673,29 +679,21 @@ impl Pronoun {
     }
 }
 
-pub(super) fn extract_pronouns(text: &str, pack: &LanguagePack) -> Vec<Pronoun> {
-    let mut found = Vec::new();
-
-    let mut word_start: Option<usize> = None;
-    let sentinel = std::iter::once((text.len(), ' '));
-    for (byte_pos, c) in text.char_indices().chain(sentinel) {
-        if c.is_alphabetic() {
-            word_start.get_or_insert(byte_pos);
-            continue;
-        }
-        if let Some(start) = word_start.take() {
-            let word = &text[start..byte_pos];
-            if let Some(pronoun) = pack.pronouns.iter().find(|p| eq_ci(word, p)) {
-                found.push(Pronoun {
-                    text: pronoun,
-                    start,
-                    end: byte_pos,
-                });
-            }
-        }
-    }
-
-    found
+pub(super) fn extract_pronouns(
+    text: &str,
+    pack: &LanguagePack,
+    runs: LetterRuns<'_>,
+) -> Vec<Pronoun> {
+    runs.words(text, false)
+        .filter_map(|(start, word)| {
+            let pronoun = pack.pronouns.iter().find(|p| eq_ci(word, p))?;
+            Some(Pronoun {
+                text: pronoun,
+                start,
+                end: start + word.len(),
+            })
+        })
+        .collect()
 }
 
 fn resolve_pronouns(
@@ -703,7 +701,7 @@ fn resolve_pronouns(
     pack: &LanguagePack,
     mentions: &[EntityCandidate],
 ) -> Vec<EntityCandidate> {
-    extract_pronouns(text, pack)
+    extract_pronouns(text, pack, LetterRuns::default())
         .into_iter()
         .filter_map(|pronoun| {
             if mentions
@@ -734,23 +732,13 @@ pub(super) fn personal_mentions(
     quotes: &QuoteMap,
 ) -> Vec<EntityCandidate> {
     let mut found = Vec::new();
-    let mut word_start: Option<usize> = None;
-    let sentinel = std::iter::once((text.len(), ' '));
-    for (byte_pos, c) in text.char_indices().chain(sentinel) {
-        if c.is_alphabetic() {
-            word_start.get_or_insert(byte_pos);
-            continue;
-        }
-        let Some(start) = word_start.take() else {
-            continue;
-        };
-        let word = &text[start..byte_pos];
+    for (start, word) in LetterRuns::default().words(text, false) {
         if lists(forms, word) && !quotes.inside(start) {
             found.push(EntityCandidate {
                 text: word.to_string(),
                 normalized: identity.to_string(),
                 start,
-                end: byte_pos,
+                end: start + word.len(),
                 pronoun: true,
                 quoted: false,
                 supplied: None,

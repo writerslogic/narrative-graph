@@ -6,9 +6,9 @@ use narrative_graph::heuristic::{
 };
 use narrative_graph::{
     analyze_document_in, analyze_document_with_syntax_in, analyze_names_and_dialogue_in,
-    extract_candidate_triples, DocumentAnalysis, Language, Options, ReaderEvidence,
-    ResolvedAddressee, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage, SyntaxInference,
-    SyntaxToken,
+    analyze_names_and_speech_in, extract_candidate_triples, DocumentAnalysis, Language, Options,
+    ReaderEvidence, ResolvedAddressee, ResolvedMention, ResolvedSpeaker, Selection, SourcePassage,
+    SyntaxInference, SyntaxToken,
 };
 mod ask;
 mod export;
@@ -84,6 +84,11 @@ struct DocumentArgs {
     /// Read only character mentions and attributed dialogue
     #[arg(long, conflicts_with_all = ["ask", "syntax", "parse_local", "resolution", "speaker_candidates"])]
     names_dialogue_only: bool,
+
+    /// Read just the UTF-8 byte ranges of names and spoken passages, without a model
+    #[arg(long, conflicts_with_all = ["names_dialogue_only", "ask", "syntax", "parse_local", "resolution", "speaker_candidates", "reader_evidence", "passages"])]
+    #[cfg_attr(feature = "model", arg(conflicts_with = "dialogue_model"))]
+    names_speech_only: bool,
 
     /// Language of the text
     #[arg(long, value_enum, default_value_t = Lang::English)]
@@ -323,6 +328,7 @@ fn main() -> anyhow::Result<()> {
         let DocumentArgs {
             input,
             names_dialogue_only,
+            names_speech_only,
             language,
             selection,
             resolved,
@@ -354,6 +360,11 @@ fn main() -> anyhow::Result<()> {
             ..Options::default()
         };
         let mut out = BufWriter::new(io::stdout().lock());
+        if names_speech_only {
+            let context = resolved_context(read_resolved(resolved.as_deref())?, threads);
+            let result = analyze_names_and_speech_in(&text, &options, &context)?;
+            return write_json_line(&mut out, &result);
+        }
         // The model server, the external reader and the parser are measured with Graph alone.
         #[cfg(feature = "model")]
         let automatic = options.language == Language::English

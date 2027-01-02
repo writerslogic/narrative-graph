@@ -19,6 +19,7 @@ export {
   analyzeReaderDialogueNapi,
   readerQuestionsNapi,
   analyzeNamesAndDialogueNapi,
+  analyzeNamesAndSpeechNapi,
   analyzeDocumentWithSyntaxNapi,
   analyzeNapi,
   extractAggregatesNapi,
@@ -27,6 +28,7 @@ export {
   speakerAnswers,
   speakerQuestions,
   tagPartsOfSpeech,
+  tagWithoutFeatures,
 } from './native.js'
 
 export type { SpeakerAnalysis } from './bindings/SpeakerAnalysis'
@@ -74,6 +76,7 @@ export type {
   NapiLockEvidence,
   NapiMentionEvidence,
   NapiMovement,
+  NapiNamesAndSpeech,
   NapiNamesDialogueAnalysis,
   NapiOptions,
   NapiPossession,

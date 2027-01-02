@@ -33,9 +33,9 @@ mod words;
 use crate::types::{
     AggregateTriple, Analysis, AttributeEvidence, CharacterMention, CharacterProfile, Conflict,
     Dialogue, DocumentAnalysis, EventCandidate, FactEvidence, FactOccurrence, Factuality,
-    KnowledgeFact, Language, LockEvidence, MentionEvidence, MentionKind, NamesDialogueAnalysis,
-    Options, Polarity, Proposition, PropositionLink, RelationshipState, Selection,
-    TransferEvidence, TripleCandidate,
+    KnowledgeFact, Language, LockEvidence, MentionEvidence, MentionKind, NamesAndSpeech,
+    NamesDialogueAnalysis, Options, Polarity, Proposition, PropositionLink, RelationshipState,
+    Selection, TransferEvidence, TripleCandidate,
 };
 use crate::{NarrativeGraphError, Result, SyntaxInference, SyntaxToken};
 use dialogue::resolver::patterns::Mark;
@@ -217,6 +217,76 @@ pub fn analyze_names_and_dialogue_in(
     })
 }
 
+/// Read just the spans of name mentions and spoken passages, without attribution.
+///
+/// # Errors
+///
+/// Rejects invalid options and oversized text.
+pub fn analyze_names_and_speech(text: &str, opts: &Options) -> Result<NamesAndSpeech> {
+    analyze_names_and_speech_in(text, opts, &Context::default())
+}
+
+/// Read name and spoken spans using the same evidence and cancellation policy
+/// as [`analyze_names_and_dialogue_in`]. Interrupted lines retain each spoken part.
+///
+/// # Errors
+///
+/// Rejects invalid options, source evidence, cancellation or oversized text.
+pub fn analyze_names_and_speech_in(
+    text: &str,
+    opts: &Options,
+    context: &Context,
+) -> Result<NamesAndSpeech> {
+    names_and_speech(WordTable::new(text), opts, context)
+}
+
+impl crate::WordBoundaries<'_> {
+    /// [`analyze_names_and_speech_in`] using the editor's word boundaries.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid options, source evidence or cancellation.
+    pub fn analyze_names_and_speech_in(
+        &self,
+        opts: &Options,
+        context: &Context,
+    ) -> Result<NamesAndSpeech> {
+        names_and_speech(WordTable::with_runs(self.text, self.runs()), opts, context)
+    }
+}
+
+fn names_and_speech(
+    words: WordTable<'_>,
+    opts: &Options,
+    context: &Context,
+) -> Result<NamesAndSpeech> {
+    let document = read_scoped(
+        words,
+        opts,
+        context,
+        None,
+        Resolution::default(),
+        QuoteMerging::default(),
+        false,
+        None,
+        DocumentScope::NamesAndSpeech,
+        None,
+    )?;
+    let names = document
+        .mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Name)
+        .map(|m| m.span)
+        .collect();
+    let spoken = document
+        .dialogue
+        .spoken_passages()
+        .map(|(span, _)| span)
+        .collect();
+    context.proceed()?;
+    Ok(NamesAndSpeech { names, spoken })
+}
+
 /// Run the document reader with a fixed identity decoder for comparison.
 #[doc(hidden)]
 pub fn analyze_document_with_resolution(
@@ -369,6 +439,13 @@ enum DocumentScope {
     Full,
     Evidence,
     NamesAndDialogue,
+    NamesAndSpeech,
+}
+
+impl DocumentScope {
+    fn names_only(self) -> bool {
+        matches!(self, Self::NamesAndDialogue | Self::NamesAndSpeech)
+    }
 }
 
 #[cfg(test)]
@@ -389,7 +466,7 @@ fn analyze_document_with_scope(
     scope: DocumentScope,
 ) -> Result<DocumentAnalysis> {
     read_scoped(
-        text,
+        WordTable::new(text),
         opts,
         context,
         syntax,
@@ -404,7 +481,7 @@ fn analyze_document_with_scope(
 
 #[allow(clippy::too_many_arguments)]
 fn read_scoped(
-    text: &str,
+    words: WordTable<'_>,
     opts: &Options,
     context: &Context,
     syntax: Option<(events::DependencyForest<'_>, SyntaxInference)>,
@@ -430,7 +507,7 @@ fn read_scoped(
         hypotheses: (trace.is_some() || discovery).then(ResolutionTrace::default),
         ..DocumentEvidence::default()
     };
-    let words = WordTable::new(text);
+    let text = words.text();
     let mut emitted = collect_candidates(&words, opts, context, Some(&mut evidence))?;
     context.proceed()?;
     for mention in &mut evidence.mentions {
@@ -504,6 +581,12 @@ fn read_scoped(
         emitted.retain(|Emitted { candidate, .. }| {
             !dropped.contains(&candidate.subject) && !dropped.contains(&candidate.object)
         });
+    }
+    if scope == DocumentScope::NamesAndSpeech {
+        context.proceed()?;
+        return Ok(document);
+    }
+    if opts.language == Language::English {
         // Weighing leaves a line unnamed when nobody is likely enough, and guessing from turns then
         // is wrong more often than right.
         if !evidence.weighed {
@@ -624,7 +707,7 @@ pub fn analyze_reader_dialogue_in(
 ) -> Result<crate::ReaderDialogue> {
     let mut reports = BTreeMap::new();
     let document = read_scoped(
-        text,
+        WordTable::new(text),
         opts,
         context,
         None,
@@ -861,9 +944,7 @@ fn collect_candidates(
     context.proceed()?;
     let opts = &*entities::identities::with_cast(opts);
     let documented = evidence.is_some();
-    let names_only = evidence
-        .as_ref()
-        .is_some_and(|e| e.scope == DocumentScope::NamesAndDialogue);
+    let names_only = evidence.as_ref().is_some_and(|e| e.scope.names_only());
     let found = if opts.language == Language::Chinese {
         chinese::read(text, opts, evidence)
             .into_iter()
@@ -1055,9 +1136,7 @@ fn collect_document(
     mut evidence: Option<&mut DocumentEvidence>,
 ) -> Result<Vec<Found>> {
     let text = words.text();
-    let names_only = evidence
-        .as_ref()
-        .is_some_and(|e| e.scope == DocumentScope::NamesAndDialogue);
+    let names_only = evidence.as_ref().is_some_and(|e| e.scope.names_only());
     if let Some(out) = evidence
         .as_deref_mut()
         .and_then(|e| e.observations.as_mut())
@@ -1117,26 +1196,28 @@ fn collect_document(
             evidence.merging,
         ));
         dialogue::resolver::resolve(words, document, opts, context, &mut mentions, evidence)?;
-        let supplied = context.supplied(
-            opts,
-            || evidence.characters.clone(),
-            mentions.iter().flatten(),
-        );
-        if opts.language == Language::English && evidence.merging.reconstructs() {
-            read_people(
-                text,
+        if evidence.scope != DocumentScope::NamesAndSpeech {
+            let supplied = context.supplied(
                 opts,
-                document,
-                &mut mentions,
-                evidence,
-                &supplied,
-                pack,
-                context.threads(text),
-            )?;
-            read_speech_pronouns(text, document, &mut mentions, evidence, pack);
-            evidence.weighed = true;
-        } else {
-            supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
+                || evidence.characters.clone(),
+                mentions.iter().flatten(),
+            );
+            if opts.language == Language::English && evidence.merging.reconstructs() {
+                read_people(
+                    text,
+                    opts,
+                    document,
+                    &mut mentions,
+                    evidence,
+                    &supplied,
+                    pack,
+                    context.threads(text),
+                )?;
+                read_speech_pronouns(text, document, &mut mentions, evidence, pack);
+                evidence.weighed = true;
+            } else {
+                supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
+            }
         }
         if !names_only {
             let lines = &evidence.dialogue.lines;
@@ -1232,7 +1313,7 @@ fn collect_document(
         }
     }
     if let Some(evidence) = evidence {
-        if !revised {
+        if !revised && evidence.scope != DocumentScope::NamesAndSpeech {
             supplied.attribute(&mut evidence.dialogue.lines, &evidence.joins);
         }
     }

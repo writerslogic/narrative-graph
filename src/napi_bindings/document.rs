@@ -9,8 +9,8 @@ use crate::types::{
     MentionEvidence, NamesDialogueAnalysis, Proposition, PropositionArgument,
 };
 use crate::{
-    analyze_document_with_syntax_in, AttributionSource, ReaderAnswer, ReaderEvidence,
-    ReaderIdentity, ReaderQuote, SyntaxInference, SyntaxToken,
+    analyze_document_with_syntax_in, analyze_names_and_speech_in, AttributionSource, ReaderAnswer,
+    ReaderEvidence, ReaderIdentity, ReaderQuote, SyntaxInference, SyntaxToken,
 };
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Task};
@@ -364,6 +364,26 @@ pub fn analyze_names_and_dialogue_napi(
     Ok(to_napi_names_dialogue(result, &offsets))
 }
 
+/// Name mentions and spoken passages as half-open UTF-16 ranges.
+/// Spoken passages exclude interleaved dialogue tags.
+#[napi]
+pub fn analyze_names_and_speech_napi(
+    text: String,
+    opts: Option<NapiOptions>,
+    evidence: Option<NapiResolvedEvidence>,
+) -> napi::Result<NapiNamesAndSpeech> {
+    crate::error::check_text_len(&text).map_err(failure)?;
+    let options = to_options(opts)?;
+    let context = to_context(&text, evidence)?;
+    let result = analyze_names_and_speech_in(&text, &options, &context).map_err(failure)?;
+    let offsets = Utf16Offsets::new(&text)?;
+    let convert = |span| offsets.pair(span);
+    Ok(NapiNamesAndSpeech {
+        names: result.names.into_iter().map(convert).collect(),
+        spoken: result.spoken.into_iter().map(convert).collect(),
+    })
+}
+
 #[napi(object)]
 pub struct NapiSyntaxToken {
     #[napi(ts_type = "[number, number]")]
@@ -442,6 +462,14 @@ pub struct NapiDocumentAnalysis {
 pub struct NapiNamesDialogueAnalysis {
     pub mentions: Vec<NapiCharacterMention>,
     pub dialogue: NapiDialogue,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct NapiNamesAndSpeech {
+    #[napi(ts_type = "Array<[number, number]>")]
+    pub names: Vec<[u32; 2]>,
+    #[napi(ts_type = "Array<[number, number]>")]
+    pub spoken: Vec<[u32; 2]>,
 }
 
 #[napi(object)]

@@ -2,6 +2,7 @@ mod links;
 use super::{
     entities::{coreference::Document, identities, kinds::classify},
     read_scoped, Context, DocumentScope, Extra, QuoteMerging, Resolution, ResolutionTrace,
+    WordTable,
 };
 use crate::{DocumentAnalysis, Options, Result};
 pub use links::{LinkBasis, PronounObservation, PronounShape};
@@ -54,7 +55,7 @@ pub fn analyze_with_identities_in(
 ) -> Result<IdentityEvidence> {
     let mut observations = Vec::new();
     let document = read_scoped(
-        text,
+        WordTable::new(text),
         opts,
         context,
         None,

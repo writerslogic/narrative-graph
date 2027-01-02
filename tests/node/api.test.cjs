@@ -108,6 +108,26 @@ test('names and dialogue mode preserves linked mentions and spoken spans', async
   assert.deepEqual(Object.keys(focused).sort(), ['dialogue', 'mentions'])
 })
 
+test('name and speech ranges omit pronouns and interleaved tags in UTF-16', async () => {
+  const { analyzeNamesAndSpeechNapi } = require('../../index.js')
+  const { analyzeNamesAndDialogueNapi, analyzeNamesAndSpeechNapi: esmRead } = await import('../../index.mjs')
+  const text = '😀. Mr. Hale waved. He met Nora. “Dev, hurry,” said Nora, “or we’ll miss it.”'
+  const { mentions, dialogue } = analyzeNamesAndDialogueNapi(text)
+  assert.ok(mentions.some(({ kind }) => kind === 'pronoun'))
+  const ranges = analyzeNamesAndSpeechNapi(text)
+  assert.deepEqual(ranges, {
+    names: mentions.filter(({ kind }) => kind === 'name').map(({ span }) => span),
+    spoken: dialogue.lines.flatMap(({ spokenSpans }) => spokenSpans),
+  })
+  const slice = (span) => text.slice(...span)
+  assert.ok(ranges.names.map(slice).includes('Nora'))
+  assert.deepEqual(ranges.spoken.map(slice), ['“Dev, hurry,”', '“or we’ll miss it.”'])
+  assert.deepEqual(esmRead(text), ranges)
+  assert.throws(() => esmRead(text, { selection: 'all' }), /Unknown selection/)
+  const mentionsInsideEmoji = [{ span: [1, 2], name: 'Nora', confidence: 1 }]
+  assert.throws(() => esmRead(text, undefined, { mentions: mentionsInsideEmoji }), /Invalid evidence span/)
+})
+
 test('series replacement keeps stable IDs and chapter-relative UTF-16 spans', () => {
   const series = new NarrativeSeries({ aliases: { 'Mr Hale': 'hale', 'Arthur Hale': 'hale' } })
   const text = '😀. Mr. Hale met Nora.'
@@ -473,8 +493,8 @@ test('a refresh reads changed chapters and returns the graph difference', () => 
 })
 
 test('part-of-speech tags carry UTF-16 ranges and refuse unsupported languages', async () => {
-  const { tagPartsOfSpeech } = require('../../index.js')
-  const { tagPartsOfSpeech: esmTag } = await import('../../index.mjs')
+  const { tagPartsOfSpeech, tagWithoutFeatures } = require('../../index.js')
+  const { tagPartsOfSpeech: esmTag, tagWithoutFeatures: esmLean } = await import('../../index.mjs')
   const text = '🙂 Zoë’s café isn’t open.'
   const tagged = tagPartsOfSpeech(text, 'en')
   assert.equal(tagged.status, 'tagged')
@@ -494,10 +514,16 @@ test('part-of-speech tags carry UTF-16 ranges and refuse unsupported languages',
   )
   assert.equal(tagged.spans[3].feats, 'Number=Sing')
   assert.deepEqual(esmTag(text, 'en'), tagged)
+  assert.deepEqual(tagWithoutFeatures(text, 'en'), esmLean(text, 'en'))
+  assert.deepEqual(esmLean(text, 'en'), {
+    ...tagged,
+    spans: tagged.spans.map((span) => ({ ...span, feats: '' })),
+  })
   const unsupported = tagPartsOfSpeech(text, 'fr')
   assert.equal(unsupported.status, 'unsupported')
   assert.equal(unsupported.quality ?? undefined, undefined)
   assert.deepEqual(unsupported.spans, [])
+  assert.deepEqual(esmLean(text, 'fr'), unsupported)
 })
 
 test('story evidence maps scenes, states and address to UTF-16', async () => {

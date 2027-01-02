@@ -17,7 +17,7 @@ use crate::heuristic::entities::kinds::{self, Kind};
 use crate::heuristic::entities::{self, names, EntityCandidate};
 use crate::heuristic::pack::{lists, ENGLISH};
 use crate::heuristic::words::WordTable;
-use crate::heuristic::DocumentEvidence;
+use crate::heuristic::{DocumentEvidence, DocumentScope};
 use crate::{CharacterProfile, DialogueLine, Gender, Options, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -837,7 +837,8 @@ pub(crate) fn resolve(
         }
     }
 
-    if evidence.merging.reconstructs() {
+    // Embedded lines are still appended below, even for the span-only projection.
+    if evidence.merging.reconstructs() && evidence.scope != DocumentScope::NamesAndSpeech {
         let joins = crate::heuristic::names_to_join(
             words,
             options,

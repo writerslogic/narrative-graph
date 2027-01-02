@@ -56,7 +56,7 @@ npm install narrative-graph
 
 ```toml
 [dependencies]
-narrative-graph = "0.11"
+narrative-graph = "0.12.2"
 ```
 
 It needs Node.js 18+ or Rust 1.77+. Prebuilt Node binaries cover macOS and Windows (x64, arm64) and Linux (x64, arm64, on musl or glibc 2.35 and newer).
@@ -164,6 +164,9 @@ See [the evaluation](./docs/EVALUATION.md) for every test.
 | `analyze(text, &Options)` | All three from one pass |
 | `analyze_document(text, &Options)` | Everything under [What It Extracts](#what-it-extracts) |
 | `analyze_names_and_dialogue(text, &Options)` | Mentions and dialogue lines only |
+| `analyze_names_and_speech(text, &Options)` | UTF-8 ranges of names and spoken passages, with a separate range for each part of an interrupted line |
+| `WordBoundaries::new(text, words)` | Reuse an editor's word offsets for names, speech and English tags |
+| `pos::tag_without_features(text, language)` | Token ranges and part-of-speech tags with empty feature strings (feature `pos`) |
 | `read_document(text, &Options, Context)` | `analyze_document` with the installed dialogue model (feature `model`) |
 | `Options` | `aliases`, `cast`, `separate`, `min_confidence`, `rejections`, `ontology`, `selection` and `language` |
 | `Context` | What the caller already knows: the narrator, resolved identities, speakers, a thread limit and a cancellation flag |
@@ -185,6 +188,8 @@ See [the evaluation](./docs/EVALUATION.md) for every test.
 | `readDocument(text, opts?, evidence?)` | The full analysis with the dialogue model, on the worker pool |
 | `analyzeDocumentNapi(text, opts?, evidence?)` | The full analysis without the model |
 | `analyzeNamesAndDialogueNapi(text, opts?, evidence?)` | Mentions and dialogue lines only |
+| `analyzeNamesAndSpeechNapi(text, opts?, evidence?)` | UTF-16 ranges of names and spoken passages |
+| `tagPartsOfSpeech(text, language)`, `tagWithoutFeatures(text, language)` | English part-of-speech tags with or without grammatical features |
 | `extractCandidateTriplesNapi`, `extractAggregatesNapi`, `findConflictsNapi`, `analyzeNapi` | Relations, as in Rust |
 | `analyzeAsyncNapi`, `analyzeDocumentAsyncNapi` | The same on the worker pool |
 | `speakerQuestions`, `speakerAnswers` | Ask about uncertain speakers, and turn the reply into `evidence` |
@@ -201,6 +206,7 @@ Spans in Node are UTF-16 offsets, so `text.slice(span[0], span[1])` is the evide
 ```bash
 cargo install narrative-graph --features cli,model
 narrative-graph document chapter.txt
+narrative-graph document chapter.txt --names-speech-only
 narrative-graph extract chapter.txt --min-confidence 0.6 --format json
 narrative-graph extract chapter.txt --format dot | dot -Tsvg > graph.svg
 narrative-graph extract 紅樓夢.txt --language chinese

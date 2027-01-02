@@ -4,6 +4,8 @@
 use super::{PosSpan, Upos};
 use crate::heuristic::pack::ENGLISH;
 use crate::heuristic::segment::split_sentences;
+use crate::text::LetterRuns;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -382,19 +384,38 @@ fn case_of(word: &str) -> Case {
     }
 }
 
-struct Token {
+struct Token<'a> {
     start: usize,
     end: usize,
     /// Lowercase, with typographic apostrophes as `'`.
-    lower: String,
+    lower: Cow<'a, str>,
     kind: Kind,
     case: Case,
     /// At a sentence start or after an opening quote or bracket, where a capital says nothing.
     initial: bool,
+    sentence_end: bool,
     tags: Tags,
     default: Upos,
     forms: u16,
     tag: Upos,
+}
+
+impl<'a> Token<'a> {
+    fn new(surface: &str, start: usize, kind: Kind, lower: Cow<'a, str>) -> Self {
+        Self {
+            start,
+            end: start + surface.len(),
+            lower,
+            kind,
+            case: case_of(surface),
+            initial: false,
+            sentence_end: false,
+            tags: Tags::default(),
+            default: Upos::X,
+            forms: 0,
+            tag: Upos::X,
+        }
+    }
 }
 
 fn is_apostrophe(c: char) -> bool {
@@ -493,19 +514,33 @@ fn opens(c: char) -> bool {
 const APOSTROPHE_WORDS: [&str; 5] = ["em", "cause", "til", "bout", "round"];
 
 /// Clitics split from the word before them, as Universal Dependencies English does.
-const CLITICS: [&str; 6] = ["'s", "'d", "'m", "'re", "'ve", "'ll"];
+const CLITICS: [&str; 7] = ["n't", "'s", "'d", "'m", "'re", "'ve", "'ll"];
 
-fn normalize(surface: &str) -> String {
-    surface
-        .chars()
-        .map(|c| if is_apostrophe(c) { '\'' } else { c })
-        .flat_map(char::to_lowercase)
-        .collect()
+fn normalize(surface: &str) -> Cow<'_, str> {
+    if surface.is_ascii() {
+        return if surface.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Owned(surface.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(surface)
+        };
+    }
+    Cow::Owned(
+        surface
+            .chars()
+            .map(|c| if is_apostrophe(c) { '\'' } else { c })
+            .flat_map(char::to_lowercase)
+            .collect(),
+    )
 }
 
 /// Splits one sentence into tokens, with offsets relative to the whole text.
-fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
-    let mut spans: Vec<(usize, usize, Kind)> = Vec::new();
+fn tokenize<'a>(
+    sentence: &'a str,
+    offset: usize,
+    out: &mut Vec<Token<'a>>,
+    hints: &mut LetterRuns<'_>,
+) {
+    let first = out.len();
     let mut at = 0;
     while let Some(c) = sentence[at..].chars().next() {
         if c.is_whitespace() {
@@ -514,7 +549,11 @@ fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
         }
         let start = at;
         if c.is_alphanumeric() {
-            let end = word_end(sentence, at);
+            let seed = hints
+                .end_at(offset + start)
+                .filter(|&end| end <= offset + sentence.len())
+                .map_or(start, |end| end - offset);
+            let end = word_end(sentence, start, seed);
             let end = attach_period(sentence, start, end);
             let end = attach_dropped_g(sentence, start, end);
             let kind = if c.is_numeric() {
@@ -522,7 +561,7 @@ fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
             } else {
                 Kind::Word
             };
-            split_clitics(sentence, start, end, kind, &mut spans);
+            split_clitics(&sentence[start..end], offset + start, kind, out);
             at = end;
             continue;
         }
@@ -537,7 +576,13 @@ fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
             });
             if let Some(word) = word {
                 at += c.len_utf8() + word.len();
-                spans.push((start, at, Kind::Word));
+                let surface = &sentence[start..at];
+                out.push(Token::new(
+                    surface,
+                    offset + start,
+                    Kind::Word,
+                    normalize(surface),
+                ));
                 continue;
             }
         }
@@ -573,36 +618,30 @@ fn tokenize(sentence: &str, offset: usize, out: &mut Vec<Token>) {
         } else {
             Kind::Symbol
         };
-        spans.push((start, at, kind));
+        let surface = &sentence[start..at];
+        out.push(Token::new(
+            surface,
+            offset + start,
+            kind,
+            normalize(surface),
+        ));
     }
 
-    for (index, &(start, end, kind)) in spans.iter().enumerate() {
-        let surface = &sentence[start..end];
-        let previous = index
-            .checked_sub(1)
-            .map(|i| &sentence[spans[i].0..spans[i].1]);
-        let first_word = spans[..index]
-            .iter()
-            .all(|&(_, _, kind)| matches!(kind, Kind::Punct | Kind::Symbol));
-        let initial = first_word
-            || previous.is_some_and(|p| {
-                p.chars().next().is_some_and(opens)
-                    || p == ":"
-                    || p.ends_with(['—', '–'])
-                    || (p == "\"" || p == "'") && opens_straight(sentence, spans[index - 1].0)
-            });
-        out.push(Token {
-            start: offset + start,
-            end: offset + end,
-            lower: normalize(surface),
-            kind,
-            case: case_of(surface),
-            initial,
-            tags: Tags::default(),
-            default: Upos::X,
-            forms: 0,
-            tag: Upos::X,
-        });
+    let mut first_word = true;
+    let mut initial = true;
+    for token in &mut out[first..] {
+        token.initial = initial;
+        first_word &= matches!(token.kind, Kind::Punct | Kind::Symbol);
+        let start = token.start - offset;
+        let surface = &sentence[start..token.end - offset];
+        initial = first_word
+            || surface.chars().next().is_some_and(opens)
+            || surface == ":"
+            || surface.ends_with(['—', '–'])
+            || matches!(surface, "\"" | "'") && opens_straight(sentence, start);
+    }
+    if let Some(last) = out[first..].last_mut() {
+        last.sentence_end = true;
     }
 }
 
@@ -616,10 +655,11 @@ fn opens_straight(sentence: &str, at: usize) -> bool {
 
 /// The end of the word starting at `start`: letters and digits, the marks that extend them, and
 /// apostrophes, hyphens and number separators between them.
-fn word_end(sentence: &str, start: usize) -> usize {
-    let mut end = start;
-    let mut previous: Option<char> = None;
-    let mut segment = 0usize;
+fn word_end(sentence: &str, start: usize, mut end: usize) -> usize {
+    let seed = &sentence[start..end];
+    let mut previous = seed.chars().next_back();
+    // Only one-letter segments can continue through an initialism's period.
+    let mut segment = seed.chars().take(2).count();
     loop {
         let mut chars = sentence[end..].chars();
         let Some(c) = chars.next() else { break };
@@ -695,62 +735,55 @@ fn attach_dropped_g(sentence: &str, start: usize, end: usize) -> usize {
     {
         return end;
     }
-    let lower = word.to_lowercase();
-    let full = format!("{lower}g");
-    let known = lower.len() >= 4
-        && lower.ends_with("in")
-        && analyze(&full).is_some_and(|e| e.forms & ING != 0 || e.default == Upos::Pron);
-    if known {
+    let mut full = word.to_lowercase();
+    if full.len() < 4 || !full.ends_with("in") {
+        return end;
+    }
+    full.push('g');
+    if analyze(&full).is_some_and(|e| e.forms & ING != 0 || e.default == Upos::Pron) {
         after
     } else {
         end
     }
 }
 
+fn clitic(word: &str) -> Option<&'static str> {
+    match word {
+        "cannot" => Some("not"),
+        "gonna" | "wanna" => Some("na"),
+        "gotta" => Some("ta"),
+        _ => CLITICS
+            .iter()
+            .copied()
+            .find(|&c| word.len() > c.len() && word.ends_with(c)),
+    }
+}
+
 /// Splits `n't`, `'s`, `'ll` and the like from a word, and `cannot`, `gonna`, `wanna` and `gotta`
 /// into two words, as Universal Dependencies English does.
-fn split_clitics(
-    sentence: &str,
-    start: usize,
-    end: usize,
-    kind: Kind,
-    spans: &mut Vec<(usize, usize, Kind)>,
-) {
-    let mut tail = Vec::new();
-    let mut end_of_head = end;
-    loop {
-        let head = &sentence[start..end_of_head];
-        let lower = normalize(head);
-        let split = if lower.ends_with("n't") && lower.chars().count() > 3 {
-            head.char_indices().rev().nth(2).map(|(i, _)| start + i)
-        } else if let Some(clitic) = CLITICS
-            .iter()
-            .find(|c| lower.ends_with(*c) && lower.len() > c.len())
-        {
-            let chars = clitic.chars().count();
-            head.char_indices()
-                .rev()
-                .nth(chars - 1)
-                .map(|(i, _)| start + i)
-        } else if matches!(lower.as_str(), "cannot" | "gonna" | "wanna" | "gotta") {
-            Some(start + 3)
-        } else {
-            None
+fn split_clitics<'a>(mut head: &'a str, start: usize, kind: Kind, out: &mut Vec<Token<'a>>) {
+    let mut lower = normalize(head);
+    let first = out.len();
+    while let Some(suffix) = clitic(&lower) {
+        // The normalized suffix is ASCII, but the original apostrophe can span several bytes.
+        let Some((at, _)) = head.char_indices().rev().nth(suffix.len() - 1) else {
+            break;
         };
-        match split {
-            Some(at) if at > start => {
-                tail.push((at, end_of_head, Kind::Word));
-                if matches!(lower.as_str(), "cannot" | "gonna" | "wanna" | "gotta") {
-                    end_of_head = at;
-                    break;
-                }
-                end_of_head = at;
-            }
-            _ => break,
+        out.push(Token::new(
+            &head[at..],
+            start + at,
+            Kind::Word,
+            Cow::Borrowed(suffix),
+        ));
+        head = &head[..at];
+        let len = lower.len() - suffix.len();
+        match &mut lower {
+            Cow::Borrowed(s) => *s = &s[..len],
+            Cow::Owned(s) => s.truncate(len),
         }
     }
-    spans.push((start, end_of_head, kind));
-    spans.extend(tail.into_iter().rev());
+    out.push(Token::new(head, start, kind, lower));
+    out[first..].reverse();
 }
 
 /// How often a word is written in lowercase, and capitalized away from a sentence start.
@@ -760,8 +793,8 @@ struct Uses {
     capitalized: u32,
 }
 
-fn lexical(token: &Token, uses: &HashMap<String, Uses>) -> Entry {
-    let word = token.lower.as_str();
+fn lexical(token: &Token, uses: &HashMap<Cow<'_, str>, Uses>) -> Entry {
+    let word = token.lower.as_ref();
     match token.kind {
         Kind::Punct => return Entry::only(Upos::Punct),
         Kind::Symbol if word == "&" => return Entry::only(Upos::Cconj),
@@ -848,40 +881,50 @@ fn open_tags() -> Tags {
 }
 
 /// Tags every token of `text`.
-pub(super) fn tag(text: &str) -> Vec<PosSpan> {
-    let sentences = split_sentences(text, &ENGLISH);
+pub(super) fn tag(text: &str, features: bool, mut hints: LetterRuns<'_>) -> Vec<PosSpan> {
     let mut tokens = Vec::new();
-    let mut uses: HashMap<String, Uses> = HashMap::new();
-    for &(sentence, offset) in &sentences {
-        tokens.clear();
-        tokenize(sentence, offset, &mut tokens);
-        for token in tokens.iter().filter(|t| t.kind == Kind::Word) {
-            let entry = match token.case {
-                Case::Lower => &mut uses.entry(token.lower.clone()).or_default().lowercase,
-                Case::Title if !token.initial => {
-                    &mut uses.entry(token.lower.clone()).or_default().capitalized
-                }
-                _ => continue,
-            };
-            *entry = entry.saturating_add(1);
-        }
+    for (sentence, offset) in split_sentences(text, &ENGLISH) {
+        tokenize(sentence, offset, &mut tokens, &mut hints);
     }
-    let mut spans = Vec::new();
-    for &(sentence, offset) in &sentences {
-        tokens.clear();
-        tokenize(sentence, offset, &mut tokens);
-        tag_sentence(&mut tokens, &uses);
-        spans.extend((0..tokens.len()).map(|i| PosSpan {
-            start: tokens[i].start,
-            end: tokens[i].end,
-            upos: tokens[i].tag,
-            feats: features(&tokens, i).to_string(),
+    let mut uses: HashMap<Cow<'_, str>, Uses> = HashMap::new();
+    for token in tokens.iter().filter(|t| t.kind == Kind::Word) {
+        let capitalized = match token.case {
+            Case::Lower => false,
+            Case::Title if !token.initial => true,
+            _ => continue,
+        };
+        let counts = match &token.lower {
+            Cow::Borrowed(word) => uses.entry(Cow::Borrowed(word)).or_default(),
+            Cow::Owned(word) => match uses.get_mut(word.as_str()) {
+                Some(counts) => counts,
+                None => uses.entry(Cow::Owned(word.clone())).or_default(),
+            },
+        };
+        let count = if capitalized {
+            &mut counts.capitalized
+        } else {
+            &mut counts.lowercase
+        };
+        *count = count.saturating_add(1);
+    }
+    let mut spans = Vec::with_capacity(tokens.len());
+    for sentence in tokens.split_inclusive_mut(|token| token.sentence_end) {
+        tag_sentence(sentence, &uses);
+        spans.extend(sentence.iter().enumerate().map(|(i, token)| PosSpan {
+            start: token.start,
+            end: token.end,
+            upos: token.tag,
+            feats: if features {
+                token_features(sentence, i).to_owned()
+            } else {
+                String::new()
+            },
         }));
     }
     spans
 }
 
-fn tag_sentence(tokens: &mut [Token], uses: &HashMap<String, Uses>) {
+fn tag_sentence(tokens: &mut [Token], uses: &HashMap<Cow<'_, str>, Uses>) {
     for token in tokens.iter_mut() {
         let entry = lexical(token, uses);
         token.tags = entry.tags;
@@ -972,13 +1015,13 @@ fn determines(token: &Token) -> bool {
 
 fn is_subject(token: &Token) -> bool {
     token.tag == Upos::Pron && among(&SUBJECTS, &token.lower)
-        || token.tag == Upos::Pron && matches!(token.lower.as_str(), "that" | "which" | "this")
+        || token.tag == Upos::Pron && matches!(token.lower.as_ref(), "that" | "which" | "this")
 }
 
 fn is_plural(token: &Token) -> bool {
     token.forms & PLURAL != 0
         || matches!(
-            token.lower.as_str(),
+            token.lower.as_ref(),
             "people" | "children" | "men" | "women" | "police" | "feet" | "teeth" | "mice"
         )
 }
@@ -999,10 +1042,10 @@ fn clause_boundary(token: &Token) -> bool {
     matches!(token.tag, Upos::Cconj | Upos::Sconj)
         || token.kind == Kind::Punct
             && matches!(
-                token.lower.as_str(),
+                token.lower.as_ref(),
                 "," | ";" | ":" | "—" | "–" | "--" | "\"" | "“" | "”" | "(" | ")"
             )
-        || token.tag == Upos::Pron && matches!(token.lower.as_str(), "that" | "who" | "which")
+        || token.tag == Upos::Pron && matches!(token.lower.as_ref(), "that" | "who" | "which")
 }
 
 /// Whether the clause around token `i` already has a finite verb before it.
@@ -1027,7 +1070,7 @@ fn after_adverbs(t: &[Token], i: usize) -> Option<usize> {
 }
 
 fn negation(token: &Token) -> bool {
-    token.tag == Upos::Part && matches!(token.lower.as_str(), "not" | "n't")
+    token.tag == Upos::Part && matches!(token.lower.as_ref(), "not" | "n't")
 }
 
 fn next_is_nominal(t: &[Token], i: usize) -> bool {
@@ -1079,8 +1122,8 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
     let token = &t[i];
     let previous = i.checked_sub(1).map(|j| &t[j]);
     let next = t.get(i + 1);
-    let next_lower = next.map_or("", |n| n.lower.as_str());
-    let word = token.lower.as_str();
+    let next_lower = next.map_or("", |n| n.lower.as_ref());
+    let word = token.lower.as_ref();
     if token.tags.has(Upos::Propn) && token.tags.has(Upos::Adj) && token.case == Case::Title {
         return Some(if next.is_some_and(|n| n.tag == Upos::Noun) {
             Upos::Adj
@@ -1219,7 +1262,7 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
             }
         }
         "no" => match next {
-            Some(n) if matches!(n.lower.as_str(), "longer" | "more" | "less" | "better") => {
+            Some(n) if matches!(n.lower.as_ref(), "longer" | "more" | "less" | "better") => {
                 Upos::Adv
             }
             Some(n) if matches!(n.tag, Upos::Noun | Upos::Adj | Upos::Num) || n.lower == "one" => {
@@ -1265,7 +1308,7 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
                 previous.is_some_and(|p| among(&["very", "so", "too", "how", "as"], &p.lower));
             if degree
                 || next.is_some_and(|n| {
-                    n.forms & DEGREE != 0 || matches!(n.lower.as_str(), "more" | "less" | "too")
+                    n.forms & DEGREE != 0 || matches!(n.lower.as_ref(), "more" | "less" | "too")
                 })
             {
                 Upos::Adv
@@ -1307,7 +1350,7 @@ fn function_word(t: &[Token], i: usize) -> Option<Upos> {
                 Upos::Verb
             } else if next.is_some_and(|n| {
                 matches!(n.tag, Upos::Adp | Upos::Adv)
-                    || matches!(n.lower.as_str(), "now" | "here" | "there" | "away" | "back")
+                    || matches!(n.lower.as_ref(), "now" | "here" | "there" | "away" | "back")
             }) {
                 Upos::Adv
             } else {
@@ -1438,7 +1481,7 @@ fn clitic_s(t: &[Token], i: usize) -> Upos {
     }
     if matches!(previous.tag, Upos::Pron | Upos::Adv)
         || matches!(
-            previous.lower.as_str(),
+            previous.lower.as_ref(),
             "there" | "here" | "where" | "what" | "who" | "how" | "that" | "it"
         )
     {
@@ -1452,7 +1495,7 @@ fn clitic_s(t: &[Token], i: usize) -> Upos {
         && !t.get(i + 2).is_some_and(|after| after.tag == Upos::Noun);
     if participle
         || matches!(
-            next.lower.as_str(),
+            next.lower.as_ref(),
             "been" | "not" | "n't" | "going" | "got"
         )
         || matches!(next.tag, Upos::Det | Upos::Adv)
@@ -1483,7 +1526,7 @@ fn existential_there(t: &[Token], i: usize) -> bool {
             || next.lower == "'s"
             || among(&MODALS, &next.lower)
             || matches!(
-                next.lower.as_str(),
+                next.lower.as_ref(),
                 "seem"
                     | "seems"
                     | "seemed"
@@ -1533,7 +1576,7 @@ fn perfect(t: &[Token], i: usize) -> bool {
 fn do_support(t: &[Token], i: usize) -> bool {
     let mut subject = false;
     for token in &t[i + 1..] {
-        if matches!(token.lower.as_str(), "not" | "n't") {
+        if matches!(token.lower.as_ref(), "not" | "n't") {
             return true;
         }
         if token.tag == Upos::Adv {
@@ -1557,7 +1600,7 @@ fn as_word(t: &[Token], i: usize) -> Upos {
     let Some(next) = t.get(i + 1) else {
         return Upos::Sconj;
     };
-    if matches!(next.lower.as_str(), "if" | "though") {
+    if matches!(next.lower.as_ref(), "if" | "though") {
         return Upos::Sconj;
     }
     if next.lower == "well" || previous.is_some_and(|p| p.lower == "such") {
@@ -1588,7 +1631,7 @@ fn like(t: &[Token], i: usize) -> Upos {
         is_subject(b)
             || b.tag == Upos::Aux
             || b.lower == "to" && b.tag == Upos::Part
-            || matches!(b.lower.as_str(), "not" | "n't")
+            || matches!(b.lower.as_ref(), "not" | "n't")
             || matches!(b.tag, Upos::Noun | Upos::Propn) && is_plural(b)
     });
     if verb_position {
@@ -1786,9 +1829,9 @@ fn open_class(t: &[Token], i: usize) -> Upos {
 }
 
 /// Universal Dependencies features that follow from a token's tag and form, in UD order, or `_`.
-fn features(t: &[Token], i: usize) -> &'static str {
+fn token_features(t: &[Token], i: usize) -> &'static str {
     let token = &t[i];
-    let word = token.lower.as_str();
+    let word = token.lower.as_ref();
     match token.tag {
         Upos::Noun if is_plural(token) => "Number=Plur",
         Upos::Noun => "Number=Sing",
@@ -1819,7 +1862,7 @@ enum Degree {
 }
 
 fn degree(token: &Token) -> Option<Degree> {
-    let word = token.lower.as_str();
+    let word = token.lower.as_ref();
     match word {
         "more" | "less" | "better" | "worse" | "further" | "farther" | "elder" | "later"
         | "earlier" | "sooner" => Some(Degree::Comparative),
@@ -1850,7 +1893,7 @@ fn base_features(t: &[Token], i: usize) -> &'static str {
 }
 
 fn auxiliary_features(t: &[Token], i: usize) -> &'static str {
-    match t[i].lower.as_str() {
+    match t[i].lower.as_ref() {
         "am" | "'m" => "Mood=Ind|Number=Sing|Person=1|Tense=Pres|VerbForm=Fin",
         "is" | "'s" | "has" | "does" => "Mood=Ind|Number=Sing|Person=3|Tense=Pres|VerbForm=Fin",
         "are" | "'re" => "Mood=Ind|Tense=Pres|VerbForm=Fin",
@@ -1924,11 +1967,36 @@ mod tests {
 
     fn words(text: &str) -> Vec<String> {
         let mut tokens = Vec::new();
-        tokenize(text, 0, &mut tokens);
+        tokenize(text, 0, &mut tokens, &mut LetterRuns::default());
         tokens
             .iter()
             .map(|t| text[t.start..t.end].to_string())
             .collect()
+    }
+
+    #[test]
+    fn stacked_clitics_keep_source_offsets_and_capital_context() {
+        let text = "… “İ’D’VE told May: \"WE’LL stay.\"";
+        let mut tokens = Vec::new();
+        tokenize(text, 0, &mut tokens, &mut LetterRuns::default());
+        let words = tokens
+            .iter()
+            .filter(|t| t.kind == Kind::Word)
+            .map(|t| (&text[t.start..t.end], t.lower.as_ref(), t.initial))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            words,
+            [
+                ("İ", "i\u{307}", true),
+                ("’D", "'d", false),
+                ("’VE", "'ve", false),
+                ("told", "told", false),
+                ("May", "may", false),
+                ("WE", "we", true),
+                ("’LL", "'ll", false),
+                ("stay", "stay", false),
+            ]
+        );
     }
 
     #[test]
