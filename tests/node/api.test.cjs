@@ -590,8 +590,13 @@ test('async document analysis applies exact addressee feedback and preserves exp
 
 test('scene turns index one document in UTF-16 after supplementary characters', async () => {
   const { analyzeSceneNapi } = await import('../../index.mjs')
-  const text = '🦊. Nora entered. “I am here,” Nora said.'
+  const text = '🦊 Nora was in the cellar. “I am here,” Nora said.'
   const scene = await analyzeSceneNapi(text)
+  const [state] = scene.document.propositions
+  assert.equal(text.slice(...state.predicate), 'was')
+  assert.deepEqual(state.arguments.map(a => [a.role, text.slice(...a.span)]), [
+    ['subject', 'Nora'], ['location', 'in the cellar'],
+  ])
   assert.equal(scene.schema, 1)
   assert.deepEqual(scene.sections, [[0, text.length]])
   assert.deepEqual(scene.gaps, [])

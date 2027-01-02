@@ -92,7 +92,7 @@ const WORDS: &[(Classes, &str)] = &[
         IRREGULAR_PAST,
         "became began blew broke came cut drew drove fell felt found gave got grew \
          heard hit kept knew laid lay led lost met paid ran rang rose awoke said sang \
-         sat saw shook slept spoke stood struck took thought threw woke went wrote",
+         sat saw shook slept spoke stood struck took thought threw woke went withdrew wrote",
     ),
     (BE, "am is are was were be been being"),
     (HAVE, "has have had"),

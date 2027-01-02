@@ -11,7 +11,7 @@ const TAG_WINDOW: usize = 512;
 const NAME_WINDOW: usize = 256;
 
 /// Whether a character can continue a word, including combining marks.
-fn word_char(c: char) -> bool {
+pub(crate) fn word_char(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_alphanumeric() || c == '_';
     }

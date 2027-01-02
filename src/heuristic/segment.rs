@@ -1,20 +1,60 @@
 use super::pack::{among, lists, LanguagePack, CARDINALS};
 
+pub(super) fn paragraphs(text: &str) -> impl Iterator<Item = [usize; 2]> + '_ {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        at += text[at..].find(|c: char| !c.is_whitespace())?;
+        let start = at;
+        let mut blank = false;
+        for line in text[start..].split_inclusive('\n') {
+            if line.trim().is_empty() {
+                blank = true;
+                break;
+            }
+            at += line.len();
+        }
+        if !blank {
+            at = text.len();
+        }
+        Some([start, start + text[start..at].trim_end().len()])
+    })
+}
+
 pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, usize)> {
-    let bytes = text.as_bytes();
-    let mut sentences = Vec::new();
+    sentences(text, pack).collect()
+}
+
+pub(super) fn sentences<'t, 'p>(
+    text: &'t str,
+    pack: &'p LanguagePack,
+) -> impl Iterator<Item = (&'t str, usize)> + 'p
+where
+    't: 'p,
+{
     let mut start = 0usize;
-    let mut i = 0usize;
+    std::iter::from_fn(move || {
+        while start < text.len() {
+            let (end, next) = sentence_end(text, pack, start);
+            let raw = &text[start..end];
+            start = next;
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return Some((trimmed, end - raw.trim_start().len()));
+            }
+        }
+        None
+    })
+}
+
+fn sentence_end(text: &str, pack: &LanguagePack, mut i: usize) -> (usize, usize) {
+    let bytes = text.as_bytes();
 
     while i < text.len() {
         if bytes[i] == b'\n' {
             if let Some(next) = unpunctuated_break(text, i) {
-                push_sentence(&mut sentences, text, start, i);
-                start = next;
-                i = next;
-            } else {
-                i += 1;
+                return (i, next);
             }
+            i = text.len() - text[i..].trim_start().len();
             continue;
         }
         if !matches!(bytes[i], b'.' | b'!' | b'?') {
@@ -46,33 +86,13 @@ pub fn split_sentences<'t>(text: &'t str, pack: &LanguagePack) -> Vec<(&'t str, 
         if (at_end || next_is_space)
             && is_boundary(text, run_start, run, closed_quote, j, at_end, pack)
         {
-            push_sentence(&mut sentences, text, start, j);
-            start = j;
-            while start < text.len() && text[start..].starts_with(char::is_whitespace) {
-                start += text[start..].chars().next().map_or(1, char::len_utf8);
-            }
-            i = start.max(j);
-            continue;
+            return (j, text.len() - text[j..].trim_start().len());
         }
 
         i = j.max(run_start + 1);
     }
 
-    push_sentence(&mut sentences, text, start, text.len());
-    sentences
-}
-
-fn push_sentence<'t>(out: &mut Vec<(&'t str, usize)>, text: &'t str, start: usize, end: usize) {
-    if start >= end {
-        return;
-    }
-    let raw = &text[start..end];
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    let offset = start + (raw.len() - raw.trim_start().len());
-    out.push((trimmed, offset));
+    (text.len(), text.len())
 }
 
 fn is_boundary(

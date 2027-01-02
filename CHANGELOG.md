@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.4] - 2027-01-02
+
+### Fixed
+
+- A leading pictograph no longer hides the subject of a location claim.
+  The reader also recognizes departures phrased with “withdrew”.
+
+### Added
+
+- Rust clients can review pronouns against a supplied cast with `CastReader`
+  and group observed names with optional context vectors using `group_mentions`.
+
 ## [0.12.3] - 2027-01-02
 
 ### Fixed

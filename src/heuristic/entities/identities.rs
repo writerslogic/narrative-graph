@@ -15,29 +15,33 @@ pub(crate) const FEMALE_TITLES: &[&str] = &[
     "mlle",
     "ms",
 ];
+pub(in crate::heuristic) fn shared_given_name(word: &str) -> &str {
+    match word {
+        "bill" | "will" => "william",
+        "bob" | "rob" | "bobby" => "robert",
+        "tom" | "tommy" => "thomas",
+        "dick" | "rick" => "richard",
+        "ned" => "edward",
+        "jim" | "jimmy" => "james",
+        "tony" => "anthony",
+        "lizzy" | "liz" => "elizabeth",
+        "kate" | "katie" => "catherine",
+        "maggie" | "meg" | "peggy" => "margaret",
+        _ => word,
+    }
+}
+
 const DIMINUTIVES: &[(&str, &str)] = &[
     ("mike", "michael"),
     ("mick", "michael"),
     ("jake", "jacob"),
-    ("bill", "william"),
-    ("will", "william"),
     ("willy", "william"),
-    ("bob", "robert"),
-    ("rob", "robert"),
-    ("bobby", "robert"),
-    ("tom", "thomas"),
-    ("tommy", "thomas"),
-    ("dick", "richard"),
-    ("rick", "richard"),
     ("harry", "henry"),
     ("hal", "henry"),
-    ("ned", "edward"),
     ("ted", "edward"),
     ("teddy", "edward"),
     ("jack", "john"),
     ("johnny", "john"),
-    ("jim", "james"),
-    ("jimmy", "james"),
     ("jem", "james"),
     ("joe", "joseph"),
     ("sam", "samuel"),
@@ -46,22 +50,14 @@ const DIMINUTIVES: &[(&str, &str)] = &[
     ("charlie", "charles"),
     ("fred", "frederick"),
     ("freddy", "frederick"),
-    ("tony", "anthony"),
     ("dan", "daniel"),
     ("pat", "patrick"),
-    ("lizzy", "elizabeth"),
     ("lizzie", "elizabeth"),
-    ("liz", "elizabeth"),
     ("betsy", "elizabeth"),
     ("bess", "elizabeth"),
     ("kitty", "catherine"),
-    ("kate", "catherine"),
-    ("katie", "catherine"),
     ("fanny", "frances"),
     ("jenny", "jane"),
-    ("maggie", "margaret"),
-    ("meg", "margaret"),
-    ("peggy", "margaret"),
     ("polly", "mary"),
     ("molly", "mary"),
     ("nell", "eleanor"),
@@ -243,7 +239,7 @@ pub(crate) fn full_given_name(word: &str) -> &str {
     DIMINUTIVES
         .iter()
         .find(|(short, _)| *short == word)
-        .map_or(word, |(_, full)| full)
+        .map_or_else(|| shared_given_name(word), |(_, full)| full)
 }
 
 pub(in crate::heuristic) fn claimants(
@@ -434,10 +430,7 @@ pub(crate) fn join_forcing(
         let Some(r) = r else { continue };
         by_name.entry(&r.name).or_default().push(i);
         if !r.male && !r.female {
-            let full = DIMINUTIVES
-                .iter()
-                .find(|(short, _)| *short == r.name)
-                .map_or(r.name.as_str(), |(_, full)| full);
+            let full = full_given_name(&r.name);
             by_full.entry(full).or_default().push(i);
         }
     }

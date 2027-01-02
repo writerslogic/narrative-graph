@@ -61,7 +61,7 @@ impl<'a> Page<'a> {
             starts: document.mentions.iter().map(|m| (m.span[0], m)).collect(),
             speech,
         };
-        page.paragraphs = paragraphs(text)
+        page.paragraphs = crate::heuristic::segment::paragraphs(text)
             .map(|span| Paragraph {
                 span,
                 sentences: page.sentences(span),
@@ -257,26 +257,6 @@ impl<'a> Page<'a> {
         }
         Some([sentence.words[index][0], sentence.words[last][1]])
     }
-}
-
-fn paragraphs(text: &str) -> impl Iterator<Item = Span> + '_ {
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        at += text[at..].find(|c: char| !c.is_whitespace())?;
-        let start = at;
-        let mut blank = false;
-        for line in text[start..].split_inclusive('\n') {
-            if line.trim().is_empty() {
-                blank = true;
-                break;
-            }
-            at += line.len();
-        }
-        if !blank {
-            at = text.len();
-        }
-        Some([start, start + text[start..at].trim_end().len()])
-    })
 }
 
 pub(super) fn word_start(text: &str, floor: usize, end: usize) -> usize {

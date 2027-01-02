@@ -1,7 +1,8 @@
 mod discovery;
 pub use discovery::{
-    analyze_with_identities_in, CandidateKind, IdentityCandidate, IdentityEvidence,
-    IdentityObservation, LinkBasis, PronounObservation, PronounShape,
+    analyze_with_identities_in, group_mentions, identity_tokens, CandidateKind, CastMention,
+    CastReader, CastReading, IdentityCandidate, IdentityEvidence, IdentityObservation, LinkBasis,
+    MentionGroup, PronounObservation, PronounShape,
 };
 mod long;
 #[cfg(feature = "serde")]

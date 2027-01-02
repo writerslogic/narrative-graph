@@ -56,7 +56,7 @@ npm install narrative-graph
 
 ```toml
 [dependencies]
-narrative-graph = "0.12.3"
+narrative-graph = "0.12.4"
 ```
 
 It needs Node.js 18+ or Rust 1.77+. Prebuilt Node binaries cover macOS and Windows (x64, arm64) and Linux (x64, arm64, on musl or glibc 2.35 and newer).
