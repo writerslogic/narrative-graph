@@ -54,6 +54,26 @@ fn assert_no_link(text: &str, kind: PropositionLinkKind) {
 
 #[test]
 fn localizes_open_class_predicates_and_their_grammatical_roles() {
+    let decorated = "👩‍👧 Zoë was in the cellar. Someone locked the door.";
+    let doc = read(decorated);
+    assert!(has(&doc, decorated, "was", SemanticRole::Subject, "Zoë"));
+    assert!(has(
+        &doc,
+        decorated,
+        "was",
+        SemanticRole::Location,
+        "in the cellar"
+    ));
+    doc.validate_ranges(decorated).unwrap();
+    let departure = "Zoë withdrew from the cellar.";
+    assert!(has(
+        &read(departure),
+        departure,
+        "withdrew",
+        SemanticRole::Source,
+        "the cellar"
+    ));
+
     let text = "The purple shed collapsed after the bell rang. The latch was uncrimped by Selma. Selma reknurled the dial with a brass file. A painted wooden ladder lay against the wall.";
     let doc = read(text);
     assert_eq!(

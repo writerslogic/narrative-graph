@@ -1,10 +1,17 @@
+mod cast;
+mod forms;
+mod groups;
 mod links;
+mod literals;
 use super::{
     entities::{coreference::Document, identities, kinds::classify},
     read_scoped, Context, DocumentScope, Extra, QuoteMerging, Resolution, ResolutionTrace,
     WordTable,
 };
 use crate::{DocumentAnalysis, Options, Result};
+pub use cast::{CastMention, CastReader, CastReading};
+pub use forms::identity_tokens;
+pub use groups::{group_mentions, MentionGroup};
 pub use links::{LinkBasis, PronounObservation, PronounShape};
 use std::collections::BTreeSet;
 

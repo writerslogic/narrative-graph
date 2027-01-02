@@ -1001,3 +1001,81 @@ fn discovery_retains_competing_names_without_changing_the_read() {
         .iter()
         .any(|m| m.pronoun && &text[m.span[0]..m.span[1]] == "She"));
 }
+
+#[test]
+fn cast_agreement_preserves_the_nearest_spelling_and_abstains_on_competition() {
+    use narrative_graph::{CastReader, Context, PronounShape};
+    use std::collections::BTreeMap;
+    let context = Context::default();
+    let cast = CastReader::new(&[
+        "Sergeant Bibot",
+        "Bibot",
+        "Miro",
+        "Miro North",
+        "Miro West",
+        "Mrs. Bell",
+        "Bell",
+    ])
+    .unwrap();
+    let groups: BTreeMap<_, _> = cast.identities().collect();
+    assert_eq!(groups["Sergeant Bibot"], "Bibot");
+    assert_ne!(groups["Miro North"], groups["Miro"]);
+    assert_ne!(groups["Miro West"], groups["Miro"]);
+    assert_ne!(groups["Mrs. Bell"], groups["Bell"]);
+    let sample = "Miro sat. Bibot waited. He left. Miro came. Sergeant Bibot ate. His hat fell. Bibot sat. He sighed.";
+    let hints = cast
+        .agreement(&[sample, "“Bibot! She won. She won. She won.”"], &context)
+        .unwrap();
+    assert_eq!(hints["Bibot"], Some(PronounShape::Masculine));
+    assert_eq!(hints["Sergeant Bibot"], hints["Bibot"]);
+    assert_eq!(hints["Mrs. Bell"], Some(PronounShape::Feminine));
+    let text = "Bibot arrived. Sergeant Bibot paused. She left. He sat. Miro came. She waited.";
+    let hints = BTreeMap::from([("Bibot", PronounShape::Feminine)]);
+    let result = cast.read(text, &hints, &context).unwrap();
+    assert_eq!(
+        result.pronouns[0].character.as_deref(),
+        Some("Sergeant Bibot")
+    );
+    assert_eq!(result.pronouns[0].antecedent, Some(result.names[1].span));
+    assert!(result.pronouns[1..]
+        .iter()
+        .all(|link| link.character.is_none()));
+    assert!(cast
+        .read(
+            text,
+            &BTreeMap::from([("Unknown", PronounShape::Plural)]),
+            &context
+        )
+        .is_err());
+}
+
+#[test]
+fn context_groups_require_consistent_full_names_and_prefer_unique_exact_matches() {
+    use narrative_graph::{group_mentions, CandidateKind, Context};
+
+    let context = Context::default();
+    let kind = CandidateKind::Person;
+    let names = [
+        "Alice Bea Claire Smith",
+        "Alice Bea Smith",
+        "Alice Claire Smith",
+    ];
+    let groups = group_mentions(&names.map(|name| (name, &[][..])), kind, &context).unwrap();
+    assert_eq!(groups.len(), 2);
+
+    let names = ["Alice Brown", "Alice Green", "Alice", "Alice"];
+    let groups = group_mentions(&names.map(|name| (name, &[][..])), kind, &context).unwrap();
+    assert_eq!(groups.len(), 3);
+    assert_eq!(groups[2].surfaces, [("Alice".into(), 2)]);
+
+    let mentions: [(&str, &[f64]); 4] = [
+        ("Mr. King", &[f64::MAX, 0.0]),
+        ("Bob King", &[f64::MIN_POSITIVE, 0.0]),
+        ("Robert King", &[0.0, 0.0]),
+        ("Mrs. King", &[1.0, 0.0]),
+    ];
+    let groups = group_mentions(&mentions, kind, &context).unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].surfaces.len(), 3);
+    assert!(group_mentions(&[("Bob", &[f64::NAN])], kind, &context).is_err());
+}

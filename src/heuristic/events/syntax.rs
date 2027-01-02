@@ -79,6 +79,14 @@ pub(super) fn tokenize<'a>(
             mention += 1;
         }
         let candidate = mentions.get(mention).filter(|m| m.start == start);
+        if candidate.is_none()
+            && out.is_empty()
+            && matches!(c,
+                '\u{1f1e6}'..='\u{1f1ff}' | '\u{1f300}'..='\u{1faff}' | '\u{200d}' | '\u{fe0f}'
+            )
+        {
+            continue;
+        }
         let word_char = |ch: char| ch.is_alphanumeric() || matches!(ch, '\'' | '’' | '-');
         let mut end = start + c.len_utf8();
         if c.is_alphanumeric() {

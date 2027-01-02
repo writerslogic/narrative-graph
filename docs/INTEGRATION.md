@@ -170,7 +170,7 @@ generated `pkg/` is a build output and is not committed or published.
 
 ```toml
 [dependencies]
-narrative-graph = "0.12.3"
+narrative-graph = "0.12.4"
 ```
 
 ```rust
@@ -372,6 +372,21 @@ state.
 `canonical_key_with_lemma` accepts an independently predicted lemma for
 content comparison. Use each occurrence's original predicate and source
 revision as its identity.
+
+### Reviewing a cast in Rust
+
+Use `analyze_with_identities_in` to retain the ordinary document and its
+identity alternatives in one read. For a separate cast review,
+`CastReader::read` matches literal names and English pronouns against
+caller-supplied agreement hints. Inspect `truncated` and the link basis before
+using a result. `CastReader::agreement` estimates hints from titles, given
+names and unquoted prose. An unknown or conflicting hint leaves the group
+undecided. These grammatical hints carry no author approval.
+
+`group_mentions` accepts observed spellings with optional context vectors.
+Pass an empty slice for missing context. `CandidateKind::Person` preserves
+name order and `CandidateKind::Thing` keeps symbol punctuation. Use
+`identity_tokens` for matching keys and retain the original spellings.
 
 ### Supplying coreference and speakers
 
