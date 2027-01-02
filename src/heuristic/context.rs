@@ -263,13 +263,14 @@ impl Context {
         }
         let floor = opts.min_confidence.unwrap_or(0.0);
         let known = Known::new(&characters(), mentions, opts);
+        let strongest_first = |a: f32, b: f32| b.partial_cmp(&a).expect("validated confidence");
         let mut mentions: Vec<_> = self
             .mentions
             .iter()
             .filter(|m| m.confidence >= floor)
             .filter_map(|m| Some((m, known.id(&m.name)?)))
             .collect();
-        mentions.sort_by(|(a, _), (b, _)| b.confidence.total_cmp(&a.confidence));
+        mentions.sort_by(|(a, _), (b, _)| strongest_first(a.confidence, b.confidence));
         mentions.sort_by_key(|(m, _)| m.span[0]);
         let mut speakers: Vec<_> = self
             .speakers
@@ -277,7 +278,7 @@ impl Context {
             .filter(|s| s.confidence >= floor)
             .filter_map(|s| Some((s, known.id(&s.speaker)?)))
             .collect();
-        speakers.sort_by(|(a, _), (b, _)| b.confidence.total_cmp(&a.confidence));
+        speakers.sort_by(|(a, _), (b, _)| strongest_first(a.confidence, b.confidence));
         Supplied {
             mentions,
             speakers,
@@ -424,6 +425,7 @@ impl<'c> Supplied<'c> {
             }
             if line.listener == line.speaker {
                 line.listener = None;
+                line.listener_confidence = None;
             }
             if let Some(said) = said.as_mut().and_then(|said| said.get_mut(i)) {
                 *said = decision
@@ -647,5 +649,80 @@ impl Context {
             }
         }
         Ok(local)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heuristic::{entities::coreference::Document, pack::ENGLISH, words::WordTable};
+
+    const TEXT: &str = "\"He left.\"";
+    const QUOTE: [usize; 2] = [1, TEXT.len() - 1];
+
+    fn line() -> DialogueLine {
+        DialogueLine {
+            speaker: None,
+            listener: None,
+            span: [0, TEXT.len()],
+            spoken_spans: vec![QUOTE],
+            tag_span: None,
+            supplied: false,
+            confidence: None,
+            listener_confidence: None,
+            possible_speakers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn equal_zero_confidences_keep_the_first_correction() {
+        let mut opts = Options::default();
+        let mut context = Context::default();
+        for (name, confidence) in [("ada", -0.0), ("ben", 0.0)] {
+            opts.aliases.insert(name.into(), name.into());
+            context.mentions.push(ResolvedMention {
+                span: [1, 3],
+                name: name.into(),
+                confidence,
+            });
+            context.speakers.push(ResolvedSpeaker {
+                quote: QUOTE,
+                speaker: name.into(),
+                confidence,
+            });
+        }
+        context.validate(TEXT).unwrap();
+        let words = WordTable::new(TEXT);
+        let doc = Document::read(&words, &opts, &ENGLISH, &context, false).unwrap();
+        let supplied = context.supplied(&opts, Vec::new, std::iter::empty());
+        let mentions = supplied.complete(&doc.sentences[0], &[], &ENGLISH);
+        assert_eq!(mentions[0].normalized, "ada");
+        let mut lines = [line()];
+        supplied.attribute(&mut lines, &BTreeMap::new());
+        assert_eq!(lines[0].speaker.as_deref(), Some("ada"));
+    }
+
+    #[test]
+    fn speaker_correction_discards_confidence_in_the_removed_listener() {
+        let decisions = [Decision {
+            quotes: vec![QUOTE],
+            speaker: Some("ada".into()),
+            chance: Some(1.0),
+            possible: Vec::new(),
+        }];
+        let supplied = Supplied {
+            decisions: &decisions,
+            ..Supplied::default()
+        };
+        let mut lines = [DialogueLine {
+            listener: Some("ada".into()),
+            listener_confidence: Some(0.1),
+            ..line()
+        }];
+        supplied.decide(&mut lines, None);
+        assert_eq!(lines[0].speaker.as_deref(), Some("ada"));
+        assert_eq!(lines[0].listener, None);
+        assert_eq!(lines[0].listener_confidence, None);
+        assert!(lines[0].is_surely_attributed());
     }
 }

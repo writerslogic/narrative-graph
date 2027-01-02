@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.3] - 2027-01-02
+
+### Fixed
+
+- Long scenes now apply author corrections in the section containing each
+  source range and carry learned names into later sections. A correction
+  that crosses a section cut rejects the read and leaves the last successful
+  revision in place.
+- Equal confidence scores keep their input order even for signed zero.
+  A speaker correction that removes a listener also clears that listener's
+  confidence.
+
+### Added
+
+- Rust clients can supply local evidence for each section and overlapping
+  boundary window with `analyze_long_document_with_feedback`. The `serde`
+  feature now reads as well as writes coverage gaps.
+- Clients restoring evidence can check document ranges, turn attribution
+  and partial coverage against the original UTF-8 input before attaching it.
+
 ## [0.12.2] - 2027-01-02
 
 ### Added

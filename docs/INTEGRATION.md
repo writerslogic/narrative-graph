@@ -170,7 +170,7 @@ generated `pkg/` is a build output and is not committed or published.
 
 ```toml
 [dependencies]
-narrative-graph = "0.12.2"
+narrative-graph = "0.12.3"
 ```
 
 ```rust
@@ -551,6 +551,16 @@ importer cuts a paragraph into smaller parts, analyze the complete paragraph, si
 sentences, and translate both endpoints before storing them. When markup is masked before the call,
 spans address the masked text, so keep the map back to the source. Install saved evidence only if the
 source revision still matches.
+
+For a saved partial read, call `ReadGap::validate_partial(text, &gaps)` first. Its
+return value is the end of the assessed prefix in bytes. A budget cut leaves
+the suffix unread. Keep boundary gaps with the result even when that prefix
+covers the whole text. Validate the document against `&text[..end]` with
+`DocumentAnalysis::validate_ranges`. For a complete document, pass the entire
+text. Consumers of only names and spoken pieces can use
+`DocumentAnalysis::validate_turns` or `NamesDialogueAnalysis::validate_ranges`.
+These checks cannot distinguish two revisions with the same byte boundaries.
+Compare the exact input, source revision, projection and reader settings before reuse.
 
 To see why a line got its speaker, run `narrative-graph document manuscript.txt --speaker-candidates`.
 It prints the document and one trace row per line, matched by `span`: `candidates` holds character ids

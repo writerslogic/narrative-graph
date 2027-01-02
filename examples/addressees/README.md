@@ -4,7 +4,7 @@ Use this optional Python reader with the Narrative Graph CLI to estimate who hea
 
 ## Read a manuscript
 
-Install the Graph CLI with `cargo install narrative-graph --locked --features cli --version 0.12.2` or build it from the matching release. npm users also need this executable. Install Python 3.12 and uv. In a fresh environment, allow uv to install the listed dependencies once. After that you can pass `--offline` to uv.
+Install the Graph CLI with `cargo install narrative-graph --locked --features cli --version 0.12.3` or build it from the matching release. npm users also need this executable. Install Python 3.12 and uv. In a fresh environment, allow uv to install the listed dependencies once. After that you can pass `--offline` to uv.
 
 Obtain the [Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus) at revision `e507a27b89a85c1e9710a897ad0b3f5a9ad73dc4` under its data license. Keep your training files and manuscript private. Run the following commands from this directory.
 
