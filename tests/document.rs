@@ -642,6 +642,18 @@ fn a_bounded_read_is_lossless_and_reuses_equivalent_sections() {
     let fresh = reader.read(text, &options, &context, &[], limits).unwrap();
     assert!(fresh.sections.len() >= 2);
     assert!(!fresh.gaps.is_empty());
+    #[cfg(feature = "json")]
+    {
+        let wire = serde_json::to_string(&fresh.gaps).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Vec<narrative_graph::ReadGap>>(&wire).unwrap(),
+            fresh.gaps
+        );
+        assert!(serde_json::from_str::<narrative_graph::ReadGap>(
+            r#"{"span":[0,1],"reason":"boundary_context","extra":true}"#
+        )
+        .is_err());
+    }
     assert_eq!(fresh.sections[0][0], 0);
     assert_eq!(fresh.sections.last().unwrap()[1], text.len());
     assert!(fresh.sections.windows(2).all(|w| w[0][1] == w[1][0]));
@@ -698,6 +710,186 @@ fn a_bounded_read_is_lossless_and_reuses_equivalent_sections() {
     .unwrap();
     assert_eq!(prefix.gaps.last().unwrap().span, [seam, text.len()]);
     assert!(prefix.complete().is_none());
+}
+
+#[test]
+fn scene_corrections_update_only_their_section_and_reject_crossing_spans_atomically() {
+    use narrative_graph::{
+        analyze_long_document_in, Context, LongReader, NarrativeGraphError, ReadLimits,
+        ResolvedMention,
+    };
+
+    let text = "🪶 Zoë waited by the window.\n\nNora met Elena. The old smuggler loved Victor.\n\nÉva closed the shutters.";
+    let options = Options::default();
+    let limits = ReadLimits {
+        section_bytes: 56,
+        max_sections: 3,
+    };
+    let start = text.find("The old smuggler").unwrap();
+    let span = [start, start + "The old smuggler".len()];
+    let correction = |name: &str, span| {
+        Context::default().with_resolved_mentions(vec![ResolvedMention {
+            span,
+            name: name.into(),
+            confidence: 0.75,
+        }])
+    };
+    let mut reader = LongReader::default();
+    let first = reader
+        .read(text, &options, &correction("Nora", span), &[], limits)
+        .unwrap();
+    let elena = correction("Elena", span);
+    let fresh = analyze_long_document_in(text, &options, &elena, &[], limits).unwrap();
+    for (read, subject) in [(&first, "nora"), (&fresh, "elena")] {
+        let fact = read
+            .document
+            .timeline
+            .iter()
+            .find(|f| f.candidate.relation == "loves")
+            .unwrap();
+        assert_eq!(fact.candidate.subject, subject);
+        let evidence = &fact.evidence.as_ref().unwrap().subject;
+        assert_eq!(evidence.span, span);
+        assert_eq!(evidence.supplied, Some(0.75));
+    }
+    let updated = reader.read(text, &options, &elena, &[], limits).unwrap();
+    let seam = text.find("Éva").unwrap();
+    assert_eq!(updated.changed, [[text.find("Nora").unwrap(), seam]]);
+    assert_eq!(updated.document, fresh.document);
+
+    let crossing = [text.find("Victor").unwrap(), seam + "Éva".len()];
+    assert_eq!(&text[crossing[0]..crossing[1]], "Victor.\n\nÉva");
+    let invalid = correction("Nora", crossing).with_narrator("wren");
+    assert_eq!(
+        reader
+            .read(text, &options, &invalid, &[], limits)
+            .unwrap_err(),
+        NarrativeGraphError::InvalidEvidenceSpan(crossing)
+    );
+    let restored = reader.read(text, &options, &elena, &[], limits).unwrap();
+    assert!(restored.changed.is_empty());
+    assert_eq!(restored.document, fresh.document);
+
+    let renamed = text.replace("Nora", "Lena");
+    let update = reader
+        .read(&renamed, &options, &elena, &[], limits)
+        .unwrap();
+    // The third section's bytes are unchanged, but the names learned before it changed.
+    assert_eq!(update.changed, fresh.sections[1..]);
+    let direct = analyze_long_document_in(&renamed, &options, &elena, &[], limits).unwrap();
+    assert_eq!(update.document, direct.document);
+}
+
+#[test]
+fn section_feedback_observes_the_actual_window_and_rejects_invalid_seam_evidence() {
+    use narrative_graph::{
+        analyze_long_document_with_feedback, Context, NarrativeGraphError, ReadLimits,
+        ResolvedMention,
+    };
+    let prefix = "🪶. ".to_owned() + &" ".repeat(61);
+    let left = "The alarm rang.\n\n";
+    let text = format!("{prefix}{left}Two hours earlier, Nora closed the hatch.");
+    let cut = prefix.len() + left.len();
+    let limits = ReadLimits {
+        section_bytes: cut,
+        max_sections: 2,
+    };
+    let opts = Options::default();
+    let context = Context::default();
+    let mut calls = Vec::new();
+    let read = analyze_long_document_with_feedback::<NarrativeGraphError>(
+        &text,
+        &opts,
+        &context,
+        &[],
+        limits,
+        |start, part, _| {
+            assert_eq!(part, &text[start..start + part.len()]);
+            calls.push([start, start + part.len()]);
+            Ok(None)
+        },
+    )
+    .unwrap();
+    assert_eq!(read.sections, [[0, cut], [cut, text.len()]]);
+    assert_eq!(calls[..2], read.sections);
+    assert_eq!(calls.len(), 3);
+    assert!(calls[2][0] < cut && cut < calls[2][1]);
+    assert_eq!(read.document.proposition_links.len(), 1);
+    let error = analyze_long_document_with_feedback::<NarrativeGraphError>(
+        &text,
+        &opts,
+        &context,
+        &[],
+        limits,
+        |start, part, local| {
+            if [start, start + part.len()] == calls[2] {
+                return Ok(Some(local.clone().with_resolved_mentions(vec![
+                    ResolvedMention {
+                        span: [0, part.len() + 1],
+                        name: "Nora".into(),
+                        confidence: 1.0,
+                    },
+                ])));
+            }
+            Ok(None)
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(error, NarrativeGraphError::InvalidEvidenceSpan(_)));
+}
+
+#[test]
+fn section_feedback_applies_locally_and_checks_cancellation_before_reading() {
+    use narrative_graph::{
+        analyze_long_document_with_feedback, Context, NarrativeGraphError, ReadLimits,
+        ResolvedMention,
+    };
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let text = "Nora met Elena. The old sailor loved Victor.";
+    let trace = "The old sailor";
+    let at = text.find(trace).unwrap();
+    let limits = ReadLimits::default();
+    let opts = Options::default();
+    let flag = Arc::new(AtomicBool::new(false));
+    let context = Context::default().with_cancellation(flag.clone());
+    let read = analyze_long_document_with_feedback::<NarrativeGraphError>(
+        text,
+        &opts,
+        &context,
+        &[],
+        limits,
+        |start, part, local| {
+            assert_eq!((start, part), (0, text));
+            Ok(Some(local.clone().with_resolved_mentions(vec![
+                ResolvedMention {
+                    span: [at, at + trace.len()],
+                    name: "Nora".into(),
+                    confidence: 1.0,
+                },
+            ])))
+        },
+    )
+    .unwrap();
+    assert!(read
+        .document
+        .timeline
+        .iter()
+        .any(|f| f.candidate.subject == "nora" && f.candidate.relation == "loves"));
+    let result = analyze_long_document_with_feedback::<NarrativeGraphError>(
+        text,
+        &opts,
+        &context,
+        &[],
+        limits,
+        |_, _, _| {
+            flag.store(true, Ordering::Release);
+            Ok(Some(Context::default()))
+        },
+    );
+    assert_eq!(result, Err(NarrativeGraphError::Cancelled));
 }
 
 #[test]

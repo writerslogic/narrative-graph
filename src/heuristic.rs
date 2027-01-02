@@ -7,8 +7,8 @@ mod long;
 #[cfg(feature = "serde")]
 pub use long::SceneEvidence;
 pub use long::{
-    analyze_long_document_in, section_ranges, GapKind, LongDocument, LongReader, ReadGap,
-    ReadLimits,
+    analyze_long_document_in, analyze_long_document_with_feedback, section_ranges, GapKind,
+    LongDocument, LongReader, ReadGap, ReadLimits,
 };
 mod chinese;
 mod claims;

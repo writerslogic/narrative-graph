@@ -170,7 +170,7 @@ generated `pkg/` is a build output and is not committed or published.
 
 ```toml
 [dependencies]
-narrative-graph = "0.12.2"
+narrative-graph = "0.12.3"
 ```
 
 ```rust
